@@ -1547,3 +1547,99 @@ export const MODE_BRIGHTNESS_SPECTRUM = [
   { id: 'phrygian', name: 'Phrygian', brightness: 2, charInterval: 'b2', mood: 'Spanish, dark, metal' },
   { id: 'locrian', name: 'Locrian', brightness: 1, charInterval: 'b2 / b5', mood: 'Dissonant, unstable' },
 ] as const;
+
+export interface ReverseScaleMatch {
+  rootPc: number;
+  rootName: string;
+  scale: ScaleDefinition;
+  matchedCount: number;
+  totalInput: number;
+  exactFit: boolean;
+  fitPct: number;
+}
+
+/**
+ * Reverse Scale Finder: given any clicked notes on the neck, find what scales/keys contain them.
+ */
+export function findScalesFromNotes(inputPcs: number[]): ReverseScaleMatch[] {
+  const unique = Array.from(new Set(inputPcs.map(mod12)));
+  if (unique.length === 0) return [];
+
+  const results: ReverseScaleMatch[] = [];
+  for (let root = 0; root < 12; root++) {
+    for (const scale of SCALES) {
+      const scaleSet = new Set(scale.intervals.map((i) => mod12(root + i)));
+      let hits = 0;
+      for (const pc of unique) {
+        if (scaleSet.has(pc)) hits++;
+      }
+      if (hits === 0) continue;
+      const exactFit = hits === unique.length;
+      const fitPct = Math.round((hits / unique.length) * 100);
+      const flats = shouldUseFlats(root, scale.isMinorFeel);
+      results.push({
+        rootPc: root,
+        rootName: noteName(root, flats),
+        scale,
+        matchedCount: hits,
+        totalInput: unique.length,
+        exactFit,
+        fitPct,
+      });
+    }
+  }
+
+  return results
+    .sort((a, b) => {
+      if (a.exactFit !== b.exactFit) return a.exactFit ? -1 : 1;
+      if (b.fitPct !== a.fitPct) return b.fitPct - a.fitPct;
+      // Prefer tighter scales (fewer extra notes) and root present in input
+      const aHasRoot = unique.includes(a.rootPc) ? 1 : 0;
+      const bHasRoot = unique.includes(b.rootPc) ? 1 : 0;
+      if (bHasRoot !== aHasRoot) return bHasRoot - aHasRoot;
+      return a.scale.intervals.length - b.scale.intervals.length;
+    })
+    .slice(0, 14);
+}
+
+export interface ReverseChordMatch {
+  symbol: string;
+  label: string;
+  rootPc: number;
+  score: number;
+}
+
+/**
+ * Reverse Chord Finder: given clicked frets or notes, identify matching chord names.
+ */
+export function findChordsFromNotes(inputPcs: number[], bassPc?: number): ReverseChordMatch[] {
+  const unique = Array.from(new Set(inputPcs.map(mod12)));
+  if (unique.length < 2) return [];
+
+  const matches: ReverseChordMatch[] = [];
+  for (const candidateRoot of unique) {
+    for (const q of CHORD_QUALITIES) {
+      const chordPcs = new Set(q.intervals.map((i) => mod12(candidateRoot + i)));
+      const allInputInChord = unique.every((pc) => chordPcs.has(pc));
+      const allChordInInput = Array.from(chordPcs).every((pc) => unique.includes(pc));
+      if (!allInputInChord) continue;
+
+      let score = allChordInInput ? 100 : 75;
+      if (bassPc !== undefined && mod12(bassPc) === candidateRoot) score += 20;
+      const flats = shouldUseFlats(candidateRoot, q.suffix.startsWith('m'));
+      const rootStr = noteName(candidateRoot, flats);
+      const slash =
+        bassPc !== undefined && mod12(bassPc) !== candidateRoot
+          ? `/${noteName(bassPc, flats)}`
+          : '';
+      matches.push({
+        symbol: `${rootStr}${q.suffix}${slash}`,
+        label: q.label,
+        rootPc: candidateRoot,
+        score,
+      });
+    }
+  }
+
+  return matches.sort((a, b) => b.score - a.score).slice(0, 8);
+}

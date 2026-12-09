@@ -58,7 +58,13 @@ Includes **New Variation**, **Speed (`0.5x–1.25x`)**, **Loop**, and **Copy ASC
 - **Piano Keyboard Sync:** 2-octave clickable keyboard synced to the active key and scale.
 - **Ear & Neck Trainer:** Interval Ear Trainer and Fretboard Note Quiz with streak tracking.
 
-### 5. Chromatic Tuner & 14+ Tunings
+### 5. Find Scale, Key & Guitar Machines (`Find Scale & Key` Tab)
+- **Reverse Scale & Chord Finder:** Click any frets on the interactive neck or note pills to reverse-identify exact chords (e.g., `Em7`, `G6/E`) and matching scales/keys with 1-click loading.
+- **What Key Fits My Chords?:** Paste any chord sequence and immediately see ranked soloing keys/scales.
+- **Note Machine:** Visualize all occurrences of any note across the neck or switch to **Memory Drill** mode to find all fret positions from memory.
+- **Arpeggio Machine:** Toggle custom intervals (`1` through `7`) and step around the **Circle of Fifths** (`Next 5th` / `Prev 5th`).
+
+### 6. Chromatic Tuner & 14+ Tunings (`Tuner & Guide` Tab)
 - Real-time microphone autocorrelation pitch detector with cents needle & adjustable `A4` calibration (`432 / 440 / 444 Hz`).
 - 14+ built-in tunings (`Standard`, `Drop D/C/B`, `Eb/D Standard`, `DADGAD`, `Open G/D/E/C`, `All Fourths`, `7-String Standard`, `7-String Drop A`) + per-string custom pegs and pure reference tones.
 

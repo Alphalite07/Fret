@@ -99,6 +99,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
   // Lick Generator State
   const [showLickBar, setShowLickBar] = useState(true);
+  const [showMoreTools, setShowMoreTools] = useState(false);
   const [lickStyle, setLickStyle] = useState<LickStyle>('pentatonic-run');
   const [lickSeed, setLickSeed] = useState(0);
   const [lickSpeed, setLickSpeed] = useState<0.5 | 0.75 | 1 | 1.25>(1);
@@ -467,48 +468,6 @@ export const Fretboard: React.FC<FretboardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Focus Mode */}
-          <select
-            value={focusMode}
-            onChange={(e) => setFocusMode(e.target.value as NoteFocusMode)}
-            className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 text-xs text-zinc-200 focus:outline-none"
-          >
-            <option value="scale">Scale Tones</option>
-            <option value="arpeggio">Chord Arpeggio</option>
-            <option value="triad-top">Triads 1-2-3</option>
-            <option value="triad-mid">Triads 2-3-4</option>
-            <option value="triad-low">Triads 3-4-5</option>
-          </select>
-
-          {/* Scale Overlay Comparison */}
-          <select
-            value={compareScaleId}
-            onChange={(e) => setCompareScaleId(e.target.value)}
-            title="Compare second scale notes in cyan/pink"
-            className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 text-xs text-zinc-300 focus:outline-none max-w-[140px]"
-          >
-            <option value="none">+ Compare Scale</option>
-            {SCALES.filter((s) => s.id !== scale.id).map((s) => (
-              <option key={s.id} value={s.id}>
-                vs {s.name}
-              </option>
-            ))}
-          </select>
-
-          {/* Capo */}
-          <select
-            value={capo}
-            onChange={(e) => onChangeCapo(Number(e.target.value))}
-            title="Capo fret"
-            className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 text-xs font-mono text-amber-400 focus:outline-none cursor-pointer"
-          >
-            {Array.from({ length: 12 }, (_, i) => (
-              <option key={i} value={i} className="bg-zinc-900">
-                {i === 0 ? 'Capo 0' : `Capo ${i}`}
-              </option>
-            ))}
-          </select>
-
           {/* Labels */}
           <div className="flex rounded-lg bg-zinc-950 p-0.5 border border-white/[0.06]">
             {(
@@ -532,72 +491,135 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
           <button
             onClick={onToggleChordSkeleton}
-            className={`rounded-lg px-2 py-1 text-xs font-medium border transition cursor-pointer ${
+            className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
               showChordSkeleton
                 ? 'border-white/25 bg-white/[0.08] text-white'
                 : 'border-white/[0.06] text-zinc-500 hover:text-zinc-300'
             }`}
           >
-            Skeleton
+            Chord Shape
           </button>
 
           <button
             onClick={() => setShowLickBar((v) => !v)}
-            className={`rounded-lg px-2 py-1 text-xs font-medium border transition cursor-pointer ${
+            className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
               showLickBar
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                 : 'border-white/[0.06] text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            Licks
+            Licks & TAB
           </button>
 
-          {/* Mini Fretboard Recorder */}
           <button
-            onClick={() => setIsRecording((r) => !r)}
-            title="Record notes clicked on the fretboard"
-            className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs transition cursor-pointer ${
-              isRecording
-                ? 'border-rose-500/60 bg-rose-500/15 text-rose-300'
+            onClick={() => setShowMoreTools((v) => !v)}
+            className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
+              showMoreTools || capo > 0 || focusMode !== 'scale' || compareScaleId !== 'none' || isRecording
+                ? 'border-sky-400/40 bg-sky-500/10 text-sky-300'
                 : 'border-white/[0.06] text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            {isRecording ? <Square className="h-3 w-3 fill-current" /> : <Circle className="h-3 w-3 fill-current text-rose-400" />}
-            Rec{recordedNotes.length > 0 ? ` (${recordedNotes.length})` : ''}
-          </button>
-          {recordedNotes.length > 0 && (
-            <button
-              onClick={handlePlayRecorded}
-              className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-xs text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
-            >
-              Play Rec
-            </button>
-          )}
-
-          <button
-            onClick={() => setFlipStrings((v) => !v)}
-            title="Flip string orientation"
-            className="rounded-lg border border-white/[0.06] px-2 py-1 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
-          >
-            <FlipVertical2 className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            onClick={() => setMaxFrets((f) => (f === 22 ? 15 : 22))}
-            className="rounded-lg border border-white/[0.06] px-2 py-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
-          >
-            {maxFrets}f
+            Neck Tools {showMoreTools ? '▴' : '▾'}
           </button>
 
           <button
             onClick={handlePlayBox}
             disabled={isPlayingSeq}
-            className="flex items-center gap-1 rounded-lg bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-950 hover:bg-white transition disabled:opacity-50 cursor-pointer"
+            className="flex items-center gap-1 rounded-lg bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-950 hover:bg-white transition disabled:opacity-50 cursor-pointer"
           >
-            <Play className="h-3 w-3 fill-current" /> Hear
+            <Play className="h-3 w-3 fill-current" /> Hear Scale
           </button>
         </div>
       </div>
+
+      {/* Collapsible Neck Tools Drawer (Focus, Scale Compare, Capo, Recorder, Orientation) */}
+      {showMoreTools && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0c0c10] px-4 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={focusMode}
+              onChange={(e) => setFocusMode(e.target.value as NoteFocusMode)}
+              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none"
+            >
+              <option value="scale">Show: Full Scale</option>
+              <option value="arpeggio">Show: Chord Arpeggio (1-3-5-7)</option>
+              <option value="triad-top">Show: Triads Strings 1-2-3</option>
+              <option value="triad-mid">Show: Triads Strings 2-3-4</option>
+              <option value="triad-low">Show: Triads Strings 3-4-5</option>
+            </select>
+
+            <select
+              value={compareScaleId}
+              onChange={(e) => setCompareScaleId(e.target.value)}
+              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300 focus:outline-none max-w-[170px]"
+            >
+              <option value="none">+ Overlay Compare Scale</option>
+              {SCALES.filter((s) => s.id !== scale.id).map((s) => (
+                <option key={s.id} value={s.id}>
+                  Compare: {s.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={capo}
+              onChange={(e) => onChangeCapo(Number(e.target.value))}
+              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs font-mono text-amber-400 focus:outline-none cursor-pointer"
+            >
+              {Array.from({ length: 12 }, (_, i) => (
+                <option key={i} value={i} className="bg-zinc-900">
+                  {i === 0 ? 'Capo: None' : `Capo: Fret ${i}`}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => setIsRecording((r) => !r)}
+              className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition cursor-pointer ${
+                isRecording
+                  ? 'border-rose-500/60 bg-rose-500/15 text-rose-300'
+                  : 'border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              {isRecording ? <Square className="h-3 w-3 fill-current" /> : <Circle className="h-3 w-3 fill-current text-rose-400" />}
+              {isRecording ? 'Stop Rec' : `Record Riff${recordedNotes.length > 0 ? ` (${recordedNotes.length})` : ''}`}
+            </button>
+            {recordedNotes.length > 0 && (
+              <>
+                <button
+                  onClick={handlePlayRecorded}
+                  className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                >
+                  Play Riff
+                </button>
+                <button
+                  onClick={() => setRecordedNotes([])}
+                  className="rounded-lg border border-white/[0.06] px-2 py-1 text-xs text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                >
+                  Clear
+                </button>
+              </>
+            )}
+
+            <button
+              onClick={() => setFlipStrings((v) => !v)}
+              className="flex items-center gap-1 rounded-lg border border-white/[0.06] px-2.5 py-1 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+            >
+              <FlipVertical2 className="h-3.5 w-3.5" />
+              {flipStrings ? 'Low Top' : 'High Top'}
+            </button>
+
+            <button
+              onClick={() => setMaxFrets((f) => (f === 22 ? 15 : 22))}
+              className="rounded-lg border border-white/[0.06] px-2.5 py-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+            >
+              {maxFrets} Frets
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Row 2: CAGED Position & Chord-Aware Auto-Switch Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.05] bg-[#0d0d11] px-4 py-2">

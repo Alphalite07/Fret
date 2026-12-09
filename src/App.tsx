@@ -3,9 +3,9 @@ import {
   BookOpen,
   Clock,
   Guitar,
-  HelpCircle,
   Layers,
   Radio,
+  Search,
   Sparkles,
   Volume2,
 } from 'lucide-react';
@@ -36,8 +36,9 @@ import { BackingStudio } from './components/BackingStudio';
 import { TheoryLab } from './components/TheoryLab';
 import { TunerPanel } from './components/TunerPanel';
 import { GuidePanel } from './components/GuidePanel';
+import { ScaleFinderMachine } from './components/ScaleFinderMachine';
 
-type MainTab = 'jam' | 'theory' | 'tuner' | 'guide';
+type MainTab = 'jam' | 'finder' | 'theory' | 'tuner';
 
 export function App() {
   const [mainTab, setMainTab] = useState<MainTab>('jam');
@@ -200,10 +201,10 @@ export function App() {
             <nav className="flex items-center gap-1 rounded-lg bg-zinc-950 p-0.5 border border-white/[0.06]">
               {(
                 [
-                  { id: 'jam', label: 'Fretboard & Jam', icon: Layers },
-                  { id: 'theory', label: 'Theory & Circle', icon: BookOpen },
-                  { id: 'tuner', label: 'Tuner', icon: Radio },
-                  { id: 'guide', label: 'Guide', icon: HelpCircle },
+                  { id: 'jam', label: 'Play & Jam', icon: Layers },
+                  { id: 'finder', label: 'Find Scale & Key', icon: Search },
+                  { id: 'theory', label: 'Theory & Ear', icon: BookOpen },
+                  { id: 'tuner', label: 'Tuner & Guide', icon: Radio },
                 ] as const
               ).map((tab) => {
                 const Icon = tab.icon;
@@ -307,7 +308,7 @@ export function App() {
       {/* Main Content */}
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 space-y-4">
         {/* Global Key & Scale Selector */}
-        {mainTab !== 'tuner' && mainTab !== 'guide' && (
+        {(mainTab === 'jam' || mainTab === 'theory') && (
           <section className="rounded-2xl border border-white/[0.08] bg-[#111115] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             {/* 12 Root Pills */}
             <div className="flex flex-wrap items-center gap-1">
@@ -373,7 +374,7 @@ export function App() {
         )}
 
         {/* Interactive Fretboard */}
-        {mainTab !== 'tuner' && mainTab !== 'guide' && (
+        {(mainTab === 'jam' || mainTab === 'theory') && (
           <Fretboard
             rootPc={rootPc}
             scale={currentScale}
@@ -415,6 +416,17 @@ export function App() {
           />
         )}
 
+        {mainTab === 'finder' && (
+          <ScaleFinderMachine
+            stringsMidi={stringsMidi}
+            rootPc={rootPc}
+            onApplyScale={(r, sId) => {
+              handleSelectScaleAndRoot(r, sId);
+              setMainTab('jam');
+            }}
+          />
+        )}
+
         {mainTab === 'theory' && (
           <TheoryLab
             rootPc={rootPc}
@@ -428,15 +440,16 @@ export function App() {
         )}
 
         {mainTab === 'tuner' && (
-          <TunerPanel
-            selectedTuningId={selectedTuningId}
-            stringsMidi={stringsMidi}
-            onSelectTuningPreset={handleSelectTuningPreset}
-            onChangeCustomStrings={handleChangeCustomStrings}
-          />
+          <div className="space-y-4">
+            <TunerPanel
+              selectedTuningId={selectedTuningId}
+              stringsMidi={stringsMidi}
+              onSelectTuningPreset={handleSelectTuningPreset}
+              onChangeCustomStrings={handleChangeCustomStrings}
+            />
+            <GuidePanel />
+          </div>
         )}
-
-        {mainTab === 'guide' && <GuidePanel />}
       </main>
 
       {/* Subtle Footer with Keyboard Shortcuts */}

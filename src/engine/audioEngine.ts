@@ -1,0 +1,553 @@
+import { midiToFreq, mod12, parseChordSymbol } from './theory';
+
+export interface DrumGroove {
+  id: string;
+  name: string;
+  genre: string;
+  stepsPerBar: number; // 16 for 16th-note grid, 12 for triplet shuffle/swing
+  swing?: number;
+  kick: number[];   // velocity 0..1 per step
+  snare: number[];
+  hat: number[];
+  openHat?: number[];
+  bassPattern: ('R' | '5' | '8' | '3' | '-')[]; // pattern aligned to steps
+  compStyle: 'strum' | 'pad' | 'chop' | 'arpeggio';
+}
+
+export const DRUM_GROOVES: DrumGroove[] = [
+  {
+    id: 'rock-ballad',
+    name: 'Classic Rock Groove',
+    genre: 'Rock',
+    stepsPerBar: 16,
+    kick:        [1, 0, 0, 0,  0, 0, 0, 0,  0.85, 0, 0.7, 0,  0, 0, 0, 0],
+    snare:       [0, 0, 0, 0,  1, 0, 0, 0,  0, 0, 0, 0,     1, 0, 0, 0.3],
+    hat:         [0.8, 0, 0.5, 0, 0.7, 0, 0.5, 0, 0.8, 0, 0.5, 0, 0.7, 0, 0.5, 0],
+    bassPattern: ['R', '-', 'R', '-', 'R', '-', '5', '-', 'R', '-', 'R', '-', '5', '-', '8', '-'],
+    compStyle: 'strum',
+  },
+  {
+    id: 'blues-shuffle',
+    name: 'Blues Shuffle (Triplets)',
+    genre: 'Blues',
+    stepsPerBar: 12,
+    kick:        [1, 0, 0,  0, 0, 0.6,  0.9, 0, 0,  0, 0, 0.5],
+    snare:       [0, 0, 0,  1, 0, 0,    0, 0, 0,    1, 0, 0],
+    hat:         [0.8, 0, 0.55, 0.7, 0, 0.55, 0.8, 0, 0.55, 0.7, 0, 0.55],
+    bassPattern: ['R', '-', '3', '5', '-', '3', 'R', '-', '5', '8', '-', '5'],
+    compStyle: 'chop',
+  },
+  {
+    id: 'funk-pocket',
+    name: 'Funk / Dorian Pocket',
+    genre: 'Funk',
+    stepsPerBar: 16,
+    kick:        [1, 0, 0, 0.7,  0, 0, 0, 0,  0, 0, 0.9, 0,  0, 0.6, 0, 0],
+    snare:       [0, 0, 0, 0,    1, 0, 0, 0.3, 0, 0.3, 0, 0, 1, 0, 0, 0.4],
+    hat:         [0.8, 0.4, 0.7, 0.4, 0.8, 0.4, 0.7, 0.4, 0.8, 0.4, 0.7, 0.4, 0.8, 0.4, 0.7, 0.5],
+    openHat:     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.7, 0],
+    bassPattern: ['R', '-', 'R', '-', '-', '-', '8', '-', '5', '-', 'R', '-', '8', '-', '5', '-'],
+    compStyle: 'chop',
+  },
+  {
+    id: 'pop-groove',
+    name: 'Modern Pop / Indie',
+    genre: 'Pop',
+    stepsPerBar: 16,
+    kick:        [1, 0, 0, 0,  0, 0, 0.6, 0,  0.9, 0, 0, 0,  0, 0, 0, 0],
+    snare:       [0, 0, 0, 0,  1, 0, 0, 0,    0, 0, 0, 0,    1, 0, 0, 0],
+    hat:         [0.7, 0, 0.5, 0, 0.7, 0, 0.5, 0, 0.7, 0, 0.5, 0, 0.7, 0, 0.5, 0.4],
+    bassPattern: ['R', '-', '-', '-', 'R', '-', '5', '-', 'R', '-', '-', '-', '5', '-', '8', '-'],
+    compStyle: 'arpeggio',
+  },
+  {
+    id: 'jazz-swing',
+    name: 'Jazz Ride Swing',
+    genre: 'Jazz',
+    stepsPerBar: 12,
+    kick:        [0.6, 0, 0,  0, 0, 0,  0.5, 0, 0,  0, 0, 0],
+    snare:       [0, 0, 0,  0.3, 0, 0.5, 0, 0, 0,  0.3, 0, 0],
+    hat:         [0.9, 0, 0.4, 0.85, 0, 0.75, 0.9, 0, 0.4, 0.85, 0, 0.75],
+    bassPattern: ['R', '-', '-', '3', '-', '-', '5', '-', '-', '8', '-', '-'],
+    compStyle: 'pad',
+  },
+  {
+    id: 'metal-drive',
+    name: 'Double-Kick Metal',
+    genre: 'Metal',
+    stepsPerBar: 16,
+    kick:        [1, 0, 0.9, 0,  1, 0, 0.9, 0,  1, 0, 0.9, 0,  1, 0, 0.9, 0.8],
+    snare:       [0, 0, 0, 0,    1, 0, 0, 0,    0, 0, 0, 0,    1, 0, 0, 0],
+    hat:         [0.9, 0, 0.7, 0, 0.9, 0, 0.7, 0, 0.9, 0, 0.7, 0, 0.9, 0, 0.7, 0],
+    bassPattern: ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', '5', 'R', 'R', 'R', '8', '5'],
+    compStyle: 'chop',
+  },
+  {
+    id: 'lofi-chill',
+    name: 'Lo-Fi Chill Beat',
+    genre: 'Lo-Fi',
+    stepsPerBar: 16,
+    kick:        [1, 0, 0, 0,  0, 0, 0, 0.65,  0, 0, 0.85, 0,  0, 0, 0, 0],
+    snare:       [0, 0, 0, 0,  0.9, 0, 0, 0,  0, 0, 0, 0,     0.9, 0, 0, 0.25],
+    hat:         [0.6, 0, 0.4, 0.2, 0.6, 0, 0.4, 0, 0.6, 0, 0.4, 0.2, 0.6, 0, 0.4, 0.3],
+    bassPattern: ['R', '-', '-', '-', '-', '-', '-', '5', 'R', '-', '-', '-', '-', '-', '8', '-'],
+    compStyle: 'pad',
+  },
+];
+
+export type GuitarTone = 'clean' | 'warm' | 'crunch' | 'lead';
+
+class GuitarAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private guitarTone: GuitarTone = 'clean';
+  private droneNodes: { oscs: OscillatorNode[]; gain: GainNode } | null = null;
+
+  public ensureContext(): AudioContext {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.ctx = new AudioCtx();
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -12;
+      comp.ratio.value = 4;
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.8;
+      this.masterGain.connect(comp);
+      comp.connect(this.ctx.destination);
+      this.noiseBuffer = this.createNoiseBuffer(this.ctx);
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    return this.ctx;
+  }
+
+  private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const bufferSize = ctx.sampleRate * 1.0;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  public setMasterVolume(vol: number) {
+    this.ensureContext();
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(Math.max(0, Math.min(1.2, vol)), this.ctx.currentTime, 0.02);
+    }
+  }
+
+  public setGuitarTone(tone: GuitarTone) {
+    this.guitarTone = tone;
+  }
+
+  private makeDriveCurve(amount: number): Float32Array<ArrayBuffer> {
+    const samples = 256;
+    const curve = new Float32Array(new ArrayBuffer(samples * 4));
+    for (let i = 0; i < samples; i++) {
+      const x = (i * 2) / samples - 1;
+      curve[i] = ((3 + amount) * x * 20 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
+    }
+    return curve;
+  }
+
+  public startDrone(rootPc: number) {
+    this.stopDrone();
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const t = ctx.currentTime;
+    const rootMidi = 48 + mod12(rootPc);
+    const freqs = [midiToFreq(rootMidi - 12), midiToFreq(rootMidi), midiToFreq(rootMidi + 7)];
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 520;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.14, t + 0.35);
+
+    const oscs = freqs.map((f, idx) => {
+      const o = ctx.createOscillator();
+      o.type = idx === 0 ? 'sine' : 'triangle';
+      o.frequency.setValueAtTime(f, t);
+      o.connect(filter);
+      o.start(t);
+      return o;
+    });
+
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    this.droneNodes = { oscs, gain };
+  }
+
+  public stopDrone() {
+    if (!this.droneNodes || !this.ctx) return;
+    const { oscs, gain } = this.droneNodes;
+    const t = this.ctx.currentTime;
+    gain.gain.setTargetAtTime(0.0001, t, 0.08);
+    window.setTimeout(() => {
+      oscs.forEach((o) => {
+        try {
+          o.stop();
+        } catch {
+          // already stopped
+        }
+      });
+    }, 300);
+    this.droneNodes = null;
+  }
+
+  /** Plucked electric/acoustic guitar tone with selectable amp character */
+  public playGuitarNote(midi: number, duration = 1.2, volume = 0.38, when?: number) {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const t = when ?? ctx.currentTime;
+    const freq = midiToFreq(midi);
+
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    osc1.type = 'triangle';
+    osc2.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(freq, t);
+    osc2.frequency.setValueAtTime(freq * 1.001, t);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    const maxCutoff =
+      this.guitarTone === 'warm'
+        ? Math.min(2200, freq * 3.5)
+        : this.guitarTone === 'lead'
+          ? Math.min(4800, freq * 8)
+          : Math.min(5500, freq * 7);
+    filter.frequency.setValueAtTime(maxCutoff, t);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(320, freq * 1.6), t + duration * 0.7);
+    filter.Q.value = this.guitarTone === 'lead' ? 2.8 : 1.5;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(volume, t + 0.008);
+    gain.gain.exponentialRampToValueAtTime(volume * 0.45, t + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+
+    const mix1 = ctx.createGain();
+    const mix2 = ctx.createGain();
+    mix1.gain.value = 0.65;
+    mix2.gain.value = this.guitarTone === 'warm' ? 0.15 : 0.35;
+
+    osc1.connect(mix1);
+    osc2.connect(mix2);
+    mix1.connect(filter);
+    mix2.connect(filter);
+
+    if (this.guitarTone === 'crunch' || this.guitarTone === 'lead') {
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = this.makeDriveCurve(this.guitarTone === 'lead' ? 32 : 12);
+      shaper.oversample = '2x';
+      filter.connect(shaper);
+      shaper.connect(gain);
+    } else {
+      filter.connect(gain);
+    }
+
+    gain.connect(this.masterGain);
+
+    osc1.start(t);
+    osc2.start(t);
+    osc1.stop(t + duration + 0.05);
+    osc2.stop(t + duration + 0.05);
+  }
+
+  /** Pure reference tuner tone */
+  public playReferenceTone(freq: number, duration = 1.8) {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const t = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const oscHarm = ctx.createOscillator();
+    osc.type = 'sine';
+    oscHarm.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, t);
+    oscHarm.frequency.setValueAtTime(freq * 2, t);
+
+    const g1 = ctx.createGain();
+    const g2 = ctx.createGain();
+    g1.gain.value = 0.85;
+    g2.gain.value = 0.12;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(0.32, t + 0.02);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+
+    osc.connect(g1);
+    oscHarm.connect(g2);
+    g1.connect(env);
+    g2.connect(env);
+    env.connect(this.masterGain);
+
+    osc.start(t);
+    oscHarm.start(t);
+    osc.stop(t + duration + 0.05);
+    oscHarm.stop(t + duration + 0.05);
+  }
+
+  /** Strum or arpeggiate a sequence of MIDI notes */
+  public playGuitarChord(midis: number[], duration = 1.5, volume = 0.24, spreadSec = 0.028, when?: number) {
+    const ctx = this.ensureContext();
+    const t = when ?? ctx.currentTime;
+    midis.forEach((m, idx) => {
+      this.playGuitarNote(m, duration, volume, t + idx * spreadSec);
+    });
+  }
+
+  /** Play backing chord by symbol */
+  public playChordComp(
+    chordSymbol: string,
+    durationSec: number,
+    volume: number,
+    style: DrumGroove['compStyle'],
+    when?: number
+  ) {
+    const parsed = parseChordSymbol(chordSymbol);
+    if (!parsed) return;
+    const ctx = this.ensureContext();
+    const t = when ?? ctx.currentTime;
+    if (!this.masterGain) return;
+
+    // Build voicing around C3 (48) .. C5 (72)
+    const rootMidi = 48 + mod12(parsed.rootPc);
+    const voicing = parsed.intervals.map((iv, idx) => {
+      let m = rootMidi + iv;
+      if (idx > 0 && m < rootMidi + 3) m += 12;
+      return m;
+    });
+
+    if (style === 'pad') {
+      voicing.forEach((midi) => {
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(midiToFreq(midi), t);
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 1400;
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(volume * 0.16, t + 0.06);
+        gain.gain.setTargetAtTime(volume * 0.11, t + 0.2, 0.25);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + durationSec);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain!);
+        osc.start(t);
+        osc.stop(t + durationSec + 0.05);
+      });
+    } else if (style === 'arpeggio') {
+      const step = Math.min(0.22, durationSec / Math.max(4, voicing.length));
+      voicing.forEach((m, i) => {
+        this.playGuitarNote(m, Math.max(0.5, durationSec - i * step), volume * 0.24, t + i * step);
+      });
+    } else if (style === 'chop') {
+      this.playGuitarChord(voicing, Math.min(0.35, durationSec * 0.6), volume * 0.22, 0.012, t);
+    } else {
+      this.playGuitarChord(voicing, durationSec * 0.95, volume * 0.22, 0.025, t);
+    }
+  }
+
+  public playBassNote(midi: number, durationSec: number, volume: number, when?: number) {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const t = when ?? ctx.currentTime;
+    const freq = midiToFreq(midi);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, t);
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(freq, t);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(650, t);
+    filter.frequency.exponentialRampToValueAtTime(180, t + Math.min(0.25, durationSec));
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(volume * 0.42, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + durationSec);
+
+    osc.connect(filter);
+    sub.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+
+    osc.start(t);
+    sub.start(t);
+    osc.stop(t + durationSec + 0.04);
+    sub.stop(t + durationSec + 0.04);
+  }
+
+  public playDrumHit(type: 'kick' | 'snare' | 'hat' | 'openhat', velocity: number, volume: number, when?: number) {
+    const ctx = this.ensureContext();
+    if (!this.masterGain || velocity <= 0) return;
+    const t = when ?? ctx.currentTime;
+    const v = velocity * volume;
+
+    if (type === 'kick') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(145, t);
+      osc.frequency.exponentialRampToValueAtTime(46, t + 0.11);
+      gain.gain.setValueAtTime(v * 0.85, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    } else if (type === 'snare') {
+      if (this.noiseBuffer) {
+        const noise = ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 1100;
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(v * 0.42, t);
+        nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        noise.connect(hp);
+        hp.connect(nGain);
+        nGain.connect(this.masterGain);
+        noise.start(t);
+        noise.stop(t + 0.18);
+      }
+      const body = ctx.createOscillator();
+      body.type = 'triangle';
+      body.frequency.setValueAtTime(195, t);
+      body.frequency.exponentialRampToValueAtTime(115, t + 0.07);
+      const bGain = ctx.createGain();
+      bGain.gain.setValueAtTime(v * 0.45, t);
+      bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      body.connect(bGain);
+      bGain.connect(this.masterGain);
+      body.start(t);
+      body.stop(t + 0.13);
+    } else {
+      // hat or openhat
+      if (this.noiseBuffer) {
+        const noise = ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = type === 'openhat' ? 5500 : 7200;
+        const gain = ctx.createGain();
+        const dur = type === 'openhat' ? 0.28 : 0.055;
+        gain.gain.setValueAtTime(v * 0.22, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        noise.connect(hp);
+        hp.connect(gain);
+        gain.connect(this.masterGain);
+        noise.start(t);
+        noise.stop(t + dur + 0.02);
+      }
+    }
+  }
+
+  public playMetronomeClick(accent: boolean, volume: number, when?: number) {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const t = when ?? ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(accent ? 1480 : 980, t);
+    gain.gain.setValueAtTime(volume * (accent ? 0.42 : 0.26), t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.055);
+  }
+}
+
+export const audioEngine = new GuitarAudioEngine();
+
+/**
+ * Autocorrelation pitch detector for real-time guitar tuner.
+ * Returns frequency in Hz or -1 if signal is too quiet / noisy.
+ */
+export function detectPitchAutocorrelation(buffer: Float32Array, sampleRate: number): number {
+  const size = buffer.length;
+  let rms = 0;
+  for (let i = 0; i < size; i++) {
+    rms += buffer[i] * buffer[i];
+  }
+  rms = Math.sqrt(rms / size);
+  if (rms < 0.012) return -1;
+
+  // Trim silent ends
+  let r1 = 0;
+  let r2 = size - 1;
+  const threshold = 0.18;
+  for (let i = 0; i < size / 2; i++) {
+    if (Math.abs(buffer[i]) < threshold) {
+      r1 = i;
+      break;
+    }
+  }
+  for (let i = 1; i < size / 2; i++) {
+    if (Math.abs(buffer[size - i]) < threshold) {
+      r2 = size - i;
+      break;
+    }
+  }
+
+  const trimmed = buffer.slice(r1, r2);
+  const n = trimmed.length;
+  if (n < 32) return -1;
+
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    for (let j = 0; j < n - i; j++) {
+      sum += trimmed[j] * trimmed[j + i];
+    }
+    c[i] = sum;
+  }
+
+  let d = 0;
+  while (d < n - 1 && c[d] > c[d + 1]) d++;
+  let maxVal = -1;
+  let maxPos = -1;
+  for (let i = d; i < n; i++) {
+    if (c[i] > maxVal) {
+      maxVal = c[i];
+      maxPos = i;
+    }
+  }
+  if (maxPos <= 0) return -1;
+
+  // Parabolic interpolation
+  let T0 = maxPos;
+  if (maxPos > 0 && maxPos < n - 1) {
+    const x1 = c[maxPos - 1];
+    const x2 = c[maxPos];
+    const x3 = c[maxPos + 1];
+    const a = (x1 + x3 - 2 * x2) / 2;
+    const b = (x3 - x1) / 2;
+    if (a !== 0) T0 = T0 - b / (2 * a);
+  }
+
+  const freq = sampleRate / T0;
+  if (freq < 55 || freq > 1400) return -1;
+  return freq;
+}

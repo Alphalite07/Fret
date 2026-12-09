@@ -1,0 +1,662 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Award,
+  BookOpen,
+  Compass,
+  Ear,
+  Grid,
+  Sparkles,
+  Volume2,
+} from 'lucide-react';
+import type {
+  ChordVoicing,
+  ScaleDefinition,
+} from '../engine/theory';
+import {
+  CAGED_ORDER,
+  CIRCLE_OF_FIFTHS_ORDER,
+  INTERVAL_FULL_NAMES,
+  INTERVAL_NAMES,
+  MODE_BRIGHTNESS_SPECTRUM,
+  findChordVoicings,
+  getCagedWindows,
+  getDiatonicChords,
+  mod12,
+  noteName,
+  shouldUseFlats,
+} from '../engine/theory';
+import { audioEngine } from '../engine/audioEngine';
+
+interface TheoryLabProps {
+  rootPc: number;
+  scale: ScaleDefinition;
+  stringsMidi: number[];
+  onSelectRootAndScale: (rootPc: number, scaleId: string) => void;
+  onJumpToCagedShape: (windowIdx: number, bridgeMode: boolean) => void;
+  droneActive: boolean;
+  onToggleDrone: () => void;
+}
+
+const ChordDiagramCard: React.FC<{
+  symbol: string;
+  voicing: ChordVoicing;
+  stringsMidi: number[];
+}> = ({ symbol, voicing, stringsMidi }) => {
+  const nonZero = voicing.frets.filter((f): f is number => f !== null && f > 0);
+  const minFret = nonZero.length > 0 ? Math.min(...nonZero) : 1;
+  const startFret = minFret <= 3 ? 1 : minFret;
+  const numStrings = voicing.frets.length;
+
+  const handleStrum = () => {
+    const midis: number[] = [];
+    voicing.frets.forEach((f, sIdx) => {
+      if (f !== null) midis.push(stringsMidi[sIdx] + f);
+    });
+    audioEngine.playGuitarChord(midis, 1.4, 0.3, 0.032);
+  };
+
+  return (
+    <button
+      onClick={handleStrum}
+      className="group rounded-xl border border-white/[0.07] bg-zinc-950/70 p-3 text-left hover:border-amber-400/50 transition cursor-pointer"
+    >
+      <div className="flex items-center justify-between mb-2">
+        <span className="font-display text-sm font-bold text-zinc-100 group-hover:text-amber-300">
+          {symbol}
+        </span>
+        <span className="text-[10px] font-mono text-zinc-500">
+          {startFret === 1 ? 'Open' : `${startFret}fr`}
+        </span>
+      </div>
+
+      <svg viewBox="0 0 100 92" className="w-full h-24">
+        <line
+          x1="14"
+          y1="16"
+          x2="86"
+          y2="16"
+          stroke={startFret === 1 ? '#e4e4e7' : '#52525b'}
+          strokeWidth={startFret === 1 ? 3 : 1.2}
+        />
+        {[1, 2, 3, 4].map((row) => (
+          <line
+            key={row}
+            x1="14"
+            y1={16 + row * 17}
+            x2="86"
+            y2={16 + row * 17}
+            stroke="#27272a"
+            strokeWidth="1"
+          />
+        ))}
+        {voicing.frets.map((_, i) => {
+          const x = 14 + (i * 72) / Math.max(1, numStrings - 1);
+          return <line key={i} x1={x} y1="16" x2={x} y2="84" stroke="#52525b" strokeWidth="1.1" />;
+        })}
+
+        {startFret > 1 && (
+          <text x="2" y="29" fill="#f59e0b" fontSize="9" fontFamily="monospace" fontWeight="bold">
+            {startFret}
+          </text>
+        )}
+
+        {voicing.frets.map((fret, i) => {
+          const x = 14 + (i * 72) / Math.max(1, numStrings - 1);
+          if (fret === null) {
+            return (
+              <text key={i} x={x} y="10" textAnchor="middle" fill="#52525b" fontSize="9" fontFamily="monospace">
+                ×
+              </text>
+            );
+          }
+          if (fret === 0) {
+            return <circle key={i} cx={x} cy="7" r="3" fill="none" stroke="#34d399" strokeWidth="1.4" />;
+          }
+          const relFret = fret - startFret + 1;
+          if (relFret < 1 || relFret > 4) return null;
+          const cy = 16 + (relFret - 0.5) * 17;
+          return <circle key={i} cx={x} cy={cy} r="5" fill="#f59e0b" stroke="#09090b" strokeWidth="1" />;
+        })}
+      </svg>
+
+      <div className="mt-1 flex items-center justify-between text-[10px] text-zinc-500">
+        <span>{voicing.name}</span>
+        <Volume2 className="h-3 w-3 text-emerald-400 opacity-70 group-hover:opacity-100" />
+      </div>
+    </button>
+  );
+};
+
+export const TheoryLab: React.FC<TheoryLabProps> = ({
+  rootPc,
+  scale,
+  stringsMidi,
+  onSelectRootAndScale,
+  onJumpToCagedShape,
+  droneActive,
+  onToggleDrone,
+}) => {
+  const [subTab, setSubTab] = useState<'chords' | 'circle' | 'modes' | 'caged' | 'trainer'>('chords');
+  const [customChordQuery, setCustomChordQuery] = useState('');
+  const [selectedChordIdx, setSelectedChordIdx] = useState(0);
+
+  const [trainerMode, setTrainerMode] = useState<'ear' | 'fretboard'>('ear');
+  const [streak, setStreak] = useState(0);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [earChallenge, setEarChallenge] = useState<{ rootMidi: number; interval: number }>(() => ({
+    rootMidi: 57,
+    interval: 7,
+  }));
+  const [fretChallenge, setFretChallenge] = useState<{ stringIdx: number; fret: number; pc: number }>(() => ({
+    stringIdx: 0,
+    fret: 5,
+    pc: mod12((stringsMidi[0] ?? 40) + 5),
+  }));
+
+  const preferFlats = shouldUseFlats(rootPc, scale.isMinorFeel);
+  const diatonicChords = useMemo(() => getDiatonicChords(rootPc, scale), [rootPc, scale]);
+  const cagedWindows = useMemo(
+    () => getCagedWindows(rootPc, stringsMidi, 22, scale.isMinorFeel),
+    [rootPc, stringsMidi, scale.isMinorFeel]
+  );
+
+  const activeChordSymbol =
+    customChordQuery.trim() || diatonicChords[selectedChordIdx % diatonicChords.length]?.symbol || 'Am';
+
+  const chordVoicings = useMemo(
+    () => findChordVoicings(activeChordSymbol, stringsMidi),
+    [activeChordSymbol, stringsMidi]
+  );
+
+  const playEarPrompt = (challenge = earChallenge) => {
+    audioEngine.playGuitarNote(challenge.rootMidi, 0.9, 0.4);
+    window.setTimeout(() => {
+      audioEngine.playGuitarNote(challenge.rootMidi + challenge.interval, 1.1, 0.42);
+    }, 450);
+  };
+
+  const nextEarQuestion = () => {
+    const allowed = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    const iv = allowed[Math.floor(Math.random() * allowed.length)];
+    const rootMidi = 50 + Math.floor(Math.random() * 12);
+    const next = { rootMidi, interval: iv };
+    setEarChallenge(next);
+    setFeedback(null);
+    playEarPrompt(next);
+  };
+
+  const nextFretQuestion = () => {
+    const sIdx = Math.floor(Math.random() * stringsMidi.length);
+    const fret = Math.floor(Math.random() * 13);
+    setFretChallenge({
+      stringIdx: sIdx,
+      fret,
+      pc: mod12(stringsMidi[sIdx] + fret),
+    });
+    setFeedback(null);
+    audioEngine.playGuitarNote(stringsMidi[sIdx] + fret, 1.0, 0.38);
+  };
+
+  return (
+    <div className="rounded-2xl border border-white/[0.08] bg-[#111115] overflow-hidden">
+      {/* Sub-navigation */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-950/90 p-0.5 border border-white/[0.06]">
+          {(
+            [
+              { id: 'chords', label: 'Chords & Voicings', icon: Grid },
+              { id: 'circle', label: 'Circle of Fifths', icon: Compass },
+              { id: 'modes', label: 'Modes Spectrum', icon: Sparkles },
+              { id: 'caged', label: 'CAGED Atlas', icon: BookOpen },
+              { id: 'trainer', label: 'Ear & Neck Quiz', icon: Ear },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setSubTab(tab.id)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                  subTab === tab.id
+                    ? 'bg-zinc-100 text-zinc-950 font-semibold'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="font-mono text-xs text-zinc-400">
+          <strong className="text-amber-400">{noteName(rootPc, preferFlats)}</strong> {scale.name}
+        </span>
+      </div>
+
+      <div className="p-5">
+        {/* 1. Diatonic Chords & Voicings */}
+        {subTab === 'chords' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-sm font-bold text-white">
+                  Diatonic Chords & Playable Fretboard Shapes
+                </h3>
+                <p className="text-xs text-zinc-500">
+                  Click any harmonized chord in {noteName(rootPc, preferFlats)} {scale.name} to hear and inspect voicings.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="Lookup chord (e.g. Bm7b5)"
+                  value={customChordQuery}
+                  onChange={(e) => setCustomChordQuery(e.target.value)}
+                  className="w-48 rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none"
+                />
+                {customChordQuery && (
+                  <button
+                    onClick={() => setCustomChordQuery('')}
+                    className="rounded-lg border border-white/[0.08] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+              {diatonicChords.map((ch, idx) => {
+                const isSelected = !customChordQuery && idx === selectedChordIdx;
+                return (
+                  <button
+                    key={ch.roman + idx}
+                    onClick={() => {
+                      setCustomChordQuery('');
+                      setSelectedChordIdx(idx);
+                      audioEngine.playChordComp(ch.symbol, 1.3, 0.55, 'strum');
+                    }}
+                    className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                      isSelected
+                        ? 'border-amber-400/60 bg-amber-500/10'
+                        : 'border-white/[0.06] bg-zinc-950/70 hover:border-white/[0.15]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs font-bold text-amber-400">{ch.roman}</span>
+                      <span className="text-[10px] text-zinc-600">#{ch.degree}</span>
+                    </div>
+                    <div className="mt-1 font-display text-base font-bold text-zinc-100">{ch.symbol}</div>
+                    <div className="text-[10px] text-zinc-500 mt-0.5">{ch.modeName}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div>
+              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
+                Voicings for <span className="text-zinc-200">{activeChordSymbol}</span>
+              </h4>
+              {chordVoicings.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {chordVoicings.map((v, i) => (
+                    <ChordDiagramCard
+                      key={`${v.name}-${i}`}
+                      symbol={activeChordSymbol}
+                      voicing={v}
+                      stringsMidi={stringsMidi}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-white/[0.06] bg-zinc-950/60 p-4 text-xs text-zinc-400">
+                  No standard 4-fret voicings found for "{activeChordSymbol}" in this tuning.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 2. Interactive Circle of Fifths */}
+        {subTab === 'circle' && (
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+            <div className="md:col-span-6 flex justify-center">
+              <svg viewBox="-160 -160 320 320" className="w-full max-w-[340px] select-none">
+                {CIRCLE_OF_FIFTHS_ORDER.map((item, idx) => {
+                  const angleDeg = idx * 30 - 90;
+                  const rad = (angleDeg * Math.PI) / 180;
+                  const ox = Math.cos(rad) * 122;
+                  const oy = Math.sin(rad) * 122;
+                  const ix = Math.cos(rad) * 76;
+                  const iy = Math.sin(rad) * 76;
+
+                  const isMajorActive = mod12(rootPc) === item.major && !scale.isMinorFeel;
+                  const isMinorActive = mod12(rootPc) === item.minor && scale.isMinorFeel;
+
+                  return (
+                    <g key={item.label}>
+                      <g onClick={() => onSelectRootAndScale(item.major, 'major')} className="cursor-pointer">
+                        <circle
+                          cx={ox}
+                          cy={oy}
+                          r={21}
+                          fill={isMajorActive ? '#f59e0b' : '#18181b'}
+                          stroke={isMajorActive ? '#fde68a' : '#27272a'}
+                          strokeWidth={isMajorActive ? 2 : 1}
+                        />
+                        <text
+                          x={ox}
+                          y={oy + 1}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fontSize="11"
+                          fontWeight="bold"
+                          fill={isMajorActive ? '#09090b' : '#f4f4f5'}
+                        >
+                          {item.label}
+                        </text>
+                        <text
+                          x={ox}
+                          y={oy + 11.5}
+                          textAnchor="middle"
+                          fontSize="6.5"
+                          fill={isMajorActive ? '#451a03' : '#71717a'}
+                        >
+                          {item.accidentals}
+                        </text>
+                      </g>
+
+                      <g onClick={() => onSelectRootAndScale(item.minor, 'natural-minor')} className="cursor-pointer">
+                        <circle
+                          cx={ix}
+                          cy={iy}
+                          r={15}
+                          fill={isMinorActive ? '#34d399' : '#111115'}
+                          stroke={isMinorActive ? '#a7f3d0' : '#27272a'}
+                          strokeWidth={isMinorActive ? 2 : 1}
+                        />
+                        <text
+                          x={ix}
+                          y={iy + 0.5}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fontSize="8.5"
+                          fontWeight="600"
+                          fill={isMinorActive ? '#09090b' : '#a1a1aa'}
+                        >
+                          {item.minorLabel}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })}
+                <text x="0" y="-5" textAnchor="middle" fill="#71717a" fontSize="9" fontWeight="600">
+                  CIRCLE OF
+                </text>
+                <text x="0" y="9" textAnchor="middle" fill="#f59e0b" fontSize="11" fontWeight="bold">
+                  FIFTHS
+                </text>
+              </svg>
+            </div>
+
+            <div className="md:col-span-6 space-y-2.5 text-xs">
+              <h3 className="font-display text-base font-bold text-white">Circle of Fifths Navigation</h3>
+              <p className="text-zinc-400">
+                Click any outer Major or inner Relative Minor slice to transpose your entire fretboard immediately.
+              </p>
+              <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-3">
+                <span className="font-semibold text-amber-400">I – IV – V Neighbors: </span>
+                <span className="text-zinc-400">
+                  Counter-clockwise neighbor is your IV chord; clockwise neighbor is your V chord.
+                </span>
+              </div>
+              <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-3">
+                <span className="font-semibold text-emerald-400">Relative Twins: </span>
+                <span className="text-zinc-400">
+                  Outer Major & inner Minor share identical notes and CAGED shapes (e.g. C Major = A Minor).
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 3. Modes Brightness Spectrum */}
+        {subTab === 'modes' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-sm font-bold text-white">
+                  Modal Brightness Spectrum (Brightest → Darkest over {noteName(rootPc, preferFlats)})
+                </h3>
+                <p className="text-xs text-zinc-500">
+                  Turn on the Root+5th Drone and click through modes to hear each characteristic interval!
+                </p>
+              </div>
+              <button
+                onClick={onToggleDrone}
+                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  droneActive
+                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-300'
+                    : 'border-white/[0.08] bg-zinc-950 text-zinc-300 hover:bg-zinc-900'
+                }`}
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+                {droneActive ? `Drone ON (${noteName(rootPc, preferFlats)})` : 'Start Modal Drone'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {MODE_BRIGHTNESS_SPECTRUM.map((m) => {
+                const isSelected = scale.id === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    onClick={() => onSelectRootAndScale(rootPc, m.id)}
+                    className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                      isSelected
+                        ? 'border-amber-400/60 bg-amber-500/10'
+                        : 'border-white/[0.06] bg-zinc-950/70 hover:border-white/[0.15]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-display text-sm font-bold text-zinc-100">{m.name}</span>
+                      <span className="rounded bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] text-violet-300">
+                        {m.charInterval}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400 mt-1">{m.mood}</p>
+                    <div className="mt-2 h-1 rounded-full bg-zinc-900 overflow-hidden">
+                      <div
+                        className="h-full bg-amber-400"
+                        style={{ width: `${(m.brightness / 7) * 100}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 4. CAGED Switching Atlas */}
+        {subTab === 'caged' && (
+          <div className="space-y-4">
+            <div>
+              <h3 className="font-display text-sm font-bold text-white">
+                CAGED Sequence & Shape Switching ({noteName(rootPc, preferFlats)})
+              </h3>
+              <p className="text-xs text-zinc-500">
+                Shapes always repeat in order <span className="text-zinc-200 font-mono">{CAGED_ORDER.join(' → ')}</span>.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {cagedWindows.map((win, idx) => (
+                <div
+                  key={`${win.shape}-${win.minFret}`}
+                  className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-3.5 flex flex-col justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs font-bold text-amber-400">
+                        {win.shape}-Shape · Box {win.pentatonicBox}
+                      </span>
+                      <span className="font-mono text-[11px] text-zinc-500">
+                        f{win.minFret}–{win.maxFret}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">{win.tip}</p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => onJumpToCagedShape(idx, false)}
+                      className="flex-1 rounded-lg border border-white/[0.08] bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                    >
+                      Solo Box
+                    </button>
+                    <button
+                      onClick={() => onJumpToCagedShape(idx, true)}
+                      className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/10 px-2.5 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/20 cursor-pointer"
+                    >
+                      Bridge <ArrowRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 5. Ear & Fretboard Trainer */}
+        {subTab === 'trainer' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-1 rounded-lg bg-zinc-950 p-0.5 border border-white/[0.06]">
+                <button
+                  onClick={() => {
+                    setTrainerMode('ear');
+                    setFeedback(null);
+                  }}
+                  className={`rounded-md px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                    trainerMode === 'ear' ? 'bg-zinc-100 text-zinc-950 font-semibold' : 'text-zinc-400'
+                  }`}
+                >
+                  Interval Ear Trainer
+                </button>
+                <button
+                  onClick={() => {
+                    setTrainerMode('fretboard');
+                    setFeedback(null);
+                  }}
+                  className={`rounded-md px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                    trainerMode === 'fretboard' ? 'bg-zinc-100 text-zinc-950 font-semibold' : 'text-zinc-400'
+                  }`}
+                >
+                  Fretboard Note Quiz
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-mono text-amber-300">
+                <Award className="h-3.5 w-3.5" />
+                Streak: {streak}
+              </div>
+            </div>
+
+            {trainerMode === 'ear' ? (
+              <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h4 className="font-display text-sm font-bold text-white">Identify Interval by Ear</h4>
+                    <p className="text-xs text-zinc-500">Hear two notes and identify the interval distance.</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => playEarPrompt()}
+                      className="flex items-center gap-1.5 rounded-lg bg-zinc-100 text-zinc-950 px-3 py-1.5 text-xs font-semibold hover:bg-white cursor-pointer"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" /> Play
+                    </button>
+                    <button
+                      onClick={nextEarQuestion}
+                      className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {[2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((iv) => (
+                    <button
+                      key={iv}
+                      onClick={() => {
+                        if (iv === earChallenge.interval) {
+                          setStreak((s) => s + 1);
+                          setFeedback(`Correct — ${INTERVAL_FULL_NAMES[iv]} (${INTERVAL_NAMES[iv]})`);
+                          window.setTimeout(nextEarQuestion, 850);
+                        } else {
+                          setStreak(0);
+                          setFeedback(`Not ${INTERVAL_NAMES[iv]} — listen again!`);
+                        }
+                      }}
+                      className="rounded-lg border border-white/[0.06] bg-zinc-900/80 px-3 py-2 text-xs hover:border-amber-400/50 transition cursor-pointer"
+                    >
+                      <div className="font-mono font-bold text-amber-400">{INTERVAL_NAMES[iv]}</div>
+                      <div className="text-[10px] text-zinc-500">{INTERVAL_FULL_NAMES[iv]}</div>
+                    </button>
+                  ))}
+                </div>
+                {feedback && <div className="text-xs text-emerald-400 font-medium">{feedback}</div>}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h4 className="font-display text-sm font-bold text-white">Fretboard Note Quiz</h4>
+                    <p className="text-xs text-zinc-400">
+                      Identify:{' '}
+                      <strong className="text-amber-300 font-mono">
+                        String {stringsMidi.length - fretChallenge.stringIdx} (Open{' '}
+                        {noteName(mod12(stringsMidi[fretChallenge.stringIdx]))}) · Fret {fretChallenge.fret}
+                      </strong>
+                    </p>
+                  </div>
+                  <button
+                    onClick={nextFretQuestion}
+                    className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                  >
+                    Next Fret
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                  {Array.from({ length: 12 }, (_, pc) => (
+                    <button
+                      key={pc}
+                      onClick={() => {
+                        if (pc === fretChallenge.pc) {
+                          setStreak((s) => s + 1);
+                          setFeedback(`Spot on — ${noteName(pc)}.`);
+                          window.setTimeout(nextFretQuestion, 750);
+                        } else {
+                          setStreak(0);
+                          setFeedback(`Not ${noteName(pc)}. Count semitones up from the open string.`);
+                        }
+                      }}
+                      className="rounded-lg border border-white/[0.06] bg-zinc-900/80 py-2 font-mono text-xs font-bold text-zinc-200 hover:border-amber-400/50 cursor-pointer"
+                    >
+                      {noteName(pc)}
+                    </button>
+                  ))}
+                </div>
+                {feedback && <div className="text-xs text-emerald-400 font-medium">{feedback}</div>}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,1253 @@
+export const NOTES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
+export const NOTES_FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
+
+export const CIRCLE_OF_FIFTHS_ORDER = [
+  { major: 0, minor: 9, label: 'C', minorLabel: 'Am', accidentals: '0' },
+  { major: 7, minor: 4, label: 'G', minorLabel: 'Em', accidentals: '1#' },
+  { major: 2, minor: 11, label: 'D', minorLabel: 'Bm', accidentals: '2#' },
+  { major: 9, minor: 6, label: 'A', minorLabel: 'F#m', accidentals: '3#' },
+  { major: 4, minor: 1, label: 'E', minorLabel: 'C#m', accidentals: '4#' },
+  { major: 11, minor: 8, label: 'B', minorLabel: 'G#m', accidentals: '5#' },
+  { major: 6, minor: 3, label: 'F#/Gb', minorLabel: 'D#m/Ebm', accidentals: '6#/6b' },
+  { major: 1, minor: 10, label: 'Db', minorLabel: 'Bbm', accidentals: '5b' },
+  { major: 8, minor: 5, label: 'Ab', minorLabel: 'Fm', accidentals: '4b' },
+  { major: 3, minor: 0, label: 'Eb', minorLabel: 'Cm', accidentals: '3b' },
+  { major: 10, minor: 7, label: 'Bb', minorLabel: 'Gm', accidentals: '2b' },
+  { major: 5, minor: 2, label: 'F', minorLabel: 'Dm', accidentals: '1b' },
+] as const;
+
+const FLAT_MAJOR_ROOTS = new Set([5, 10, 3, 8, 1]); // F, Bb, Eb, Ab, Db
+const FLAT_MINOR_ROOTS = new Set([2, 7, 0, 5, 10]); // Dm, Gm, Cm, Fm, Bbm
+
+export function shouldUseFlats(rootPc: number, isMinor = false): boolean {
+  return isMinor ? FLAT_MINOR_ROOTS.has(mod12(rootPc)) : FLAT_MAJOR_ROOTS.has(mod12(rootPc));
+}
+
+export function mod12(n: number): number {
+  return ((n % 12) + 12) % 12;
+}
+
+export function noteName(pc: number, preferFlats = false): string {
+  const idx = mod12(pc);
+  return preferFlats ? NOTES_FLAT[idx] : NOTES_SHARP[idx];
+}
+
+export function midiToNoteName(midi: number, preferFlats = false): string {
+  const octave = Math.floor(midi / 12) - 1;
+  return `${noteName(midi, preferFlats)}${octave}`;
+}
+
+export function midiToFreq(midi: number, a4 = 440): number {
+  return a4 * Math.pow(2, (midi - 69) / 12);
+}
+
+export function freqToMidi(freq: number, a4 = 440): number {
+  return 69 + 12 * Math.log2(freq / a4);
+}
+
+export function parseNoteToPc(name: string): number | null {
+  const clean = name.trim();
+  const match = /^([A-Ga-g])([#b♯♭]?)/.exec(clean);
+  if (!match) return null;
+  const baseMap: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  let pc = baseMap[match[1].toUpperCase()];
+  if (match[2] === '#' || match[2] === '♯') pc += 1;
+  if (match[2] === 'b' || match[2] === '♭') pc -= 1;
+  return mod12(pc);
+}
+
+export const INTERVAL_NAMES = [
+  '1',
+  'b2',
+  '2',
+  'b3',
+  '3',
+  '4',
+  'b5',
+  '5',
+  'b6',
+  '6',
+  'b7',
+  '7',
+] as const;
+
+export const INTERVAL_FULL_NAMES = [
+  'Root (Unison)',
+  'Minor 2nd',
+  'Major 2nd',
+  'Minor 3rd',
+  'Major 3rd',
+  'Perfect 4th',
+  'Tritone (b5 / #4)',
+  'Perfect 5th',
+  'Minor 6th',
+  'Major 6th',
+  'Minor 7th',
+  'Major 7th',
+] as const;
+
+export interface TuningPreset {
+  id: string;
+  name: string;
+  category: 'Standard & Drop' | 'Open & Folk' | 'Low / Extended';
+  /** MIDI pitches from lowest string (index 0, e.g. low E2 = 40) to highest string (e.g. high E4 = 64) */
+  stringsMidi: number[];
+  description: string;
+}
+
+export const TUNING_PRESETS: TuningPreset[] = [
+  {
+    id: 'standard',
+    name: 'Standard (E A D G B E)',
+    category: 'Standard & Drop',
+    stringsMidi: [40, 45, 50, 55, 59, 64],
+    description: 'Classic 6-string guitar tuning',
+  },
+  {
+    id: 'drop-d',
+    name: 'Drop D (D A D G B E)',
+    category: 'Standard & Drop',
+    stringsMidi: [38, 45, 50, 55, 59, 64],
+    description: 'Low E dropped a whole step for one-finger power chords',
+  },
+  {
+    id: 'eb-standard',
+    name: 'Eb Standard (Half-Step Down)',
+    category: 'Standard & Drop',
+    stringsMidi: [39, 44, 49, 54, 58, 63],
+    description: 'Hendrix, Stevie Ray Vaughan, Guns N’ Roses tuning',
+  },
+  {
+    id: 'd-standard',
+    name: 'D Standard (Whole-Step Down)',
+    category: 'Standard & Drop',
+    stringsMidi: [38, 43, 48, 53, 57, 62],
+    description: 'Warm, looser string tension for rock and metal',
+  },
+  {
+    id: 'drop-c',
+    name: 'Drop C (C G C F A D)',
+    category: 'Standard & Drop',
+    stringsMidi: [36, 43, 48, 53, 57, 62],
+    description: 'Heavy modern rock and metal drop tuning',
+  },
+  {
+    id: 'drop-b',
+    name: 'Drop B (B F# B E G# C#)',
+    category: 'Standard & Drop',
+    stringsMidi: [35, 42, 47, 52, 56, 61],
+    description: 'Deep baritone-range heavy tuning',
+  },
+  {
+    id: 'dadgad',
+    name: 'DADGAD (Celtic / Modal)',
+    category: 'Open & Folk',
+    stringsMidi: [38, 45, 50, 55, 57, 62],
+    description: 'D-sus4 open voicing — Led Zeppelin Kashmir, fingerstyle',
+  },
+  {
+    id: 'open-g',
+    name: 'Open G (D G D G B D)',
+    category: 'Open & Folk',
+    stringsMidi: [38, 43, 50, 55, 59, 62],
+    description: 'Keith Richards / slide blues open G chord',
+  },
+  {
+    id: 'open-d',
+    name: 'Open D (D A D F# A D)',
+    category: 'Open & Folk',
+    stringsMidi: [38, 45, 50, 54, 57, 62],
+    description: 'Lush open D major chord — Joni Mitchell, Duane Allman',
+  },
+  {
+    id: 'open-e',
+    name: 'Open E (E B E G# B E)',
+    category: 'Open & Folk',
+    stringsMidi: [40, 47, 52, 56, 59, 64],
+    description: 'Bright open E major tuning for slide and rock',
+  },
+  {
+    id: 'open-c',
+    name: 'Open C (C G C G C E)',
+    category: 'Open & Folk',
+    stringsMidi: [36, 43, 48, 55, 60, 64],
+    description: 'Wide resonant C major tuning — Devin Townsend, folk',
+  },
+  {
+    id: 'all-fourths',
+    name: 'All Fourths (E A D G C F)',
+    category: 'Low / Extended',
+    stringsMidi: [40, 45, 50, 55, 60, 65],
+    description: 'Symmetrical shapes across every string set (Tom Quayle / Jazz)',
+  },
+  {
+    id: '7-standard',
+    name: '7-String Standard (B E A D G B E)',
+    category: 'Low / Extended',
+    stringsMidi: [35, 40, 45, 50, 55, 59, 64],
+    description: 'Extended range 7-string with low B1',
+  },
+  {
+    id: '7-drop-a',
+    name: '7-String Drop A (A E A D G B E)',
+    category: 'Low / Extended',
+    stringsMidi: [33, 40, 45, 50, 55, 59, 64],
+    description: 'Extended range 7-string with low A1',
+  },
+];
+
+export interface ScaleDefinition {
+  id: string;
+  name: string;
+  category: 'Pentatonic & Blues' | 'Major & Modes' | 'Minor & Melodic' | 'Exotic & Jazz';
+  intervals: number[];
+  characteristicIntervals: number[]; // Intervals that define the flavor (e.g. nat6 in Dorian, #4 in Lydian)
+  isMinorFeel: boolean;
+  description: string;
+  vibe: string;
+  chordsOver: string;
+}
+
+export const SCALES: ScaleDefinition[] = [
+  {
+    id: 'minor-pentatonic',
+    name: 'Minor Pentatonic',
+    category: 'Pentatonic & Blues',
+    intervals: [0, 3, 5, 7, 10],
+    characteristicIntervals: [3, 10],
+    isMinorFeel: true,
+    description: 'The backbone of rock, blues, and pop guitar soloing. Five zero-avoid notes that always sound musical.',
+    vibe: 'Soulful, punchy, rock & blues',
+    chordsOver: 'm, m7, 7 (blues), power chords',
+  },
+  {
+    id: 'major-pentatonic',
+    name: 'Major Pentatonic',
+    category: 'Pentatonic & Blues',
+    intervals: [0, 2, 4, 7, 9],
+    characteristicIntervals: [4, 9],
+    isMinorFeel: false,
+    description: 'Bright, singing 5-note scale used in country, classic rock (Allman Brothers), and melodic pop.',
+    vibe: 'Uplifting, open, vocal',
+    chordsOver: 'Major, maj7, 6, sus2',
+  },
+  {
+    id: 'blues',
+    name: 'Minor Blues',
+    category: 'Pentatonic & Blues',
+    intervals: [0, 3, 5, 6, 7, 10],
+    characteristicIntervals: [6],
+    isMinorFeel: true,
+    description: 'Minor pentatonic plus the chromatic b5 "blue note" for tension and gritty bends.',
+    vibe: 'Gritty, expressive, blues-rock',
+    chordsOver: '7, m7, 12-bar blues',
+  },
+  {
+    id: 'major-blues',
+    name: 'Major Blues',
+    category: 'Pentatonic & Blues',
+    intervals: [0, 2, 3, 4, 7, 9],
+    characteristicIntervals: [3],
+    isMinorFeel: false,
+    description: 'Major pentatonic with a passing b3 chromatic slide into the major 3rd.',
+    vibe: 'Swing, BB King / SRV sweet spot',
+    chordsOver: 'Major, dominant 7',
+  },
+  {
+    id: 'major',
+    name: 'Major (Ionian)',
+    category: 'Major & Modes',
+    intervals: [0, 2, 4, 5, 7, 9, 11],
+    characteristicIntervals: [4, 11],
+    isMinorFeel: false,
+    description: 'The foundation of Western harmony. Every mode and diatonic chord progression derives from this scale.',
+    vibe: 'Bright, resolved, triumphant',
+    chordsOver: 'maj7, add9, I - IV - V',
+  },
+  {
+    id: 'natural-minor',
+    name: 'Natural Minor (Aeolian)',
+    category: 'Major & Modes',
+    intervals: [0, 2, 3, 5, 7, 8, 10],
+    characteristicIntervals: [8, 10],
+    isMinorFeel: true,
+    description: 'The most common minor scale in rock, ballads, and metal. Dark, emotional b6 and b7.',
+    vibe: 'Melancholic, epic, dramatic',
+    chordsOver: 'm, m7, bVI - bVII - i',
+  },
+  {
+    id: 'dorian',
+    name: 'Dorian',
+    category: 'Major & Modes',
+    intervals: [0, 2, 3, 5, 7, 9, 10],
+    characteristicIntervals: [9],
+    isMinorFeel: true,
+    description: 'Minor scale with a raised natural 6th. Groovy, soulful, never sounds too tragic — Santana, Pink Floyd, funk.',
+    vibe: 'Groovy, jazzy minor, hypnotic',
+    chordsOver: 'm7, m6, i - IV7 vamp',
+  },
+  {
+    id: 'mixolydian',
+    name: 'Mixolydian',
+    category: 'Major & Modes',
+    intervals: [0, 2, 4, 5, 7, 9, 10],
+    characteristicIntervals: [10],
+    isMinorFeel: false,
+    description: 'Major scale with a b7. The quintessential classic rock, jam-band, and dominant-7th soloing scale.',
+    vibe: 'Driving, bluesy-major, anthemic',
+    chordsOver: '7, 9, I - bVII - IV',
+  },
+  {
+    id: 'lydian',
+    name: 'Lydian',
+    category: 'Major & Modes',
+    intervals: [0, 2, 4, 6, 7, 9, 11],
+    characteristicIntervals: [6],
+    isMinorFeel: false,
+    description: 'Major scale with a dreamy #4. Floating, cinematic sound popularized by Steve Vai and Joe Satriani.',
+    vibe: 'Dreamy, sci-fi, floating',
+    chordsOver: 'maj7#11, I - II',
+  },
+  {
+    id: 'phrygian',
+    name: 'Phrygian',
+    category: 'Major & Modes',
+    intervals: [0, 1, 3, 5, 7, 8, 10],
+    characteristicIntervals: [1],
+    isMinorFeel: true,
+    description: 'Minor scale with a tense b2 half-step above the root. Signature sound of metal riffs and Spanish flamenco.',
+    vibe: 'Aggressive, Spanish, dark',
+    chordsOver: 'm, sus4b9, i - bII',
+  },
+  {
+    id: 'locrian',
+    name: 'Locrian',
+    category: 'Major & Modes',
+    intervals: [0, 1, 3, 5, 6, 8, 10],
+    characteristicIntervals: [1, 6],
+    isMinorFeel: true,
+    description: 'Diminished-5th mode used over half-diminished (m7b5) chords in jazz and dissonant metal.',
+    vibe: 'Unsettled, tense, dissonant',
+    chordsOver: 'm7b5 (half-diminished)',
+  },
+  {
+    id: 'harmonic-minor',
+    name: 'Harmonic Minor',
+    category: 'Minor & Melodic',
+    intervals: [0, 2, 3, 5, 7, 8, 11],
+    characteristicIntervals: [8, 11],
+    isMinorFeel: true,
+    description: 'Natural minor with a raised major 7th creating an exotic 3-semitone leap. Yngwie Malmsteen & classical.',
+    vibe: 'Neoclassical, dramatic, exotic',
+    chordsOver: 'm(maj7), V7 -> i',
+  },
+  {
+    id: 'melodic-minor',
+    name: 'Melodic Minor (Jazz Minor)',
+    category: 'Minor & Melodic',
+    intervals: [0, 2, 3, 5, 7, 9, 11],
+    characteristicIntervals: [9, 11],
+    isMinorFeel: true,
+    description: 'Major scale with a b3. Sophisticated modern jazz minor tonic sound.',
+    vibe: 'Smooth, sophisticated, modern',
+    chordsOver: 'm(maj7), m6/9',
+  },
+  {
+    id: 'phrygian-dominant',
+    name: 'Phrygian Dominant',
+    category: 'Exotic & Jazz',
+    intervals: [0, 1, 4, 5, 7, 8, 10],
+    characteristicIntervals: [1, 4],
+    isMinorFeel: false,
+    description: '5th mode of Harmonic Minor. Flamenco, Middle Eastern, and fiery shred runs over V7 chords.',
+    vibe: 'Flamenco, Middle Eastern, fiery',
+    chordsOver: '7b9, V7 resolving to minor',
+  },
+  {
+    id: 'lydian-dominant',
+    name: 'Lydian Dominant',
+    category: 'Exotic & Jazz',
+    intervals: [0, 2, 4, 6, 7, 9, 10],
+    characteristicIntervals: [6, 10],
+    isMinorFeel: false,
+    description: '4th mode of Melodic Minor. Bright #4 + b7 sound for non-resolving dominant 7th and tritone-sub chords.',
+    vibe: 'Fusion, slick jazz, Simpson-theme',
+    chordsOver: '7#11, 13#11',
+  },
+  {
+    id: 'altered',
+    name: 'Altered (Super Locrian)',
+    category: 'Exotic & Jazz',
+    intervals: [0, 1, 3, 4, 6, 8, 10],
+    characteristicIntervals: [1, 3, 6, 8],
+    isMinorFeel: false,
+    description: '7th mode of Melodic Minor. Contains b9, #9, b5, and #5 tensions for maximum jazz V7alt pull.',
+    vibe: 'Outside jazz, intense tension',
+    chordsOver: '7alt, 7#9b13',
+  },
+  {
+    id: 'hirajoshi',
+    name: 'Hirajoshi',
+    category: 'Exotic & Jazz',
+    intervals: [0, 2, 3, 7, 8],
+    characteristicIntervals: [3, 8],
+    isMinorFeel: true,
+    description: 'Traditional 5-note Japanese koto scale — eerie, wide-interval metal and ambient phrasing.',
+    vibe: 'Haunting, atmospheric, Eastern',
+    chordsOver: 'm, sus2, power chords',
+  },
+  {
+    id: 'whole-tone',
+    name: 'Whole Tone',
+    category: 'Exotic & Jazz',
+    intervals: [0, 2, 4, 6, 8, 10],
+    characteristicIntervals: [6, 8],
+    isMinorFeel: false,
+    description: 'Symmetrical scale of all whole steps. Dreamy, floating augmented tension.',
+    vibe: 'Impressionistic, floating',
+    chordsOver: '7#5, aug',
+  },
+];
+
+export type CagedShapeName = 'C' | 'A' | 'G' | 'E' | 'D';
+export const CAGED_ORDER: CagedShapeName[] = ['C', 'A', 'G', 'E', 'D'];
+
+export interface CagedWindow {
+  shape: CagedShapeName;
+  /** Equivalent minor/pentatonic box number 1..5 */
+  pentatonicBox: number;
+  minFret: number;
+  maxFret: number;
+  /** Primary root fret anchor */
+  anchorFret: number;
+  /** Chord shape skeleton notes: { stringIdx, fretOffsetFromZero (actual fret), interval } */
+  chordSkeleton: { stringIndex: number; fret: number; interval: number }[];
+  color: string;
+  tip: string;
+}
+
+const CAGED_COLORS: Record<CagedShapeName, string> = {
+  C: '#f59e0b', // Amber
+  A: '#10b981', // Emerald
+  G: '#38bdf8', // Sky
+  E: '#f43f5e', // Rose
+  D: '#a855f7', // Violet
+};
+
+/**
+ * Compute all playable CAGED windows for a given root pitch class across the neck (0..maxFrets),
+ * adapting dynamically to the active tuning!
+ * Note: For minor scales, guitarists commonly view CAGED either relative to the Relative Major
+ * (e.g. A Minor -> C Major shapes) OR centered directly on the tonic (Minor CAGED).
+ * We anchor around the scale's CAGED root (either tonic major/minor or relative major).
+ */
+export function getCagedWindows(
+  rootPc: number,
+  stringsMidi: number[],
+  maxFrets = 22,
+  isMinorScale = false
+): CagedWindow[] {
+  // For minor scales, relative major is +3 semitones (e.g. A minor -> C major CAGED map),
+  // OR if user prefers tonic-centered boxes, E-shape at A (fret 5) IS Box 1 of A minor pentatonic!
+  // Let's keep tonic-anchored CAGED so E-shape at fret 5 for A is Box 1 (Am/A),
+  // while clearly labeling both the Major/Minor CAGED name AND Pentatonic Box!
+  const numStrings = stringsMidi.length;
+  // Find lowest two standard-equivalent strings (typically index 0 = low E, index 1 = A, index 2 = D)
+  // On 7-string, the 6-string core starts at index 1 (E2), whereas 6-string starts at index 0 (E2).
+  const offset = numStrings >= 7 ? 1 : 0;
+  const s6Midi = stringsMidi[offset] ?? 40;
+  const s5Midi = stringsMidi[offset + 1] ?? 45;
+  const s4Midi = stringsMidi[offset + 2] ?? 50;
+
+  const s6Root = mod12(rootPc - mod12(s6Midi)); // 0..11
+  const s5Root = mod12(rootPc - mod12(s5Midi)); // 0..11
+  const s4Root = mod12(rootPc - mod12(s4Midi)); // 0..11
+
+  const rawDefs: {
+    shape: CagedShapeName;
+    pentatonicBox: number;
+    baseAnchor: number;
+    relMin: number;
+    relMax: number;
+    tip: string;
+    skeletonOffsets: (anchor: number) => { stringOffset: number; fret: number; interval: number }[];
+  }[] = [
+    {
+      shape: 'E',
+      pentatonicBox: isMinorScale ? 1 : 5,
+      baseAnchor: s6Root,
+      relMin: isMinorScale ? -1 : -1,
+      relMax: 3,
+      tip: isMinorScale
+        ? 'Root on 6th, 4th & 1st strings. Classic Box 1 soloing home base.'
+        : 'Root on 6th, 4th & 1st strings. Built around the open E barre chord.',
+      skeletonOffsets: (a) => [
+        { stringOffset: 0, fret: a, interval: 0 },
+        { stringOffset: 1, fret: a + 2, interval: 7 },
+        { stringOffset: 2, fret: a + 2, interval: 0 },
+        { stringOffset: 3, fret: isMinorScale ? a : a + 1, interval: isMinorScale ? 3 : 4 },
+        { stringOffset: 4, fret: a, interval: 7 },
+        { stringOffset: 5, fret: a, interval: 0 },
+      ],
+    },
+    {
+      shape: 'D',
+      pentatonicBox: isMinorScale ? 2 : 1,
+      baseAnchor: s4Root,
+      relMin: 0,
+      relMax: 4,
+      tip: 'Root on 4th & 2nd strings. Great for upper-string lyrical bends.',
+      skeletonOffsets: (a) => [
+        { stringOffset: 2, fret: a, interval: 0 },
+        { stringOffset: 3, fret: a + 2, interval: 7 },
+        { stringOffset: 4, fret: a + 3, interval: 0 },
+        { stringOffset: 5, fret: isMinorScale ? a + 1 : a + 2, interval: isMinorScale ? 3 : 4 },
+      ],
+    },
+    {
+      shape: 'C',
+      pentatonicBox: isMinorScale ? 3 : 2,
+      baseAnchor: s5Root,
+      relMin: -3,
+      relMax: 1,
+      tip: 'Root on 5th & 2nd strings. Diagonal stretch connecting A and D shapes.',
+      skeletonOffsets: (a) => [
+        { stringOffset: 1, fret: a, interval: 0 },
+        { stringOffset: 2, fret: isMinorScale ? a - 2 : a - 1, interval: isMinorScale ? 3 : 4 },
+        { stringOffset: 3, fret: a - 3, interval: 7 },
+        { stringOffset: 4, fret: a - 2, interval: 0 },
+        { stringOffset: 5, fret: isMinorScale ? a - 3 : a - 3, interval: isMinorScale ? 3 : 4 },
+      ],
+    },
+    {
+      shape: 'A',
+      pentatonicBox: isMinorScale ? 4 : 3,
+      baseAnchor: s5Root,
+      relMin: -1,
+      relMax: 3,
+      tip: 'Root on 5th & 3rd strings. Built around the classic A-shape barre.',
+      skeletonOffsets: (a) => [
+        { stringOffset: 1, fret: a, interval: 0 },
+        { stringOffset: 2, fret: a + 2, interval: 7 },
+        { stringOffset: 3, fret: a + 2, interval: 0 },
+        { stringOffset: 4, fret: isMinorScale ? a + 1 : a + 2, interval: isMinorScale ? 3 : 4 },
+        { stringOffset: 5, fret: a, interval: 7 },
+      ],
+    },
+    {
+      shape: 'G',
+      pentatonicBox: isMinorScale ? 5 : 4,
+      baseAnchor: s6Root,
+      relMin: -3,
+      relMax: 1,
+      tip: 'Root on 6th, 3rd & 1st strings. Leads right back into the E shape!',
+      skeletonOffsets: (a) => [
+        { stringOffset: 0, fret: a, interval: 0 },
+        { stringOffset: 1, fret: isMinorScale ? a - 2 : a - 1, interval: isMinorScale ? 3 : 4 },
+        { stringOffset: 2, fret: a - 3, interval: 7 },
+        { stringOffset: 3, fret: a - 3, interval: 0 },
+        { stringOffset: 4, fret: isMinorScale ? a - 2 : a - 3, interval: isMinorScale ? 7 : 4 },
+        { stringOffset: 5, fret: a, interval: 0 },
+      ],
+    },
+  ];
+
+  const windows: CagedWindow[] = [];
+
+  for (const def of rawDefs) {
+    // Check base octave and +12 octave (and +24 if within neck)
+    for (const octaveShift of [0, 12, 24]) {
+      const anchor = def.baseAnchor + octaveShift;
+      const minFret = anchor + def.relMin;
+      const maxFret = anchor + def.relMax;
+      if (maxFret < 1 || minFret > maxFrets) continue;
+      // Only include shifted/open if at least 3 frets are inside [0, maxFrets]
+      const clampedMin = Math.max(0, minFret);
+      const clampedMax = Math.min(maxFrets, maxFret);
+      if (clampedMax - clampedMin < 2) continue;
+
+      const chordSkeleton = def
+        .skeletonOffsets(anchor)
+        .map((item) => ({
+          stringIndex: offset + item.stringOffset,
+          fret: item.fret,
+          interval: item.interval,
+        }))
+        .filter((item) => item.stringIndex >= 0 && item.stringIndex < numStrings && item.fret >= 0 && item.fret <= maxFrets);
+
+      windows.push({
+        shape: def.shape,
+        pentatonicBox: def.pentatonicBox,
+        minFret: clampedMin,
+        maxFret: clampedMax,
+        anchorFret: anchor,
+        chordSkeleton,
+        color: CAGED_COLORS[def.shape],
+        tip: def.tip,
+      });
+    }
+  }
+
+  return windows.sort((a, b) => a.minFret - b.minFret || a.maxFret - b.maxFret);
+}
+
+/**
+ * Generate 3-Notes-Per-String (3NPS) coordinates for a 7-note scale starting from
+ * a given position index (0..6) on the lowest string.
+ */
+export function getThreeNpsNotes(
+  rootPc: number,
+  scaleIntervals: number[],
+  stringsMidi: number[],
+  startFretHint = 0,
+  maxFrets = 22
+): Set<string> {
+  const result = new Set<string>();
+  if (scaleIntervals.length < 5) return result;
+
+  // Find scale pitch classes ordered
+  const scalePcs = scaleIntervals.map((i) => mod12(rootPc + i));
+
+  // Pick starting fret on string 0 closest to startFretHint that belongs to the scale
+  let prevMinFret = startFretHint;
+  for (let f = Math.max(0, startFretHint - 2); f <= Math.min(maxFrets, startFretHint + 11); f++) {
+    if (scalePcs.includes(mod12(stringsMidi[0] + f))) {
+      prevMinFret = f;
+      break;
+    }
+  }
+
+  for (let s = 0; s < stringsMidi.length; s++) {
+    const openMidi = stringsMidi[s];
+    // Find first note on this string >= prevMinFret - 1
+    let firstFret = -1;
+    for (let f = Math.max(0, prevMinFret - 1); f <= maxFrets; f++) {
+      if (scalePcs.includes(mod12(openMidi + f))) {
+        firstFret = f;
+        break;
+      }
+    }
+    if (firstFret === -1) continue;
+
+    // Collect 3 notes on this string
+    let count = 0;
+    for (let f = firstFret; f <= Math.min(maxFrets, firstFret + 6); f++) {
+      if (scalePcs.includes(mod12(openMidi + f))) {
+        result.add(`${s}-${f}`);
+        count++;
+        if (count === 3) break;
+      }
+    }
+    prevMinFret = firstFret;
+  }
+
+  return result;
+}
+
+export interface ChordQualityDef {
+  suffix: string;
+  label: string;
+  intervals: number[];
+  category: 'Triad' | '7th' | 'Extended / Sus';
+}
+
+export const CHORD_QUALITIES: ChordQualityDef[] = [
+  { suffix: '', label: 'Major', intervals: [0, 4, 7], category: 'Triad' },
+  { suffix: 'm', label: 'Minor', intervals: [0, 3, 7], category: 'Triad' },
+  { suffix: 'dim', label: 'Diminished', intervals: [0, 3, 6], category: 'Triad' },
+  { suffix: 'aug', label: 'Augmented', intervals: [0, 4, 8], category: 'Triad' },
+  { suffix: '5', label: 'Power (5)', intervals: [0, 7], category: 'Triad' },
+  { suffix: 'maj7', label: 'Major 7th', intervals: [0, 4, 7, 11], category: '7th' },
+  { suffix: 'm7', label: 'Minor 7th', intervals: [0, 3, 7, 10], category: '7th' },
+  { suffix: '7', label: 'Dominant 7th', intervals: [0, 4, 7, 10], category: '7th' },
+  { suffix: 'm7b5', label: 'Half-Dim (m7b5)', intervals: [0, 3, 6, 10], category: '7th' },
+  { suffix: 'dim7', label: 'Diminished 7th', intervals: [0, 3, 6, 9], category: '7th' },
+  { suffix: 'm(maj7)', label: 'Minor Maj7', intervals: [0, 3, 7, 11], category: '7th' },
+  { suffix: 'sus2', label: 'Sus2', intervals: [0, 2, 7], category: 'Extended / Sus' },
+  { suffix: 'sus4', label: 'Sus4', intervals: [0, 5, 7], category: 'Extended / Sus' },
+  { suffix: 'add9', label: 'Add9', intervals: [0, 4, 7, 14], category: 'Extended / Sus' },
+  { suffix: '9', label: 'Dominant 9th', intervals: [0, 4, 7, 10, 14], category: 'Extended / Sus' },
+  { suffix: 'm9', label: 'Minor 9th', intervals: [0, 3, 7, 10, 14], category: 'Extended / Sus' },
+  { suffix: '6', label: 'Major 6th', intervals: [0, 4, 7, 9], category: 'Extended / Sus' },
+  { suffix: 'm6', label: 'Minor 6th', intervals: [0, 3, 7, 9], category: 'Extended / Sus' },
+];
+
+export interface ParsedChord {
+  symbol: string;
+  rootPc: number;
+  bassPc: number;
+  intervals: number[]; // mod12 intervals from rootPc
+  qualityLabel: string;
+}
+
+export function parseChordSymbol(symbol: string): ParsedChord | null {
+  const clean = symbol.trim();
+  if (!clean) return null;
+
+  const [mainPart, slashPart] = clean.split('/');
+  const rootMatch = /^([A-Ga-g])([#b♯♭]?)(.*)$/.exec(mainPart.trim());
+  if (!rootMatch) return null;
+
+  const rootPc = parseNoteToPc(rootMatch[1] + rootMatch[2]);
+  if (rootPc === null) return null;
+
+  const rest = rootMatch[3].trim();
+  const bassPc = slashPart ? parseNoteToPc(slashPart) ?? rootPc : rootPc;
+
+  // Match suffix longest-first or exact
+  const sortedQualities = [...CHORD_QUALITIES].sort((a, b) => b.suffix.length - a.suffix.length);
+  for (const q of sortedQualities) {
+    if (rest === q.suffix || rest.toLowerCase() === q.suffix.toLowerCase()) {
+      return {
+        symbol: clean,
+        rootPc,
+        bassPc,
+        intervals: Array.from(new Set(q.intervals.map(mod12))),
+        qualityLabel: q.label,
+      };
+    }
+  }
+
+  // Fallback heuristics
+  if (rest.startsWith('min') || rest.startsWith('-')) {
+    const ints = rest.includes('7') ? [0, 3, 7, 10] : [0, 3, 7];
+    return { symbol: clean, rootPc, bassPc, intervals: ints, qualityLabel: 'Minor' };
+  }
+  if (rest.includes('7')) {
+    return { symbol: clean, rootPc, bassPc, intervals: [0, 4, 7, 10], qualityLabel: 'Dominant 7th' };
+  }
+
+  return { symbol: clean, rootPc, bassPc, intervals: [0, 4, 7], qualityLabel: 'Major' };
+}
+
+export interface DiatonicChord {
+  degree: string;
+  roman: string;
+  symbol: string;
+  rootPc: number;
+  qualitySuffix: string;
+  intervals: number[];
+  modeName: string;
+}
+
+const ROMAN_MAJOR = ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'];
+const ROMAN_MINOR = ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'];
+
+export function getDiatonicChords(rootPc: number, scale: ScaleDefinition): DiatonicChord[] {
+  if (scale.intervals.length < 7) {
+    // Fall back to natural minor or major for pentatonics
+    const base = scale.isMinorFeel
+      ? SCALES.find((s) => s.id === 'natural-minor')!
+      : SCALES.find((s) => s.id === 'major')!;
+    return getDiatonicChords(rootPc, base);
+  }
+
+  const flats = shouldUseFlats(rootPc, scale.isMinorFeel);
+  const scalePcs = scale.intervals.map((i) => mod12(rootPc + i));
+  const modes = ['Ionian', 'Dorian', 'Phrygian', 'Lydian', 'Mixolydian', 'Aeolian', 'Locrian'];
+
+  return scalePcs.map((chordRoot, idx) => {
+    const third = scalePcs[(idx + 2) % scalePcs.length];
+    const fifth = scalePcs[(idx + 4) % scalePcs.length];
+    const seventh = scalePcs[(idx + 6) % scalePcs.length];
+
+    const i3 = mod12(third - chordRoot);
+    const i5 = mod12(fifth - chordRoot);
+    const i7 = mod12(seventh - chordRoot);
+
+    let qualitySuffix = '';
+    let roman = scale.isMinorFeel ? ROMAN_MINOR[idx] ?? `${idx + 1}` : ROMAN_MAJOR[idx] ?? `${idx + 1}`;
+    if (i3 === 3 && i5 === 7) qualitySuffix = 'm';
+    else if (i3 === 3 && i5 === 6) qualitySuffix = 'dim';
+    else if (i3 === 4 && i5 === 8) qualitySuffix = 'aug';
+
+    // Update roman if harmonic/melodic minor changes chord quality
+    if (qualitySuffix === 'm') roman = roman.toLowerCase().replace('°', '');
+    else if (qualitySuffix === 'dim') roman = roman.toLowerCase().replace('°', '') + '°';
+    else if (qualitySuffix === '') roman = roman.toUpperCase().replace('°', '');
+
+    return {
+      degree: `${idx + 1}`,
+      roman,
+      symbol: `${noteName(chordRoot, flats)}${qualitySuffix}`,
+      rootPc: chordRoot,
+      qualitySuffix,
+      intervals: [0, i3, i5, i7],
+      modeName: modes[idx % 7],
+    };
+  });
+}
+
+export interface ProgressionBar {
+  id: string;
+  chord: string;
+  beats: number;
+}
+
+export interface ProgressionPreset {
+  id: string;
+  title: string;
+  subtitle: string;
+  genre: string;
+  bpm: number;
+  grooveId: string;
+  suggestedRoot: number;
+  suggestedScaleId: string;
+  bars: { chord: string; beats: number }[];
+  theoryNotes: string;
+}
+
+export const PROGRESSION_PRESETS: ProgressionPreset[] = [
+  {
+    id: 'black-pj',
+    title: 'Pearl Jam — "Black" Feel',
+    subtitle: 'E Major -> E Minor / Dorian Modal Interchange',
+    genre: '90s Grunge / Rock',
+    bpm: 78,
+    grooveId: 'rock-ballad',
+    suggestedRoot: 4, // E
+    suggestedScaleId: 'minor-pentatonic',
+    bars: [
+      { chord: 'E', beats: 4 },
+      { chord: 'A', beats: 4 },
+      { chord: 'C', beats: 4 },
+      { chord: 'D', beats: 4 },
+      { chord: 'Em', beats: 4 },
+      { chord: 'C', beats: 4 },
+      { chord: 'D', beats: 4 },
+      { chord: 'Em', beats: 4 },
+    ],
+    theoryNotes:
+      'Classic Hooktheory gem! Starts on E Major (I - IV) then borrows bVI (C) and bVII (D) from E Natural Minor before resolving to Em. Target G# on the E chord and G natural on C/D/Em!',
+  },
+  {
+    id: 'blues-a',
+    title: '12-Bar Blues in A',
+    subtitle: 'I7 - IV7 - V7 Texas Shuffle',
+    genre: 'Blues',
+    bpm: 96,
+    grooveId: 'blues-shuffle',
+    suggestedRoot: 9, // A
+    suggestedScaleId: 'blues',
+    bars: [
+      { chord: 'A7', beats: 4 },
+      { chord: 'A7', beats: 4 },
+      { chord: 'A7', beats: 4 },
+      { chord: 'A7', beats: 4 },
+      { chord: 'D7', beats: 4 },
+      { chord: 'D7', beats: 4 },
+      { chord: 'A7', beats: 4 },
+      { chord: 'A7', beats: 4 },
+      { chord: 'E7', beats: 4 },
+      { chord: 'D7', beats: 4 },
+      { chord: 'A7', beats: 4 },
+      { chord: 'E7', beats: 4 },
+    ],
+    theoryNotes:
+      'Mix A Minor Pentatonic / Blues with A Major Pentatonic (specifically bending b3 C up toward 3 C# on the A7 bar, and hitting F# / C on D7)!',
+  },
+  {
+    id: 'dorian-vamp',
+    title: 'Dorian Soul Vamp (Am7 - D9)',
+    subtitle: 'Santana / Pink Floyd "Breathe" Vibe',
+    genre: 'Funk / Psychedelic',
+    bpm: 92,
+    grooveId: 'funk-pocket',
+    suggestedRoot: 9, // A
+    suggestedScaleId: 'dorian',
+    bars: [
+      { chord: 'Am7', beats: 4 },
+      { chord: 'D9', beats: 4 },
+      { chord: 'Am7', beats: 4 },
+      { chord: 'D9', beats: 4 },
+    ],
+    theoryNotes:
+      'The D9 chord brings an F# (major 6th of A), which instantly defines the A Dorian mode. Lean on that F# over the D9 bar!',
+  },
+  {
+    id: 'pop-rock-g',
+    title: 'Anthem Ballad (G - D - Em - C)',
+    subtitle: 'I - V - vi - IV Progression',
+    genre: 'Pop / Rock',
+    bpm: 86,
+    grooveId: 'pop-groove',
+    suggestedRoot: 7, // G
+    suggestedScaleId: 'major-pentatonic',
+    bars: [
+      { chord: 'G', beats: 4 },
+      { chord: 'D', beats: 4 },
+      { chord: 'Em7', beats: 4 },
+      { chord: 'Cadd9', beats: 4 },
+    ],
+    theoryNotes:
+      'Works effortlessly with G Major (E Natural Minor) or G Major Pentatonic. Try switching CAGED shapes on each chord change!',
+  },
+  {
+    id: 'jazz-ii-v-i',
+    title: 'Jazz ii - V - I - VI (Bb)',
+    subtitle: 'Cm7 - F7 - Bbmaj7 - G7',
+    genre: 'Jazz',
+    bpm: 112,
+    grooveId: 'jazz-swing',
+    suggestedRoot: 10, // Bb
+    suggestedScaleId: 'major',
+    bars: [
+      { chord: 'Cm7', beats: 4 },
+      { chord: 'F7', beats: 4 },
+      { chord: 'Bbmaj7', beats: 4 },
+      { chord: 'G7', beats: 4 },
+    ],
+    theoryNotes:
+      'Follow guide tones (3rds & 7ths): Eb->E? No, Eb->A on F7, then D->A on Bbmaj7, then B->F on G7 (outside the Bb key!).',
+  },
+  {
+    id: 'phrygian-metal',
+    title: 'Phrygian Riffage (Em - F - G - F)',
+    subtitle: 'i - bII - bIII - bII Spanish/Metal Tension',
+    genre: 'Metal / Flamenco',
+    bpm: 124,
+    grooveId: 'metal-drive',
+    suggestedRoot: 4, // E
+    suggestedScaleId: 'phrygian',
+    bars: [
+      { chord: 'Em', beats: 4 },
+      { chord: 'F', beats: 4 },
+      { chord: 'G', beats: 4 },
+      { chord: 'F', beats: 4 },
+    ],
+    theoryNotes:
+      'The F major chord introduces the flat-2nd (F natural) against E. Emphasize F resolving down a half-step to E!',
+  },
+  {
+    id: 'lofi-chill',
+    title: 'Lo-Fi Neo-Soul (Fmaj7 - E7 - Am7 - C7)',
+    subtitle: 'IVmaj7 - V7/vi - vi7 - V7/IV',
+    genre: 'Lo-Fi / Neo-Soul',
+    bpm: 76,
+    grooveId: 'lofi-chill',
+    suggestedRoot: 9, // A
+    suggestedScaleId: 'natural-minor',
+    bars: [
+      { chord: 'Fmaj7', beats: 4 },
+      { chord: 'E7', beats: 4 },
+      { chord: 'Am7', beats: 4 },
+      { chord: 'Gm7', beats: 2 },
+      { chord: 'C7', beats: 2 },
+    ],
+    theoryNotes:
+      'Over Fmaj7 & Am7 play A Minor Pentatonic / C Major. When E7 hits, switch to A Harmonic Minor (G#!) for instant neoclassical/soul pull!',
+  },
+  {
+    id: 'hendrix-hey-joe',
+    title: 'Hendrix — "Hey Joe" Walk',
+    subtitle: 'C - G - D - A - E (Circle of Fifths Climb)',
+    genre: 'Classic Rock',
+    bpm: 84,
+    grooveId: 'rock-ballad',
+    suggestedRoot: 4, // E
+    suggestedScaleId: 'minor-pentatonic',
+    bars: [
+      { chord: 'C', beats: 2 },
+      { chord: 'G', beats: 2 },
+      { chord: 'D', beats: 2 },
+      { chord: 'A', beats: 2 },
+      { chord: 'E', beats: 4 },
+      { chord: 'E', beats: 4 },
+    ],
+    theoryNotes:
+      'Walks clockwise around the Circle of Fifths (C -> G -> D -> A -> E)! Play E Minor Pentatonic over the whole groove, or outline each CAGED major triad as it climbs.',
+  },
+  {
+    id: 'mayer-slow-dancing',
+    title: 'Modern Blues-Pop (C#m - A - E)',
+    subtitle: 'vi - IV - I Soulful Expressive Soloing',
+    genre: 'Blues / Pop',
+    bpm: 72,
+    grooveId: 'pop-groove',
+    suggestedRoot: 1, // C#
+    suggestedScaleId: 'minor-pentatonic',
+    bars: [
+      { chord: 'C#m7', beats: 4 },
+      { chord: 'A', beats: 4 },
+      { chord: 'E', beats: 4 },
+      { chord: 'E', beats: 4 },
+    ],
+    theoryNotes:
+      'Switch between C# Minor Pentatonic (emotional minor bends) and E Major / C# Natural Minor on the A and E bars for singing John Mayer phrasing.',
+  },
+];
+
+export interface ScaleMatch {
+  rootPc: number;
+  rootName: string;
+  scale: ScaleDefinition;
+  score: number; // 0..100
+  matchedNotes: number;
+  totalChordNotes: number;
+}
+
+/**
+ * improvis.io-style analyzer: ranks scales across all 12 roots for a given chord progression.
+ */
+export function analyzeProgressionForScales(chordSymbols: string[]): ScaleMatch[] {
+  const parsed = chordSymbols.map(parseChordSymbol).filter((c): c is ParsedChord => c !== null);
+  if (parsed.length === 0) return [];
+
+  // Weight roots higher than 3rds/5ths/7ths
+  const weightedPcs = new Map<number, number>();
+  for (const ch of parsed) {
+    for (const iv of ch.intervals) {
+      const pc = mod12(ch.rootPc + iv);
+      const weight = iv === 0 ? 3 : iv === 3 || iv === 4 ? 2 : 1;
+      weightedPcs.set(pc, (weightedPcs.get(pc) ?? 0) + weight);
+    }
+  }
+
+  let totalWeight = 0;
+  for (const w of weightedPcs.values()) totalWeight += w;
+
+  const matches: ScaleMatch[] = [];
+  const candidateScales = SCALES.filter((s) =>
+    ['minor-pentatonic', 'major-pentatonic', 'major', 'natural-minor', 'dorian', 'mixolydian', 'lydian', 'phrygian', 'harmonic-minor', 'blues'].includes(s.id)
+  );
+
+  for (let root = 0; root < 12; root++) {
+    for (const scale of candidateScales) {
+      const scaleSet = new Set(scale.intervals.map((i) => mod12(root + i)));
+      let hitWeight = 0;
+      let hitCount = 0;
+      for (const [pc, w] of weightedPcs.entries()) {
+        if (scaleSet.has(pc)) {
+          hitWeight += w;
+          hitCount++;
+        }
+      }
+      // Bonus if the first chord's root matches the scale root
+      const firstChordBonus = parsed[0].rootPc === root ? 8 : 0;
+      const rawPct = totalWeight > 0 ? (hitWeight / totalWeight) * 92 : 0;
+      const score = Math.min(100, Math.round(rawPct + firstChordBonus));
+      const flats = shouldUseFlats(root, scale.isMinorFeel);
+      matches.push({
+        rootPc: root,
+        rootName: noteName(root, flats),
+        scale,
+        score,
+        matchedNotes: hitCount,
+        totalChordNotes: weightedPcs.size,
+      });
+    }
+  }
+
+  return matches.sort((a, b) => b.score - a.score).slice(0, 8);
+}
+
+/**
+ * Generates common guitar chord voicings (open/barre/triad shapes) for a chord symbol
+ * in Standard-like tunings or dynamically via CAGED/root search.
+ */
+export interface ChordVoicing {
+  name: string;
+  frets: (number | null)[]; // null = muted, 0 = open, >0 = fret
+  baseFret: number;
+}
+
+export function findChordVoicings(chordSymbol: string, stringsMidi: number[]): ChordVoicing[] {
+  const parsed = parseChordSymbol(chordSymbol);
+  if (!parsed) return [];
+  const targetPcs = new Set(parsed.intervals.map((i) => mod12(parsed.rootPc + i)));
+  const voicings: ChordVoicing[] = [];
+
+  // Scan playable 4-fret windows across the neck (0, 1..4, 2..5 ... 12..15)
+  const seenKeys = new Set<string>();
+  for (let start = 0; start <= 12; start++) {
+    const maxF = start === 0 ? 4 : start + 3;
+    const frets: (number | null)[] = new Array(stringsMidi.length).fill(null);
+
+    // Find lowest string with root (or bassPc) within window
+    let bassString = -1;
+    for (let s = 0; s < Math.min(3, stringsMidi.length); s++) {
+      const openPc = mod12(stringsMidi[s]);
+      for (let f = start === 0 ? 0 : start; f <= maxF; f++) {
+        if (mod12(openPc + f) === parsed.bassPc) {
+          frets[s] = f;
+          bassString = s;
+          break;
+        }
+      }
+      if (bassString !== -1) break;
+    }
+
+    if (bassString === -1) continue;
+
+    // Fill upper strings with nearest chord tones in window (preferring open 0 only if start === 0)
+    const coveredPcs = new Set<number>([parsed.bassPc]);
+    for (let s = bassString + 1; s < stringsMidi.length; s++) {
+      const openPc = mod12(stringsMidi[s]);
+      let bestFret: number | null = null;
+      let bestScore = -1;
+
+      const candidates = start === 0 ? [0, 1, 2, 3, 4] : Array.from({ length: 4 }, (_, i) => start + i);
+      for (const f of candidates) {
+        const pc = mod12(openPc + f);
+        if (!targetPcs.has(pc)) continue;
+        // Prefer uncovered chord tones (especially 3rd and 7th)
+        const uncoveredBonus = !coveredPcs.has(pc) ? 10 : 0;
+        const distPenalty = Math.abs(f - (frets[s - 1] ?? start));
+        const score = uncoveredBonus - distPenalty;
+        if (score > bestScore) {
+          bestScore = score;
+          bestFret = f;
+        }
+      }
+      if (bestFret !== null) {
+        frets[s] = bestFret;
+        coveredPcs.add(mod12(openPc + bestFret));
+      }
+    }
+
+    // Must cover at least root and 3rd (or 2 tones for power chord)
+    const minCoverage = Math.min(targetPcs.size, 3);
+    if (coveredPcs.size >= minCoverage) {
+      const key = frets.map((f) => (f === null ? 'x' : f)).join('-');
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        const nonZero = frets.filter((f): f is number => f !== null && f > 0);
+        const minNonZero = nonZero.length > 0 ? Math.min(...nonZero) : 0;
+        const maxNonZero = nonZero.length > 0 ? Math.max(...nonZero) : 0;
+        if (maxNonZero - minNonZero <= 4) {
+          voicings.push({
+            name: start === 0 ? 'Open Position' : `Fret ${minNonZero} Position`,
+            frets,
+            baseFret: start === 0 ? 1 : minNonZero,
+          });
+        }
+      }
+    }
+    if (voicings.length >= 4) break;
+  }
+
+  return voicings;
+}
+
+/**
+ * Compute Hooktheory-style Roman numeral for any chord relative to a tonal center.
+ */
+export function getRomanForChord(chordSymbol: string, keyRootPc: number, isMinorKey = false): string {
+  const parsed = parseChordSymbol(chordSymbol);
+  if (!parsed) return '?';
+  const semi = mod12(parsed.rootPc - keyRootPc);
+  const degreeNames = ['I', 'bII', 'II', 'bIII', 'III', 'IV', '#IV', 'V', 'bVI', 'VI', 'bVII', 'VII'];
+  let base = degreeNames[semi] ?? 'I';
+  if (isMinorKey && (semi === 3 || semi === 8 || semi === 10)) {
+    // Common minor diatonic III, VI, VII without redundant flat if minor context
+    const minorMap: Record<number, string> = { 3: 'III', 8: 'VI', 10: 'VII' };
+    base = minorMap[semi] ?? base;
+  }
+  const isMinorChord = parsed.intervals.includes(3) && !parsed.intervals.includes(4);
+  const isDim = parsed.intervals.includes(3) && parsed.intervals.includes(6);
+  let formatted = isMinorChord || isDim ? base.toLowerCase() : base;
+  if (isDim) formatted += '°';
+  else if (parsed.intervals.includes(10)) formatted += '7';
+  else if (parsed.intervals.includes(11)) formatted += 'maj7';
+  return formatted;
+}
+
+export type LickStyle = 'pentatonic-run' | 'caged-slide' | 'arpeggio-sweep' | 'blues-phrase';
+
+export interface LickNote {
+  stringIndex: number; // 0 = lowest string
+  fret: number;
+  midi: number;
+  noteName: string;
+  interval: string;
+  technique?: 'slide' | 'bend' | 'hammer' | 'target';
+}
+
+/**
+ * Generate a playable 8-note guitar lick inside the active fret window (or bridging to next shape)
+ */
+export function generateLickInWindow(
+  rootPc: number,
+  scale: ScaleDefinition,
+  stringsMidi: number[],
+  minFret: number,
+  maxFret: number,
+  style: LickStyle,
+  activeChord: ParsedChord | null
+): LickNote[] {
+  const flats = shouldUseFlats(rootPc, scale.isMinorFeel);
+  const scalePcs = new Set(scale.intervals.map((i) => mod12(rootPc + i)));
+  const chordPcs = activeChord
+    ? new Set(activeChord.intervals.map((i) => mod12(activeChord.rootPc + i)))
+    : new Set([mod12(rootPc), mod12(rootPc + 3), mod12(rootPc + 4), mod12(rootPc + 7)]);
+
+  const pool: { stringIndex: number; fret: number; midi: number; pc: number }[] = [];
+  for (let s = 0; s < stringsMidi.length; s++) {
+    for (let f = Math.max(0, minFret); f <= Math.min(22, maxFret); f++) {
+      const midi = stringsMidi[s] + f;
+      const pc = mod12(midi);
+      if (style === 'arpeggio-sweep') {
+        if (chordPcs.has(pc)) pool.push({ stringIndex: s, fret: f, midi, pc });
+      } else if (scalePcs.has(pc)) {
+        pool.push({ stringIndex: s, fret: f, midi, pc });
+      }
+    }
+  }
+
+  if (pool.length === 0) return [];
+  pool.sort((a, b) => a.midi - b.midi || a.stringIndex - b.stringIndex);
+
+  let selected: typeof pool = [];
+
+  if (style === 'pentatonic-run') {
+    const midStart = Math.max(0, Math.floor(pool.length / 4));
+    const slice = pool.slice(midStart, midStart + 8);
+    selected = slice.length >= 4 ? slice : pool.slice(0, 8);
+  } else if (style === 'arpeggio-sweep') {
+    // One note per string ascending, then top-down turnaround
+    const byString = new Map<number, (typeof pool)[0]>();
+    for (const item of pool) {
+      if (!byString.has(item.stringIndex)) byString.set(item.stringIndex, item);
+    }
+    const asc = Array.from(byString.values()).sort((a, b) => a.stringIndex - b.stringIndex);
+    selected = [...asc, ...asc.slice(0, -1).reverse()].slice(0, 8);
+  } else if (style === 'caged-slide') {
+    // Walk up lower notes then slide up +2 frets on a middle/top string
+    const base = pool.slice(Math.floor(pool.length * 0.25), Math.floor(pool.length * 0.25) + 5);
+    const tail = pool.slice(-3);
+    selected = [...base, ...tail].slice(0, 8);
+  } else {
+    // blues-phrase: target chord tones on higher strings with tension -> root resolution
+    const upper = pool.filter((p) => p.stringIndex >= Math.max(1, stringsMidi.length - 4));
+    const src = upper.length >= 5 ? upper : pool;
+    const rev = [...src].reverse().slice(0, 6);
+    const rootTarget = src.find((n) => n.pc === mod12(rootPc)) ?? src[0];
+    selected = [...rev, rootTarget].slice(0, 8);
+  }
+
+  return selected.map((item, idx) => {
+    const iv = mod12(item.pc - rootPc);
+    const isTarget = chordPcs.has(item.pc) && (idx === selected.length - 1 || idx === 0);
+    let technique: LickNote['technique'] = isTarget ? 'target' : undefined;
+    if (style === 'caged-slide' && idx === 4) technique = 'slide';
+    if (style === 'blues-phrase' && idx === 1) technique = 'bend';
+    return {
+      stringIndex: item.stringIndex,
+      fret: item.fret,
+      midi: item.midi,
+      noteName: noteName(item.pc, flats),
+      interval: INTERVAL_NAMES[iv],
+      technique,
+    };
+  });
+}
+
+export const MODE_BRIGHTNESS_SPECTRUM = [
+  { id: 'lydian', name: 'Lydian', brightness: 7, charInterval: '#4', mood: 'Dreamy, cosmic, uplifting' },
+  { id: 'major', name: 'Ionian (Major)', brightness: 6, charInterval: '4 / 7', mood: 'Pure, bright, resolved' },
+  { id: 'mixolydian', name: 'Mixolydian', brightness: 5, charInterval: 'b7', mood: 'Bluesy major, driving rock' },
+  { id: 'dorian', name: 'Dorian', brightness: 4, charInterval: 'nat6', mood: 'Groovy, soulful minor' },
+  { id: 'natural-minor', name: 'Aeolian (Minor)', brightness: 3, charInterval: 'b6', mood: 'Emotional, cinematic' },
+  { id: 'phrygian', name: 'Phrygian', brightness: 2, charInterval: 'b2', mood: 'Spanish, dark, metal' },
+  { id: 'locrian', name: 'Locrian', brightness: 1, charInterval: 'b2 / b5', mood: 'Dissonant, unstable' },
+] as const;

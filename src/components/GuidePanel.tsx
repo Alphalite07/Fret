@@ -35,12 +35,12 @@ export const GuidePanel: React.FC = () => {
             <Guitar className="h-4 w-4" /> 2. 12 Lick Generators & Recorder
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            Open the <strong>Licks</strong> drawer under the fretboard to generate playable TAB inside your active box or bridge:
+            Open <strong>Licks &amp; TAB</strong> on the fretboard to generate playable TAB inside your active box or bridge:
           </p>
           <ul className="space-y-1 text-zinc-300 list-disc pl-4">
-            <li>Includes Pentatonic Runs, CAGED Slides, Sweep Arpeggios, Blues Bends, Pedal Shred, 3NPS Legato, String-Skipping, Hendrix Double-Stops, Bebop Enclosures, Chicken-Pickin, Two-Hand Tapping & Wes Octaves.</li>
+            <li>Includes Pentatonic Runs, CAGED Slides, Sweep Arpeggios, Blues Bends, Pedal Shred, 3NPS Legato, String-Skipping, Hendrix Double-Stops, Bebop Enclosures, Chicken-Pickin, Two-Hand Tapping &amp; Wes Octaves.</li>
             <li>Adjust playback speed (<strong>0.5x–1.25x</strong>), loop seamlessly, or copy ASCII TAB.</li>
-            <li>Use <strong>Rec</strong> to capture notes you click on the neck into your own riff.</li>
+            <li>Open <strong>Neck Tools ▾ → Record Riff</strong> to capture notes you click on the neck into your own riff.</li>
           </ul>
         </div>
 
@@ -63,7 +63,7 @@ export const GuidePanel: React.FC = () => {
             <Compass className="h-4 w-4" /> 4. Modes, Drone & Piano Sync
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            In <strong>Theory & Circle</strong>, switch on the <strong>Root+5th Drone</strong> and click through the Modes Brightness Spectrum (Lydian → Locrian) to train your ear on each mode&rsquo;s characteristic interval.
+            In <strong>Theory &amp; Ear</strong>, switch on the <strong>Drone</strong> and click through the Modes Brightness Spectrum (Lydian → Locrian), or use <strong>Find Scale &amp; Key</strong> to reverse-identify scales, chords, and notes on the neck.
           </p>
         </div>
 

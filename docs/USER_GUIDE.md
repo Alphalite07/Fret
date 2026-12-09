@@ -7,7 +7,7 @@ Welcome to **FretLab Ultimate**. This guide explains how to get the most out of 
 ## 1. Quick Start Workflow (60 Seconds)
 
 1. **Pick a Progression or Type Your Own:**
-   In the **Fretboard & Jam** tab, choose a preset like *Pearl Jam — "Black" Feel* or type chords like `Am F C G` into the quick-load box and click **Load**.
+   In the **`Play & Jam`** tab, choose a preset like *Pearl Jam — "Black" Feel* or type chords like `Am F C G` into the quick-load box and click **Load**.
 2. **Choose a Solo Scale:**
    Look at **Best Fitting Solo Scales** below the bars. Click the top match (e.g., `E Minor Pentatonic 94%`) to map it onto the fretboard.
 3. **Turn on Chord-Aware CAGED Auto-Switch:**
@@ -27,7 +27,8 @@ Every guitar chord and scale repeats across five interlocking shapes in the orde
 
 ### Manual Exploration
 - Select **`CAGED`** view mode and click `C`, `A`, `G`, `E`, or `D` pills to isolate each 4–5 fret box.
-- Enable **`Skeleton`** to see the literal chord shape inside the scale box.
+- Enable **`Chord Shape`** to see the literal CAGED triad/chord skeleton inside the scale box.
+- Click **`Neck Tools ▾`** to access Capo (`0–11`), Scale Overlay Comparison, Triad String-Set Filters (`1-2-3`, `2-3-4`, `3-4-5`), String Flip, `15/22 Frets`, and **Record Riff**.
 - Select **`Bridge`** view mode to display two neighboring shapes at once with their **shared overlap frets** highlighted. Slide across the middle strings inside that overlap zone to connect boxes seamlessly.
 
 ### Chord-Based Auto-Switching Modes
@@ -42,7 +43,7 @@ When playing over a progression where chords move (`E → A → C → D`), stayi
 
 ## 3. Using the 12 Lick & TAB Generators
 
-Click **`Licks`** in the fretboard toolbar to expand the Lick & Solo Generator:
+Click **`Licks & TAB`** in the fretboard toolbar to expand the Lick & Solo Generator:
 1. Choose any of the **12 styles**:
    - *Rock / Blues:* `Pentatonic Box Run`, `Blues Bend & Resolve`, `CAGED Position Slide`
    - *Harmony / Jazz:* `Sweep Arpeggio`, `Bebop Enclosure`, `Wes Jazz Octaves`, `Hendrix Double-Stops`
@@ -55,7 +56,7 @@ Click **`Licks`** in the fretboard toolbar to expand the Lick & Solo Generator:
 
 ## 4. Using the Theory Lab, Modes Drone & Piano Sync
 
-Open the **`Theory & Circle`** tab:
+Open the **`Theory & Ear`** tab:
 - **Chords & Voicings:** View all 7 diatonic chords (`I ii iii IV V vi vii°`) for your active key, click to strum them, or type any complex chord (e.g. `F#m7b5`, `Cmaj9`, `D/F#`) to generate playable fret diagrams adapted to your current tuning.
 - **Circle of Fifths:** Click any outer Major key or inner Minor key to transpose immediately. Neighboring slices show your `IV` (counter-clockwise) and `V` (clockwise) chords.
 - **Modes Spectrum & Drone:** Click **Start Modal Drone** (sustains a Root + 5th pad) and click across `Lydian → Ionian → Mixolydian → Dorian → Aeolian → Phrygian → Locrian` while plucking notes on the fretboard to internalize each mode's color note (`#4`, `b7`, `nat6`, `b6`, `b2`).
@@ -66,7 +67,15 @@ Open the **`Theory & Circle`** tab:
 
 ## 5. Chromatic Tuner & Alternate Tunings
 
-Open the **`Tuner`** tab (or use the global tuning dropdown in the header):
+Open the **`Tuner & Guide`** tab (or use the global tuning dropdown in the header):
 - Click **Enable Mic** to activate real-time autocorrelation pitch detection. Tune until the needle enters the green `±5¢` center zone.
 - Adjust **A4 Calibration** (`432 Hz`, `440 Hz`, `444 Hz`, or custom) if playing along with non-440 recordings.
 - Switch between 14+ tunings (**Drop D**, **Drop C**, **Drop B**, **Eb Standard**, **DADGAD**, **Open G/D/E/C**, **All Fourths**, **7-String**) or adjust any individual string peg `+` / `-`. Every tuning change automatically recalculates the Fretboard, CAGED boxes, and Chord Voicings.
+
+---
+
+## 6. Find Scale, Key & Guitar Machines (`Find Scale & Key` Tab)
+
+- **Scale & Chord Finder:** Click any frets on the interactive 15-fret neck (or note pills `C`–`B`) to reverse-identify exact chords (e.g. `Em7`, `G6/E`) and matching scales/keys, or type chords into **What Key Fits My Chords?** to map the top-matching solo scale onto the main fretboard in one click.
+- **Note Machine:** View every position of any note across the fretboard, or click **Start Memory Drill** to practice locating every instance from memory.
+- **Arpeggio Machine:** Toggle individual intervals (`1` through `7`) and step around the **Circle of Fifths** (`← Prev 5th` / `Next 5th →`).

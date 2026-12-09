@@ -21,12 +21,10 @@ Available as:
   - `Cycle Scale C-A-G-E-D / Bar`: Cycles through all 5 scale positions bar by bar.
   - `Off (Manual)`: Lock onto any chosen CAGED box.
 - **Tonic Minor vs Relative Major CAGED** toggle for minor keys.
-- **Note Focus Filters:** `Scale Tones`, `Chord Arpeggio (1-3-5-7)`, `Triads 1-2-3`, `Triads 2-3-4`, `Triads 3-4-5`.
-- **Scale Overlay Comparison:** Overlay a second scale on the neck to visualize added color notes (e.g., Minor Pentatonic vs Dorian).
-- **Capo (Frets 0–11):** Renders a physical capo bar and constrains playable shapes above the capo.
-- **Chord Skeleton Overlay:** Highlights the underlying CAGED triad/chord shape inside each scale box.
+- **Capo (Frets 0–11) & Note Focus (`Neck Tools ▾`):** Renders a physical capo bar, filters by `Chord Arpeggio` or `Triads 1-2-3 / 2-3-4 / 3-4-5`, overlays a second comparison scale, flips strings, or toggles 15/22 frets.
+- **Chord Shape Overlay:** Highlights the underlying CAGED triad/chord shape inside each scale box.
 - **Amp Tone Engine:** Choose `Clean`, `Warm Jazz`, `Crunch`, or `Lead OD` for fretboard & lick playback.
-- **Built-in Fretboard Recorder (`Rec`):** Record clicked fretboard notes into a custom phrase and play them back.
+- **Built-in Fretboard Recorder (`Neck Tools ▾ → Record Riff`):** Record clicked fretboard notes into a custom phrase and play them back.
 
 ### 2. 12-Style Lick & TAB Generator
 Generate playable guitar TAB directly inside your active CAGED box or Bridge zone:

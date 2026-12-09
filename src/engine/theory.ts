@@ -1152,19 +1152,50 @@ export function getRomanForChord(chordSymbol: string, keyRootPc: number, isMinor
   return formatted;
 }
 
-export type LickStyle = 'pentatonic-run' | 'caged-slide' | 'arpeggio-sweep' | 'blues-phrase';
+export type LickStyle =
+  | 'pentatonic-run'
+  | 'caged-slide'
+  | 'arpeggio-sweep'
+  | 'blues-phrase'
+  | 'harmonic-shred'
+  | 'legato-3nps'
+  | 'string-skipping'
+  | 'double-stops'
+  | 'jazz-enclosure'
+  | 'country-chicken'
+  | 'tapping-arpeggio'
+  | 'octaves-wes';
 
-export interface LickNote {
-  stringIndex: number; // 0 = lowest string
+export const LICK_STYLE_META: { id: LickStyle; label: string; badge: string; tip: string }[] = [
+  { id: 'pentatonic-run', label: 'Pentatonic Box Run', badge: 'Rock/Blues', tip: 'Fluid ascending box phrasing across adjacent strings.' },
+  { id: 'caged-slide', label: 'CAGED Position Slide', badge: 'Bridge', tip: 'Connects lower box tones via a diagonal slide into the next shape.' },
+  { id: 'arpeggio-sweep', label: 'Sweep Arpeggio', badge: '1-3-5-7', tip: 'Chord-tone sweep outlining the active harmony across strings.' },
+  { id: 'blues-phrase', label: 'Blues Bend & Resolve', badge: 'Expressive', tip: 'Targets b3/b5 tension notes with a bend resolving to the root.' },
+  { id: 'harmonic-shred', label: 'Pedal-Tone Shred', badge: 'Neoclassical', tip: 'Alternates a high pedal note against descending scale tones.' },
+  { id: 'legato-3nps', label: 'Legato 3NPS Sequence', badge: 'Hammer/Pull', tip: 'Three-notes-per-string hammer-on and pull-off flow.' },
+  { id: 'string-skipping', label: 'String-Skipping Arpeggio', badge: 'Modern/Fusion', tip: 'Wide-interval leaps skipping middle strings (Paul Gilbert style).' },
+  { id: 'double-stops', label: 'Hendrix Double-Stops', badge: 'R&B/Soul', tip: 'Harmonized 3rds & 4ths played two strings at a time.' },
+  { id: 'jazz-enclosure', label: 'Bebop Enclosure', badge: 'Jazz', tip: 'Surrounds active chord tones from a half-step above and below.' },
+  { id: 'country-chicken', label: 'Hybrid Chicken-Pickin', badge: 'Country', tip: 'Snappy 6th intervals and b3-to-3 chromatic twang.' },
+  { id: 'tapping-arpeggio', label: 'Two-Hand Tapping', badge: '80s/Prog', tip: 'Right-hand tap on the 5th/octave pulling off to left-hand triad.' },
+  { id: 'octaves-wes', label: 'Wes Jazz Octaves', badge: 'Octaves', tip: 'Melodic octave dyads voiced across string pairs.' },
+];
+
+export interface LickHit {
+  stringIndex: number;
   fret: number;
   midi: number;
   noteName: string;
   interval: string;
-  technique?: 'slide' | 'bend' | 'hammer' | 'target';
+}
+
+export interface LickStep {
+  hits: LickHit[];
+  technique?: 'slide' | 'bend' | 'hammer' | 'pull' | 'tap' | 'target' | 'ds' | 'oct';
 }
 
 /**
- * Generate a playable 8-note guitar lick inside the active fret window (or bridging to next shape)
+ * Generate playable 8-step guitar licks in 12 authentic styles inside [minFret..maxFret]
  */
 export function generateLickInWindow(
   rootPc: number,
@@ -1173,8 +1204,9 @@ export function generateLickInWindow(
   minFret: number,
   maxFret: number,
   style: LickStyle,
-  activeChord: ParsedChord | null
-): LickNote[] {
+  activeChord: ParsedChord | null,
+  variantSeed = 0
+): LickStep[] {
   const flats = shouldUseFlats(rootPc, scale.isMinorFeel);
   const scalePcs = new Set(scale.intervals.map((i) => mod12(rootPc + i)));
   const chordPcs = activeChord
@@ -1182,11 +1214,14 @@ export function generateLickInWindow(
     : new Set([mod12(rootPc), mod12(rootPc + 3), mod12(rootPc + 4), mod12(rootPc + 7)]);
 
   const pool: { stringIndex: number; fret: number; midi: number; pc: number }[] = [];
+  const lo = Math.max(0, minFret);
+  const hi = Math.min(22, Math.max(lo + 3, maxFret));
+
   for (let s = 0; s < stringsMidi.length; s++) {
-    for (let f = Math.max(0, minFret); f <= Math.min(22, maxFret); f++) {
+    for (let f = lo; f <= hi; f++) {
       const midi = stringsMidi[s] + f;
       const pc = mod12(midi);
-      if (style === 'arpeggio-sweep') {
+      if (style === 'arpeggio-sweep' || style === 'tapping-arpeggio') {
         if (chordPcs.has(pc)) pool.push({ stringIndex: s, fret: f, midi, pc });
       } else if (scalePcs.has(pc)) {
         pool.push({ stringIndex: s, fret: f, midi, pc });
@@ -1197,14 +1232,169 @@ export function generateLickInWindow(
   if (pool.length === 0) return [];
   pool.sort((a, b) => a.midi - b.midi || a.stringIndex - b.stringIndex);
 
-  let selected: typeof pool = [];
+  const toHit = (item: { stringIndex: number; fret: number; midi: number; pc: number }): LickHit => ({
+    stringIndex: item.stringIndex,
+    fret: item.fret,
+    midi: item.midi,
+    noteName: noteName(item.pc, flats),
+    interval: INTERVAL_NAMES[mod12(item.pc - rootPc)],
+  });
 
+  const shift = variantSeed % Math.max(1, Math.floor(pool.length / 3));
+
+  if (style === 'double-stops') {
+    const steps: LickStep[] = [];
+    for (let i = 0; i < Math.min(6, pool.length - 1); i++) {
+      const base = pool[(i + shift) % (pool.length - 1)];
+      const partner = pool.find(
+        (p) => p.stringIndex === base.stringIndex + 1 && Math.abs(p.fret - base.fret) <= 2
+      );
+      if (partner) {
+        steps.push({ hits: [toHit(base), toHit(partner)], technique: 'ds' });
+      } else {
+        steps.push({ hits: [toHit(base)] });
+      }
+    }
+    return steps.slice(0, 8);
+  }
+
+  if (style === 'octaves-wes') {
+    const steps: LickStep[] = [];
+    const midPool = pool.filter((p) => p.stringIndex <= stringsMidi.length - 3);
+    const src = midPool.length >= 4 ? midPool : pool;
+    for (let i = 0; i < Math.min(8, src.length); i++) {
+      const low = src[(i + shift) % src.length];
+      const targetStr = low.stringIndex + 2;
+      const fretOffset = targetStr >= stringsMidi.length - 2 ? 3 : 2;
+      const octFret = low.fret + fretOffset;
+      if (targetStr < stringsMidi.length && octFret <= 22) {
+        const highMidi = stringsMidi[targetStr] + octFret;
+        steps.push({
+          hits: [
+            toHit(low),
+            {
+              stringIndex: targetStr,
+              fret: octFret,
+              midi: highMidi,
+              noteName: noteName(mod12(highMidi), flats),
+              interval: INTERVAL_NAMES[mod12(highMidi - rootPc)],
+            },
+          ],
+          technique: 'oct',
+        });
+      }
+    }
+    return steps;
+  }
+
+  if (style === 'harmonic-shred') {
+    const topNotes = pool.filter((p) => p.stringIndex >= stringsMidi.length - 2);
+    const src = topNotes.length >= 4 ? topNotes : pool;
+    const pedal = src[src.length - 1];
+    const desc = [...src].reverse().slice(1, 5);
+    const steps: LickStep[] = [];
+    desc.forEach((n) => {
+      steps.push({ hits: [toHit(pedal)], technique: 'pull' });
+      steps.push({ hits: [toHit(n)] });
+    });
+    return steps.slice(0, 8);
+  }
+
+  if (style === 'string-skipping') {
+    const evenStrings = pool.filter((p) => p.stringIndex % 2 === 0);
+    const oddStrings = pool.filter((p) => p.stringIndex % 2 === 1);
+    const mixed: typeof pool = [];
+    for (let i = 0; i < 4; i++) {
+      if (evenStrings[i]) mixed.push(evenStrings[i]);
+      if (oddStrings[oddStrings.length - 1 - i]) mixed.push(oddStrings[oddStrings.length - 1 - i]);
+    }
+    const chosen = mixed.length >= 4 ? mixed : pool.slice(0, 8);
+    return chosen.map((n, idx) => ({ hits: [toHit(n)], technique: idx % 2 === 1 ? 'hammer' : undefined }));
+  }
+
+  if (style === 'jazz-enclosure') {
+    const target =
+      pool.find((n) => n.pc === mod12((activeChord?.rootPc ?? rootPc) + 4)) ??
+      pool.find((n) => n.pc === mod12((activeChord?.rootPc ?? rootPc) + 3)) ??
+      pool[Math.floor(pool.length / 2)];
+    const approachAbove = {
+      stringIndex: target.stringIndex,
+      fret: Math.min(22, target.fret + 1),
+      midi: target.midi + 1,
+      pc: mod12(target.pc + 1),
+    };
+    const approachBelow = {
+      stringIndex: target.stringIndex,
+      fret: Math.max(0, target.fret - 1),
+      midi: target.midi - 1,
+      pc: mod12(target.pc - 1),
+    };
+    const leadIn = pool[Math.max(0, pool.indexOf(target) - 2)] ?? pool[0];
+    const resolve = pool[Math.min(pool.length - 1, pool.indexOf(target) + 1)] ?? target;
+    return [
+      { hits: [toHit(leadIn)] },
+      { hits: [toHit(approachAbove)], technique: 'slide' },
+      { hits: [toHit(approachBelow)], technique: 'hammer' },
+      { hits: [toHit(target)], technique: 'target' },
+      { hits: [toHit(resolve)] },
+      { hits: [toHit(target)], technique: 'target' },
+    ];
+  }
+
+  if (style === 'tapping-arpeggio') {
+    const upperStrings = pool.filter((p) => p.stringIndex >= Math.max(1, stringsMidi.length - 3));
+    const src = upperStrings.length >= 2 ? upperStrings : pool;
+    const steps: LickStep[] = [];
+    for (let s = Math.max(0, stringsMidi.length - 3); s < stringsMidi.length; s++) {
+      const onStr = src.filter((p) => p.stringIndex === s);
+      if (onStr.length >= 2) {
+        const low = onStr[0];
+        const mid = onStr[1];
+        const tapFret = Math.min(22, mid.fret + 5);
+        const tapMidi = stringsMidi[s] + tapFret;
+        steps.push({
+          hits: [
+            {
+              stringIndex: s,
+              fret: tapFret,
+              midi: tapMidi,
+              noteName: noteName(mod12(tapMidi), flats),
+              interval: INTERVAL_NAMES[mod12(tapMidi - rootPc)],
+            },
+          ],
+          technique: 'tap',
+        });
+        steps.push({ hits: [toHit(low)], technique: 'pull' });
+        steps.push({ hits: [toHit(mid)], technique: 'hammer' });
+      }
+    }
+    return steps.slice(0, 8);
+  }
+
+  if (style === 'legato-3nps') {
+    const slice = pool.slice(shift, shift + 8);
+    return slice.map((n, idx) => ({
+      hits: [toHit(n)],
+      technique: idx % 3 === 1 ? 'hammer' : idx % 3 === 2 ? 'pull' : undefined,
+    }));
+  }
+
+  if (style === 'country-chicken') {
+    const mid = pool.slice(Math.floor(pool.length * 0.3), Math.floor(pool.length * 0.3) + 6);
+    const src = mid.length >= 4 ? mid : pool.slice(0, 6);
+    return [...src, ...src.slice(0, 2)].slice(0, 8).map((n, idx) => ({
+      hits: [toHit(n)],
+      technique: idx === 2 ? 'bend' : idx === 5 ? 'target' : undefined,
+    }));
+  }
+
+  // Default 4 core styles: pentatonic-run, arpeggio-sweep, caged-slide, blues-phrase
+  let selected: typeof pool = [];
   if (style === 'pentatonic-run') {
-    const midStart = Math.max(0, Math.floor(pool.length / 4));
+    const midStart = Math.max(0, Math.floor(pool.length / 4) + shift) % Math.max(1, pool.length - 4);
     const slice = pool.slice(midStart, midStart + 8);
     selected = slice.length >= 4 ? slice : pool.slice(0, 8);
   } else if (style === 'arpeggio-sweep') {
-    // One note per string ascending, then top-down turnaround
     const byString = new Map<number, (typeof pool)[0]>();
     for (const item of pool) {
       if (!byString.has(item.stringIndex)) byString.set(item.stringIndex, item);
@@ -1212,12 +1402,10 @@ export function generateLickInWindow(
     const asc = Array.from(byString.values()).sort((a, b) => a.stringIndex - b.stringIndex);
     selected = [...asc, ...asc.slice(0, -1).reverse()].slice(0, 8);
   } else if (style === 'caged-slide') {
-    // Walk up lower notes then slide up +2 frets on a middle/top string
-    const base = pool.slice(Math.floor(pool.length * 0.25), Math.floor(pool.length * 0.25) + 5);
+    const base = pool.slice(Math.floor(pool.length * 0.2), Math.floor(pool.length * 0.2) + 5);
     const tail = pool.slice(-3);
     selected = [...base, ...tail].slice(0, 8);
   } else {
-    // blues-phrase: target chord tones on higher strings with tension -> root resolution
     const upper = pool.filter((p) => p.stringIndex >= Math.max(1, stringsMidi.length - 4));
     const src = upper.length >= 5 ? upper : pool;
     const rev = [...src].reverse().slice(0, 6);
@@ -1226,20 +1414,128 @@ export function generateLickInWindow(
   }
 
   return selected.map((item, idx) => {
-    const iv = mod12(item.pc - rootPc);
     const isTarget = chordPcs.has(item.pc) && (idx === selected.length - 1 || idx === 0);
-    let technique: LickNote['technique'] = isTarget ? 'target' : undefined;
+    let technique: LickStep['technique'] = isTarget ? 'target' : undefined;
     if (style === 'caged-slide' && idx === 4) technique = 'slide';
     if (style === 'blues-phrase' && idx === 1) technique = 'bend';
-    return {
-      stringIndex: item.stringIndex,
-      fret: item.fret,
-      midi: item.midi,
-      noteName: noteName(item.pc, flats),
-      interval: INTERVAL_NAMES[iv],
-      technique,
-    };
+    return { hits: [toHit(item)], technique };
   });
+}
+
+export type CagedAutoMode =
+  | 'off'
+  | 'chord-nearest'
+  | 'chord-shape-lock'
+  | 'chord-climb'
+  | 'chord-bridge'
+  | 'scale-cycle';
+
+export interface ResolvedCagedDisplay {
+  activeWindow: CagedWindow | undefined;
+  nextWindow: CagedWindow | undefined;
+  cagedRootPc: number;
+  cagedIsMinor: boolean;
+  reason: string;
+}
+
+/**
+ * Resolves which CAGED window (and optional next bridge window) should be active
+ * for the current chord bar & selected auto-switch strategy.
+ */
+export function resolveCagedForState(params: {
+  mode: CagedAutoMode;
+  scaleRootPc: number;
+  scaleIsMinor: boolean;
+  relativeCaged: boolean;
+  stringsMidi: number[];
+  maxFrets: number;
+  manualIndex: number;
+  preferredShape: CagedShapeName;
+  activeChord: ParsedChord | null;
+  nextChord: ParsedChord | null;
+  lastAnchorFret: number;
+  barIndex: number;
+}): ResolvedCagedDisplay {
+  const {
+    mode,
+    scaleRootPc,
+    scaleIsMinor,
+    relativeCaged,
+    stringsMidi,
+    maxFrets,
+    manualIndex,
+    preferredShape,
+    activeChord,
+    nextChord,
+    lastAnchorFret,
+    barIndex,
+  } = params;
+
+  // Base scale CAGED windows
+  const baseRoot = relativeCaged && scaleIsMinor ? mod12(scaleRootPc + 3) : scaleRootPc;
+  const baseMinor = relativeCaged ? false : scaleIsMinor;
+  const baseWindows = getCagedWindows(baseRoot, stringsMidi, maxFrets, baseMinor);
+
+  if (mode === 'off' || mode === 'scale-cycle' || !activeChord) {
+    const idx = ((manualIndex % Math.max(1, baseWindows.length)) + baseWindows.length) % Math.max(1, baseWindows.length);
+    const activeWindow = baseWindows[idx];
+    const nextWindow = baseWindows.length > 1 ? baseWindows[(idx + 1) % baseWindows.length] : undefined;
+    return {
+      activeWindow,
+      nextWindow,
+      cagedRootPc: baseRoot,
+      cagedIsMinor: baseMinor,
+      reason: mode === 'scale-cycle' ? 'Auto-cycling scale shapes per bar' : 'Scale-centered CAGED',
+    };
+  }
+
+  // Chord-aware CAGED modes!
+  const chordIsMinor = activeChord.intervals.includes(3) && !activeChord.intervals.includes(4);
+  const chordWindows = getCagedWindows(activeChord.rootPc, stringsMidi, maxFrets, chordIsMinor);
+
+  const pickNearest = (wins: CagedWindow[], targetFret: number): CagedWindow | undefined => {
+    if (wins.length === 0) return undefined;
+    return [...wins].sort(
+      (a, b) =>
+        Math.abs((a.minFret + a.maxFret) / 2 - targetFret) -
+        Math.abs((b.minFret + b.maxFret) / 2 - targetFret)
+    )[0];
+  };
+
+  let chosen: CagedWindow | undefined;
+  let reason = '';
+
+  if (mode === 'chord-nearest') {
+    chosen = pickNearest(chordWindows, lastAnchorFret);
+    reason = `Voice-led to nearest ${activeChord.symbol} shape (minimal hand shift)`;
+  } else if (mode === 'chord-shape-lock') {
+    const sameFamily = chordWindows.filter((w) => w.shape === preferredShape);
+    chosen = pickNearest(sameFamily.length > 0 ? sameFamily : chordWindows, lastAnchorFret);
+    reason = `Tracking ${activeChord.symbol} using ${preferredShape}-Shape family`;
+  } else if (mode === 'chord-climb') {
+    const idx = barIndex % Math.max(1, chordWindows.length);
+    chosen = chordWindows[idx];
+    reason = `Climbing neck on ${activeChord.symbol} (${chosen?.shape ?? ''}-Shape)`;
+  } else {
+    // chord-bridge
+    chosen = pickNearest(chordWindows, lastAnchorFret);
+    reason = `Bridging ${activeChord.symbol} → ${nextChord?.symbol ?? activeChord.symbol}`;
+  }
+
+  let nextWin: CagedWindow | undefined;
+  if (nextChord) {
+    const nextIsMinor = nextChord.intervals.includes(3) && !nextChord.intervals.includes(4);
+    const nextWins = getCagedWindows(nextChord.rootPc, stringsMidi, maxFrets, nextIsMinor);
+    nextWin = pickNearest(nextWins, chosen ? (chosen.minFret + chosen.maxFret) / 2 : lastAnchorFret);
+  }
+
+  return {
+    activeWindow: chosen ?? baseWindows[0],
+    nextWindow: nextWin,
+    cagedRootPc: activeChord.rootPc,
+    cagedIsMinor: chordIsMinor,
+    reason,
+  };
 }
 
 export const MODE_BRIGHTNESS_SPECTRUM = [

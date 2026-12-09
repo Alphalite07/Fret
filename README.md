@@ -1,39 +1,113 @@
-# FretLab — Minimalist Guitar Theory, CAGED, Backing Studio & Tuner
+# FretLab Ultimate
 
-An all-in-one browser-based guitar workstation built with React, TypeScript, Tailwind CSS, and the Web Audio API.
+**An all-in-one minimalist guitar workstation** combining an interactive fretboard, chord-aware CAGED auto-switcher, 12-style lick & TAB generator, Web Audio drum/bass/chord backing studio, Hooktheory-style progression analyzer, Circle of Fifths, Modes drone trainer, Piano sync, and multi-tuning chromatic tuner.
 
-## Features
+Available as:
+- **Web App & Standalone Offline HTML** (`release/FretLab-Standalone.html`)
+- **Windows Desktop App** (`release/FretLab-Ultimate-Portable.exe` via Electron)
+- **Android APK Project** (`android/` via Capacitor + GitHub Actions CI `.apk` builds)
 
-- **Interactive Fretboard & CAGED System**
-  - Switch seamlessly across **C, A, G, E, D** shapes (both Tonic Minor and Relative Major CAGED views), **Bridge / Shape-Switch** mode showing shared connector frets, **3-Notes-Per-String (3NPS)**, and **Custom Fret Range**.
-  - **Chord Skeleton** overlay, **Arpeggio / Triad String-Set Focus** (`1-2-3`, `2-3-4`, `3-4-5`), **Capo (0–11)**, lefty/inverted string flip, and clickable pitch preview with selectable amp tones (`Clean`, `Warm Jazz`, `Crunch`, `Lead OD`).
-  - **Phrasing & Lick TAB Generator** inside your active CAGED box or bridge zone with animated fretboard playback.
+---
 
-- **Progression Studio & Backing Track Engine**
-  - Hooktheory-style bar timeline with **Roman Numeral** analysis (`I`, `IV`, `bVI`, `bVII`, etc.) and live chord-tone target highlighting on the fretboard as each bar plays.
-  - Built-in **Web Audio Drum Sequencer**, **Chord Comping**, **Bassline Generator**, **4-Beat Count-In**, **BPM Speed Trainer**, **Tap Tempo**, **Time Signatures** (`4/4`, `3/4`, `6/8`), and **Metronome Click**.
-  - **Auto-Detected Soloing Scales** analyzer that ranks fitting keys and modes for any chord progression.
+## Core Features
 
-- **Theory Lab & Circle of Fifths**
-  - Interactive **Circle of Fifths** for instant key transposition and `I–IV–V` / relative minor lookup.
-  - **Diatonic Chords & Playable Guitar Voicings** dynamically computed for your active tuning.
-  - **Modes Brightness Spectrum** (`Lydian` → `Locrian`) with a sustained **Modal Root+5th Drone**.
-  - **Interval Ear Trainer** & **Fretboard Note Quiz**.
+### 1. Interactive Fretboard & CAGED System
+- **5 View Modes:** `Full Neck`, `CAGED`, `Bridge` (shows two adjacent shapes + shared overlap frets), `3NPS` (3-Notes-Per-String), and `Range` (custom fret bounds).
+- **6 Chord-Aware CAGED Auto-Switch Modes:**
+  - `Chord Voice-Lead (Nearest)`: Automatically moves to the CAGED shape of the *currently playing chord* closest to your hand position (minimal hand movement).
+  - `Chord Bridge (Curr → Next)`: Shows the active chord's CAGED shape **and** the upcoming chord's CAGED shape simultaneously with bridge overlap frets.
+  - `Chord Follow (Lock Shape)`: Tracks every chord across the neck using your chosen barre family (`C`, `A`, `G`, `E`, or `D`).
+  - `Chord Climb Neck`: Steps one shape higher on every chord change.
+  - `Cycle Scale C-A-G-E-D / Bar`: Cycles through all 5 scale positions bar by bar.
+  - `Off (Manual)`: Lock onto any chosen CAGED box.
+- **Tonic Minor vs Relative Major CAGED** toggle for minor keys.
+- **Note Focus Filters:** `Scale Tones`, `Chord Arpeggio (1-3-5-7)`, `Triads 1-2-3`, `Triads 2-3-4`, `Triads 3-4-5`.
+- **Scale Overlay Comparison:** Overlay a second scale on the neck to visualize added color notes (e.g., Minor Pentatonic vs Dorian).
+- **Capo (Frets 0–11):** Renders a physical capo bar and constrains playable shapes above the capo.
+- **Chord Skeleton Overlay:** Highlights the underlying CAGED triad/chord shape inside each scale box.
+- **Amp Tone Engine:** Choose `Clean`, `Warm Jazz`, `Crunch`, or `Lead OD` for fretboard & lick playback.
+- **Built-in Fretboard Recorder (`Rec`):** Record clicked fretboard notes into a custom phrase and play them back.
 
-- **Precision Chromatic Tuner & All Tunings**
-  - Real-time microphone autocorrelation pitch detector with cents meter & adjustable `A4` calibration (`432 / 440 / 444 Hz`).
-  - 14+ tunings (Standard, Drop D/C/B, Eb/D Standard, Open G/D/E/C, DADGAD, All Fourths, 7-String) plus per-string custom pegs and pure reference tones.
+### 2. 12-Style Lick & TAB Generator
+Generate playable guitar TAB directly inside your active CAGED box or Bridge zone:
+1. **Pentatonic Box Run** (Rock / Blues)
+2. **CAGED Position Slide** (Bridge shift)
+3. **Sweep Arpeggio** (`1-3-5-7` chord outline)
+4. **Blues Bend & Resolve** (expressive tension → root)
+5. **Pedal-Tone Shred** (Neoclassical)
+6. **Legato 3NPS Sequence** (`h` / `p` phrasing)
+7. **String-Skipping Arpeggio** (Modern / Fusion)
+8. **Hendrix Double-Stops** (R&B / Soul)
+9. **Bebop Enclosure** (Jazz chromatic approach)
+10. **Hybrid Chicken-Pickin** (Country)
+11. **Two-Hand Tapping** (80s / Prog)
+12. **Wes Jazz Octaves** (Melodic octave dyads)
 
-## Run Locally
+Includes **New Variation**, **Speed (`0.5x–1.25x`)**, **Loop**, and **Copy ASCII TAB**.
 
+### 3. Backing Track, Drum Machine & Progression Studio
+- **Hooktheory-Style Chord Timeline:** Click bars to audition chords and dynamically highlight that chord's target tones (`1-3-5-7`) on the fretboard as it plays. Toggle **Roman Numerals** (`I`, `IV`, `bVI`, `bVII`, etc.).
+- **Auto-Detected Soloing Scales (Improvis.io Analyzer):** Paste or build any chord progression (e.g., `Am F C G`) and see ranked matching scales & modes with 1-click neck mapping.
+- **Built-in Web Audio Engine:** 7 studio drum grooves (`Rock`, `Blues Shuffle`, `Funk`, `Pop`, `Jazz Swing`, `Double-Kick Metal`, `Lo-Fi`), editable step sequencer grid, auto-generated Bassline & Chord Comping, and individual channel faders + Mute buttons + Metronome click.
+- **Practice Tools:** `BPM` slider + `Tap Tempo`, Time Signatures (`4/4`, `3/4`, `6/8`), **4-Beat Count-In**, **Speed Ramp (+2 BPM per loop)**, and **Local Jam Saving (`localStorage`)**.
+
+### 4. Theory Lab, Circle of Fifths, Modes Drone & Quizzes
+- **Diatonic Chords & Playable Guitar Voicing Diagrams:** Automatically computed for your active tuning; click any diagram to strum.
+- **Interactive Circle of Fifths:** Click any outer Major or inner Relative Minor slice to transpose instantly.
+- **Modes Brightness Spectrum:** `Lydian → Ionian → Mixolydian → Dorian → Aeolian → Phrygian → Locrian` paired with a **Sustained Root+5th Modal Drone**.
+- **Piano Keyboard Sync:** 2-octave clickable keyboard synced to the active key and scale.
+- **Ear & Neck Trainer:** Interval Ear Trainer and Fretboard Note Quiz with streak tracking.
+
+### 5. Chromatic Tuner & 14+ Tunings
+- Real-time microphone autocorrelation pitch detector with cents needle & adjustable `A4` calibration (`432 / 440 / 444 Hz`).
+- 14+ built-in tunings (`Standard`, `Drop D/C/B`, `Eb/D Standard`, `DADGAD`, `Open G/D/E/C`, `All Fourths`, `7-String Standard`, `7-String Drop A`) + per-string custom pegs and pure reference tones.
+
+---
+
+## Keyboard Shortcuts
+
+| Key | Action |
+| --- | --- |
+| `Space` | Play / Stop backing track |
+| `[` / `]` | Previous / Next CAGED shape |
+| `←` / `→` | Jump Previous / Next chord bar |
+
+---
+
+## Building & Running All Targets
+
+See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for a complete walkthrough of guitar practice workflows.
+
+### Development Server
 ```bash
 npm install
 npm run dev
 ```
 
-## Build
-
+### 1. Standalone Single-File HTML (No Server Required)
+Produces a single self-contained `release/FretLab-Standalone.html` that runs offline by double-clicking in any browser:
 ```bash
-npm run build
-npm run lint
+npm run build:html
 ```
+
+### 2. Windows Desktop Executable (`.exe`)
+Produces a portable Windows executable `release/FretLab-Ultimate-Portable.exe`:
+```bash
+npm run build:exe
+```
+
+### 3. Android APK (`android/` Capacitor Project)
+Requires **JDK 17/21** and **Android SDK** locally (or use the included GitHub Actions workflow `.github/workflows/build-targets.yml`, which builds `.apk`, `.exe`, and `.html` automatically in the cloud on every push):
+```bash
+npm run cap:sync
+cd android
+./gradlew assembleDebug
+# Output: android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+---
+
+## Tech Stack
+- **Frontend:** React 19, TypeScript, Tailwind CSS v4, Lucide Icons
+- **Audio & DSP:** Native Web Audio API synthesizer (drums, bass, chord comping, amp waveshaper, modal drone, autocorrelation pitch detection)
+- **Packaging:** Vite + `vite-plugin-singlefile` (HTML), Electron + `electron-builder` (Windows `.exe`), Capacitor 9 (Android `.apk`)

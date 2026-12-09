@@ -137,7 +137,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
   droneActive,
   onToggleDrone,
 }) => {
-  const [subTab, setSubTab] = useState<'chords' | 'circle' | 'modes' | 'caged' | 'trainer'>('chords');
+  const [subTab, setSubTab] = useState<'chords' | 'circle' | 'modes' | 'caged' | 'piano' | 'trainer'>('chords');
   const [customChordQuery, setCustomChordQuery] = useState('');
   const [selectedChordIdx, setSelectedChordIdx] = useState(0);
 
@@ -209,6 +209,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
               { id: 'circle', label: 'Circle of Fifths', icon: Compass },
               { id: 'modes', label: 'Modes Spectrum', icon: Sparkles },
               { id: 'caged', label: 'CAGED Atlas', icon: BookOpen },
+              { id: 'piano', label: 'Piano Sync', icon: Grid },
               { id: 'trainer', label: 'Ear & Neck Quiz', icon: Ear },
             ] as const
           ).map((tab) => {
@@ -654,6 +655,77 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                 {feedback && <div className="text-xs text-emerald-400 font-medium">{feedback}</div>}
               </div>
             )}
+          </div>
+        )}
+
+        {/* 6. Interactive Piano Keys Sync */}
+        {subTab === 'piano' && (
+          <div className="space-y-4">
+            <div>
+              <h3 className="font-display text-sm font-bold text-white">
+                Piano Keyboard Sync — {noteName(rootPc, preferFlats)} {scale.name}
+              </h3>
+              <p className="text-xs text-zinc-500">
+                Visualize linear intervals on a 2-octave keyboard and click any key to audition.
+              </p>
+            </div>
+            <div className="overflow-x-auto pb-2">
+              <div className="relative flex h-36 min-w-[680px] select-none rounded-xl border border-white/[0.08] bg-zinc-950 p-2">
+                {Array.from({ length: 24 }, (_, offset) => {
+                  const midi = 48 + offset; // C3..B4
+                  const pc = mod12(midi);
+                  const isBlack = [1, 3, 6, 8, 10].includes(pc);
+                  const inScale = scale.intervals.some((iv) => mod12(rootPc + iv) === pc);
+                  const isRoot = pc === mod12(rootPc);
+                  const ivName = INTERVAL_NAMES[mod12(pc - rootPc)];
+                  if (isBlack) return null;
+                  return (
+                    <button
+                      key={midi}
+                      onClick={() => audioEngine.playGuitarNote(midi, 1.0, 0.4)}
+                      className={`relative flex-1 mx-[1px] rounded-b-lg border border-zinc-800 flex flex-col items-center justify-end pb-2 transition cursor-pointer ${
+                        isRoot
+                          ? 'bg-amber-400 text-zinc-950 font-bold'
+                          : inScale
+                            ? 'bg-zinc-200 text-zinc-900 font-semibold hover:bg-white'
+                            : 'bg-zinc-800/80 text-zinc-500 hover:bg-zinc-700'
+                      }`}
+                    >
+                      <span className="font-mono text-[10px]">{noteName(pc, preferFlats)}</span>
+                      {inScale && <span className="font-mono text-[9px] opacity-70">{ivName}</span>}
+                    </button>
+                  );
+                })}
+                {/* Black keys overlay */}
+                <div className="pointer-events-none absolute inset-x-2 top-2 h-20 flex">
+                  {Array.from({ length: 24 }, (_, offset) => {
+                    const midi = 48 + offset;
+                    const pc = mod12(midi);
+                    const isBlack = [1, 3, 6, 8, 10].includes(pc);
+                    const inScale = scale.intervals.some((iv) => mod12(rootPc + iv) === pc);
+                    const isRoot = pc === mod12(rootPc);
+                    if (!isBlack) {
+                      return <div key={midi} className="flex-1" />;
+                    }
+                    return (
+                      <button
+                        key={midi}
+                        onClick={() => audioEngine.playGuitarNote(midi, 1.0, 0.4)}
+                        className={`pointer-events-auto -mx-2.5 z-10 w-5 h-full rounded-b-md border border-black flex flex-col items-center justify-end pb-1.5 cursor-pointer transition ${
+                          isRoot
+                            ? 'bg-amber-500 text-zinc-950 font-bold'
+                            : inScale
+                              ? 'bg-emerald-400 text-zinc-950 font-bold'
+                              : 'bg-zinc-950 text-zinc-600 hover:bg-zinc-900'
+                        }`}
+                      >
+                        <span className="font-mono text-[8px]">{noteName(pc, preferFlats)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </div>

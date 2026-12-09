@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FretLab Ultimate</string>
+    <string name="title_activity_main">FretLab Ultimate</string>
+    <string name="package_name">com.alphalite.fretlab</string>
+    <string name="custom_url_scheme">com.alphalite.fretlab</string>
+</resources>

@@ -3,12 +3,15 @@ import {
   BookOpen,
   Clock,
   Guitar,
+  HelpCircle,
   Layers,
   Radio,
   Sparkles,
   Volume2,
 } from 'lucide-react';
 import type {
+  CagedAutoMode,
+  CagedShapeName,
   ProgressionBar,
   TuningPreset,
 } from './engine/theory';
@@ -32,8 +35,9 @@ import type { FretboardViewMode } from './components/Fretboard';
 import { BackingStudio } from './components/BackingStudio';
 import { TheoryLab } from './components/TheoryLab';
 import { TunerPanel } from './components/TunerPanel';
+import { GuidePanel } from './components/GuidePanel';
 
-type MainTab = 'jam' | 'theory' | 'tuner';
+type MainTab = 'jam' | 'theory' | 'tuner' | 'guide';
 
 export function App() {
   const [mainTab, setMainTab] = useState<MainTab>('jam');
@@ -50,7 +54,8 @@ export function App() {
   // Fretboard CAGED & View State
   const [viewMode, setViewMode] = useState<FretboardViewMode>('caged');
   const [selectedCagedIndex, setSelectedCagedIndex] = useState<number>(1);
-  const [autoSwitchCaged, setAutoSwitchCaged] = useState<boolean>(false);
+  const [cagedAutoMode, setCagedAutoMode] = useState<CagedAutoMode>('chord-nearest');
+  const [preferredCagedShape, setPreferredCagedShape] = useState<CagedShapeName>('E');
   const [showChordSkeleton, setShowChordSkeleton] = useState<boolean>(true);
 
   // Backing Track & Audio State
@@ -88,9 +93,14 @@ export function App() {
   const notePalette = preferFlats ? NOTES_FLAT : NOTES_SHARP;
 
   const activeBar = bars[activeBarIndex % Math.max(1, bars.length)];
+  const nextBar = bars[(activeBarIndex + 1) % Math.max(1, bars.length)];
   const activeChord = useMemo(
     () => (activeBar ? parseChordSymbol(activeBar.chord) : null),
     [activeBar]
+  );
+  const nextChord = useMemo(
+    () => (nextBar ? parseChordSymbol(nextBar.chord) : null),
+    [nextBar]
   );
 
   const cagedWindows = useMemo(
@@ -133,9 +143,9 @@ export function App() {
   }, []);
 
   const handleAdvanceCagedIfEnabled = useCallback(() => {
-    if (!autoSwitchCaged || cagedWindows.length === 0) return;
+    if (cagedAutoMode !== 'scale-cycle' || cagedWindows.length === 0) return;
     setSelectedCagedIndex((prev) => (prev + 1) % cagedWindows.length);
-  }, [autoSwitchCaged, cagedWindows.length]);
+  }, [cagedAutoMode, cagedWindows.length]);
 
   const handleJumpToCagedShape = (windowIdx: number, bridgeMode: boolean) => {
     setSelectedCagedIndex(windowIdx);
@@ -193,6 +203,7 @@ export function App() {
                   { id: 'jam', label: 'Fretboard & Jam', icon: Layers },
                   { id: 'theory', label: 'Theory & Circle', icon: BookOpen },
                   { id: 'tuner', label: 'Tuner', icon: Radio },
+                  { id: 'guide', label: 'Guide', icon: HelpCircle },
                 ] as const
               ).map((tab) => {
                 const Icon = tab.icon;
@@ -295,8 +306,8 @@ export function App() {
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 space-y-4">
-        {/* Compact Key & Scale Selector */}
-        {mainTab !== 'tuner' && (
+        {/* Global Key & Scale Selector */}
+        {mainTab !== 'tuner' && mainTab !== 'guide' && (
           <section className="rounded-2xl border border-white/[0.08] bg-[#111115] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             {/* 12 Root Pills */}
             <div className="flex flex-wrap items-center gap-1">
@@ -362,18 +373,23 @@ export function App() {
         )}
 
         {/* Interactive Fretboard */}
-        {mainTab !== 'tuner' && (
+        {mainTab !== 'tuner' && mainTab !== 'guide' && (
           <Fretboard
             rootPc={rootPc}
             scale={currentScale}
             stringsMidi={stringsMidi}
             activeChord={activeChord}
+            nextChord={nextChord}
+            activeBarIndex={activeBarIndex}
+            bpm={bpm}
             selectedCagedIndex={selectedCagedIndex}
             onSelectCagedIndex={setSelectedCagedIndex}
             viewMode={viewMode}
             onChangeViewMode={setViewMode}
-            autoSwitchCaged={autoSwitchCaged}
-            onToggleAutoSwitchCaged={() => setAutoSwitchCaged((v) => !v)}
+            cagedAutoMode={cagedAutoMode}
+            onChangeCagedAutoMode={setCagedAutoMode}
+            preferredCagedShape={preferredCagedShape}
+            onChangePreferredCagedShape={setPreferredCagedShape}
             showChordSkeleton={showChordSkeleton}
             onToggleChordSkeleton={() => setShowChordSkeleton((v) => !v)}
             capo={capo}
@@ -419,6 +435,8 @@ export function App() {
             onChangeCustomStrings={handleChangeCustomStrings}
           />
         )}
+
+        {mainTab === 'guide' && <GuidePanel />}
       </main>
 
       {/* Subtle Footer with Keyboard Shortcuts */}

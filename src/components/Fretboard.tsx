@@ -1,15 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Check,
+  Circle,
+  Copy,
   FlipVertical2,
   Play,
+  Repeat,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Volume2,
 } from 'lucide-react';
 import type {
-  CagedWindow,
-  LickNote,
+  CagedAutoMode,
+  CagedShapeName,
+  LickStep,
   LickStyle,
   ParsedChord,
   ScaleDefinition,
@@ -17,12 +23,15 @@ import type {
 import {
   CAGED_ORDER,
   INTERVAL_NAMES,
+  LICK_STYLE_META,
+  SCALES,
   generateLickInWindow,
   getCagedWindows,
   getThreeNpsNotes,
   midiToNoteName,
   mod12,
   noteName,
+  resolveCagedForState,
   shouldUseFlats,
 } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
@@ -36,12 +45,17 @@ interface FretboardProps {
   scale: ScaleDefinition;
   stringsMidi: number[];
   activeChord: ParsedChord | null;
+  nextChord: ParsedChord | null;
+  activeBarIndex: number;
+  bpm: number;
   selectedCagedIndex: number;
   onSelectCagedIndex: (idx: number) => void;
   viewMode: FretboardViewMode;
   onChangeViewMode: (mode: FretboardViewMode) => void;
-  autoSwitchCaged: boolean;
-  onToggleAutoSwitchCaged: () => void;
+  cagedAutoMode: CagedAutoMode;
+  onChangeCagedAutoMode: (mode: CagedAutoMode) => void;
+  preferredCagedShape: CagedShapeName;
+  onChangePreferredCagedShape: (shape: CagedShapeName) => void;
   showChordSkeleton: boolean;
   onToggleChordSkeleton: () => void;
   capo: number;
@@ -56,12 +70,17 @@ export const Fretboard: React.FC<FretboardProps> = ({
   scale,
   stringsMidi,
   activeChord,
+  nextChord,
+  activeBarIndex,
+  bpm,
   selectedCagedIndex,
   onSelectCagedIndex,
   viewMode,
   onChangeViewMode,
-  autoSwitchCaged,
-  onToggleAutoSwitchCaged,
+  cagedAutoMode,
+  onChangeCagedAutoMode,
+  preferredCagedShape,
+  onChangePreferredCagedShape,
   showChordSkeleton,
   onToggleChordSkeleton,
   capo,
@@ -70,15 +89,28 @@ export const Fretboard: React.FC<FretboardProps> = ({
   const [maxFrets, setMaxFrets] = useState<15 | 22>(22);
   const [labelMode, setLabelMode] = useState<NoteLabelMode>('notes');
   const [focusMode, setFocusMode] = useState<NoteFocusMode>('scale');
+  const [compareScaleId, setCompareScaleId] = useState<string>('none');
   const [relativeCaged, setRelativeCaged] = useState<boolean>(false);
   const [flipStrings, setFlipStrings] = useState(false);
   const [customRange, setCustomRange] = useState<[number, number]>([4, 9]);
   const [threeNpsStart, setThreeNpsStart] = useState<number>(5);
-  const [recentNoteKey, setRecentNoteKey] = useState<string | null>(null);
+  const [recentKeys, setRecentKeys] = useState<Set<string>>(new Set());
   const [isPlayingSeq, setIsPlayingSeq] = useState(false);
-  const [showLickBar, setShowLickBar] = useState(false);
+
+  // Lick Generator State
+  const [showLickBar, setShowLickBar] = useState(true);
   const [lickStyle, setLickStyle] = useState<LickStyle>('pentatonic-run');
   const [lickSeed, setLickSeed] = useState(0);
+  const [lickSpeed, setLickSpeed] = useState<0.5 | 0.75 | 1 | 1.25>(1);
+  const [loopLick, setLoopLick] = useState(false);
+  const [copiedTab, setCopiedTab] = useState(false);
+
+  // Custom Fretboard Phrase Recorder
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordedNotes, setRecordedNotes] = useState<{ stringIndex: number; fret: number; midi: number }[]>([]);
+
+  const [lastAnchorFret, setLastAnchorFret] = useState<number>(7);
+  const loopTimerRef = useRef<number | null>(null);
 
   const preferFlats = shouldUseFlats(rootPc, scale.isMinorFeel);
   const scalePcSet = useMemo(
@@ -90,32 +122,85 @@ export const Fretboard: React.FC<FretboardProps> = ({
     [rootPc, scale]
   );
 
+  const compareScale = useMemo(
+    () => (compareScaleId !== 'none' ? SCALES.find((s) => s.id === compareScaleId) ?? null : null),
+    [compareScaleId]
+  );
+  const compareOnlyPcs = useMemo(() => {
+    if (!compareScale) return new Set<number>();
+    const set = new Set<number>();
+    compareScale.intervals.forEach((iv) => {
+      const pc = mod12(rootPc + iv);
+      if (!scalePcSet.has(pc)) set.add(pc);
+    });
+    return set;
+  }, [compareScale, rootPc, scalePcSet]);
+
   const chordPcSet = useMemo(() => {
     if (!activeChord) return new Set<number>();
     return new Set(activeChord.intervals.map((i) => mod12(activeChord.rootPc + i)));
   }, [activeChord]);
 
-  // Triad PCs for Arpeggio / Triad Focus mode (either active chord or scale's tonic triad)
   const focusTriadPcs = useMemo(() => {
     if (activeChord) {
-      return new Set(activeChord.intervals.slice(0, focusMode === 'arpeggio' ? 4 : 3).map((i) => mod12(activeChord.rootPc + i)));
+      return new Set(
+        activeChord.intervals.slice(0, focusMode === 'arpeggio' ? 4 : 3).map((i) => mod12(activeChord.rootPc + i))
+      );
     }
     const third = scale.isMinorFeel ? 3 : 4;
     return new Set([mod12(rootPc), mod12(rootPc + third), mod12(rootPc + 7)]);
   }, [activeChord, focusMode, rootPc, scale.isMinorFeel]);
 
-  const cagedRootPc = relativeCaged && scale.isMinorFeel ? mod12(rootPc + 3) : rootPc;
-  const cagedMinorFlag = relativeCaged ? false : scale.isMinorFeel;
-
-  const cagedWindows = useMemo(
-    () => getCagedWindows(cagedRootPc, stringsMidi, maxFrets, cagedMinorFlag),
-    [cagedRootPc, stringsMidi, maxFrets, cagedMinorFlag]
+  const resolvedCaged = useMemo(
+    () =>
+      resolveCagedForState({
+        mode: cagedAutoMode,
+        scaleRootPc: rootPc,
+        scaleIsMinor: scale.isMinorFeel,
+        relativeCaged,
+        stringsMidi,
+        maxFrets,
+        manualIndex: selectedCagedIndex,
+        preferredShape: preferredCagedShape,
+        activeChord,
+        nextChord,
+        lastAnchorFret,
+        barIndex: activeBarIndex,
+      }),
+    [
+      cagedAutoMode,
+      rootPc,
+      scale.isMinorFeel,
+      relativeCaged,
+      stringsMidi,
+      maxFrets,
+      selectedCagedIndex,
+      preferredCagedShape,
+      activeChord,
+      nextChord,
+      lastAnchorFret,
+      activeBarIndex,
+    ]
   );
 
-  const safeCagedIdx = Math.min(selectedCagedIndex, Math.max(0, cagedWindows.length - 1));
-  const currentWindow: CagedWindow | undefined = cagedWindows[safeCagedIdx];
-  const nextWindow: CagedWindow | undefined =
-    cagedWindows.length > 1 ? cagedWindows[(safeCagedIdx + 1) % cagedWindows.length] : undefined;
+  const activeWindowMid = resolvedCaged.activeWindow
+    ? Math.round((resolvedCaged.activeWindow.minFret + resolvedCaged.activeWindow.maxFret) / 2)
+    : 7;
+
+  useEffect(() => {
+    if (cagedAutoMode === 'off') {
+      const id = window.setTimeout(() => setLastAnchorFret(activeWindowMid), 0);
+      return () => window.clearTimeout(id);
+    }
+  }, [cagedAutoMode, activeWindowMid]);
+
+  const cagedWindows = useMemo(
+    () => getCagedWindows(resolvedCaged.cagedRootPc, stringsMidi, maxFrets, resolvedCaged.cagedIsMinor),
+    [resolvedCaged.cagedRootPc, stringsMidi, maxFrets, resolvedCaged.cagedIsMinor]
+  );
+
+  const currentWindow = resolvedCaged.activeWindow;
+  const nextWindow = resolvedCaged.nextWindow;
 
   const threeNpsSet = useMemo(
     () => getThreeNpsNotes(rootPc, scale.intervals, stringsMidi, threeNpsStart, maxFrets),
@@ -136,66 +221,101 @@ export const Fretboard: React.FC<FretboardProps> = ({
     return flipStrings ? indices : [...indices].reverse();
   }, [stringsMidi, flipStrings]);
 
-  const fretNumbers = useMemo(
-    () => Array.from({ length: maxFrets + 1 }, (_, i) => i),
-    [maxFrets]
-  );
+  const fretNumbers = useMemo(() => Array.from({ length: maxFrets + 1 }, (_, i) => i), [maxFrets]);
 
-  // Active fret bounds for lick generation
+  const effectiveBridgeView = viewMode === 'bridge' || cagedAutoMode === 'chord-bridge';
+
   const activeBounds = useMemo(() => {
-    if (viewMode === 'caged' && currentWindow) return [Math.max(capo, currentWindow.minFret), currentWindow.maxFret] as const;
-    if (viewMode === 'bridge' && currentWindow && nextWindow) {
-      return [
-        Math.max(capo, Math.min(currentWindow.minFret, nextWindow.minFret)),
-        Math.max(currentWindow.maxFret, nextWindow.maxFret),
-      ] as const;
+    if ((viewMode === 'caged' || cagedAutoMode !== 'off') && currentWindow) {
+      if (effectiveBridgeView && nextWindow) {
+        return [
+          Math.max(capo, Math.min(currentWindow.minFret, nextWindow.minFret)),
+          Math.max(currentWindow.maxFret, nextWindow.maxFret),
+        ] as const;
+      }
+      return [Math.max(capo, currentWindow.minFret), currentWindow.maxFret] as const;
     }
     if (viewMode === 'custom') return [Math.max(capo, customRange[0]), customRange[1]] as const;
     return [Math.max(capo, currentWindow?.minFret ?? 0), Math.min(maxFrets, (currentWindow?.minFret ?? 0) + 5)] as const;
-  }, [viewMode, currentWindow, nextWindow, customRange, capo, maxFrets]);
+  }, [viewMode, cagedAutoMode, currentWindow, nextWindow, effectiveBridgeView, customRange, capo, maxFrets]);
 
-  const generatedLick: LickNote[] = useMemo(() => {
-    void lickSeed;
-    return generateLickInWindow(
-      rootPc,
-      scale,
-      stringsMidi,
-      activeBounds[0],
-      activeBounds[1],
-      lickStyle,
-      activeChord
-    );
-  }, [rootPc, scale, stringsMidi, activeBounds, lickStyle, activeChord, lickSeed]);
+  const generatedLick: LickStep[] = useMemo(
+    () =>
+      generateLickInWindow(
+        rootPc,
+        scale,
+        stringsMidi,
+        activeBounds[0],
+        activeBounds[1],
+        lickStyle,
+        activeChord,
+        lickSeed
+      ),
+    [rootPc, scale, stringsMidi, activeBounds, lickStyle, activeChord, lickSeed]
+  );
 
   const handleNoteClick = (stringIdx: number, fret: number, midi: number) => {
     audioEngine.playGuitarNote(midi, 1.1, 0.42);
     const key = `${stringIdx}-${fret}`;
-    setRecentNoteKey(key);
+    setRecentKeys(new Set([key]));
     window.setTimeout(() => {
-      setRecentNoteKey((prev) => (prev === key ? null : prev));
-    }, 300);
+      setRecentKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }, 280);
+    if (isRecording) {
+      setRecordedNotes((prev) => [...prev, { stringIndex: stringIdx, fret, midi }].slice(-16));
+    }
   };
 
-  const handlePlayNotes = (sequence: { midi: number; key: string }[], stepMs = 165) => {
-    if (isPlayingSeq || sequence.length === 0) return;
+  const playStepSequence = (steps: LickStep[], stepMs: number, onFinish?: () => void) => {
+    if (steps.length === 0) return;
     setIsPlayingSeq(true);
-    sequence.forEach((item, idx) => {
+    steps.forEach((step, idx) => {
       window.setTimeout(() => {
-        audioEngine.playGuitarNote(item.midi, 0.65, 0.36);
-        setRecentNoteKey(item.key);
-        if (idx === sequence.length - 1) {
+        step.hits.forEach((hit) => {
+          audioEngine.playGuitarNote(hit.midi, 0.6, 0.36);
+        });
+        setRecentKeys(new Set(step.hits.map((h) => `${h.stringIndex}-${h.fret}`)));
+        if (idx === steps.length - 1) {
           window.setTimeout(() => {
-            setRecentNoteKey(null);
+            setRecentKeys(new Set());
             setIsPlayingSeq(false);
-          }, 320);
+            onFinish?.();
+          }, stepMs);
         }
       }, idx * stepMs);
     });
   };
 
+  const stepIntervalMs = Math.round(((60 / bpm) * 1000) / 2 / lickSpeed); // 8th-note grid scaled by speed
+
+  useEffect(() => {
+    if (!loopLick) {
+      if (loopTimerRef.current) window.clearInterval(loopTimerRef.current);
+      loopTimerRef.current = null;
+      return;
+    }
+    const totalMs = Math.max(400, generatedLick.length * stepIntervalMs);
+    const kickOff = window.setTimeout(() => {
+      playStepSequence(generatedLick, stepIntervalMs);
+    }, 10);
+    loopTimerRef.current = window.setInterval(() => {
+      playStepSequence(generatedLick, stepIntervalMs);
+    }, totalMs);
+    return () => {
+      window.clearTimeout(kickOff);
+      if (loopTimerRef.current) window.clearInterval(loopTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loopLick, generatedLick, stepIntervalMs]);
+
   const handlePlayBox = () => {
+    if (isPlayingSeq) return;
     const seenMidis = new Set<number>();
-    const notes: { midi: number; key: string }[] = [];
+    const steps: LickStep[] = [];
     for (let s = 0; s < stringsMidi.length; s++) {
       for (let f = activeBounds[0]; f <= activeBounds[1]; f++) {
         const midi = stringsMidi[s] + f;
@@ -203,23 +323,88 @@ export const Fretboard: React.FC<FretboardProps> = ({
         if (scalePcSet.has(pc) && !seenMidis.has(midi)) {
           if (viewMode === '3nps' && !threeNpsSet.has(`${s}-${f}`)) continue;
           seenMidis.add(midi);
-          notes.push({ midi, key: `${s}-${f}` });
+          steps.push({
+            hits: [
+              {
+                stringIndex: s,
+                fret: f,
+                midi,
+                noteName: noteName(pc, preferFlats),
+                interval: INTERVAL_NAMES[mod12(pc - rootPc)],
+              },
+            ],
+          });
         }
       }
     }
-    notes.sort((a, b) => a.midi - b.midi);
-    handlePlayNotes([...notes, ...[...notes].reverse().slice(1)], 150);
+    steps.sort((a, b) => a.hits[0].midi - b.hits[0].midi);
+    playStepSequence([...steps, ...[...steps].reverse().slice(1)], 150);
   };
 
   const handlePlayLick = () => {
-    handlePlayNotes(
-      generatedLick.map((n) => ({ midi: n.midi, key: `${n.stringIndex}-${n.fret}` })),
-      190
-    );
+    if (isPlayingSeq) return;
+    playStepSequence(generatedLick, stepIntervalMs);
+  };
+
+  const handlePlayRecorded = () => {
+    if (isPlayingSeq || recordedNotes.length === 0) return;
+    const steps: LickStep[] = recordedNotes.map((n) => ({
+      hits: [
+        {
+          stringIndex: n.stringIndex,
+          fret: n.fret,
+          midi: n.midi,
+          noteName: noteName(mod12(n.midi), preferFlats),
+          interval: INTERVAL_NAMES[mod12(n.midi - rootPc)],
+        },
+      ],
+    }));
+    playStepSequence(steps, stepIntervalMs);
+  };
+
+  const handleCopyTab = () => {
+    const lines = [...stringsMidi]
+      .reverse()
+      .map((openM, revIdx) => {
+        const sIdx = stringsMidi.length - 1 - revIdx;
+        const sLabel = midiToNoteName(openM, preferFlats).replace(/\d/, '').padEnd(2, ' ');
+        const body = generatedLick
+          .map((step) => {
+            const hit = step.hits.find((h) => h.stringIndex === sIdx);
+            if (!hit) return '----';
+            const suffix =
+              step.technique === 'slide'
+                ? '/'
+                : step.technique === 'bend'
+                  ? 'b'
+                  : step.technique === 'hammer'
+                    ? 'h'
+                    : step.technique === 'pull'
+                      ? 'p'
+                      : step.technique === 'tap'
+                        ? 'T'
+                        : '';
+            return `-${String(hit.fret)}${suffix}`.padEnd(4, '-');
+          })
+          .join('');
+        return `${sLabel}|${body}-|`;
+      })
+      .join('\n');
+    void navigator.clipboard?.writeText(lines);
+    setCopiedTab(true);
+    window.setTimeout(() => setCopiedTab(false), 1600);
   };
 
   const isInActiveShape = (stringIdx: number, fret: number): boolean => {
     if (fret < capo) return false;
+    if (cagedAutoMode !== 'off' && currentWindow) {
+      const inA = fret >= currentWindow.minFret && fret <= currentWindow.maxFret;
+      const inB =
+        effectiveBridgeView && nextWindow
+          ? fret >= nextWindow.minFret && fret <= nextWindow.maxFret
+          : false;
+      return inA || inB;
+    }
     if (viewMode === 'full') return true;
     if (viewMode === 'custom') return fret >= customRange[0] && fret <= customRange[1];
     if (viewMode === '3nps') return threeNpsSet.has(`${stringIdx}-${fret}`);
@@ -235,7 +420,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
   };
 
   const matchesFocusFilter = (stringIdx: number, pc: number): boolean => {
-    if (focusMode === 'scale') return scalePcSet.has(pc) || chordPcSet.has(pc);
+    if (focusMode === 'scale') return scalePcSet.has(pc) || chordPcSet.has(pc) || compareOnlyPcs.has(pc);
     if (!focusTriadPcs.has(pc)) return false;
     const n = stringsMidi.length;
     if (focusMode === 'triad-top') return stringIdx >= n - 3;
@@ -245,17 +430,18 @@ export const Fretboard: React.FC<FretboardProps> = ({
   };
 
   const bridgeOverlap = useMemo(() => {
-    if (viewMode !== 'bridge' || !currentWindow || !nextWindow) return null;
+    if (!effectiveBridgeView || !currentWindow || !nextWindow) return null;
     const start = Math.max(currentWindow.minFret, nextWindow.minFret);
     const end = Math.min(currentWindow.maxFret, nextWindow.maxFret);
     return start <= end ? [start, end] : null;
-  }, [viewMode, currentWindow, nextWindow]);
+  }, [effectiveBridgeView, currentWindow, nextWindow]);
+
+  const activeLickMeta = LICK_STYLE_META.find((m) => m.id === lickStyle) ?? LICK_STYLE_META[0];
 
   return (
     <div className="rounded-2xl border border-white/[0.08] bg-[#111115] overflow-hidden">
-      {/* Row 1: Minimalist Studio Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.07] px-4 py-2.5">
-        {/* View Mode Segmented Control */}
+      {/* Row 1: Studio Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-950/90 p-0.5 border border-white/[0.06]">
           {(
             [
@@ -280,37 +466,48 @@ export const Fretboard: React.FC<FretboardProps> = ({
           ))}
         </div>
 
-        {/* Focus & Tools */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* Focus Mode */}
           <select
             value={focusMode}
             onChange={(e) => setFocusMode(e.target.value as NoteFocusMode)}
-            title="Filter fretboard by Scale, Arpeggio, or Triad String Set"
-            className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500/60"
+            className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 text-xs text-zinc-200 focus:outline-none"
           >
-            <option value="scale">All Scale Tones</option>
-            <option value="arpeggio">Chord Arpeggio (1-3-5-7)</option>
-            <option value="triad-top">Triads · Strings 1-2-3</option>
-            <option value="triad-mid">Triads · Strings 2-3-4</option>
-            <option value="triad-low">Triads · Strings 3-4-5</option>
+            <option value="scale">Scale Tones</option>
+            <option value="arpeggio">Chord Arpeggio</option>
+            <option value="triad-top">Triads 1-2-3</option>
+            <option value="triad-mid">Triads 2-3-4</option>
+            <option value="triad-low">Triads 3-4-5</option>
+          </select>
+
+          {/* Scale Overlay Comparison */}
+          <select
+            value={compareScaleId}
+            onChange={(e) => setCompareScaleId(e.target.value)}
+            title="Compare second scale notes in cyan/pink"
+            className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 text-xs text-zinc-300 focus:outline-none max-w-[140px]"
+          >
+            <option value="none">+ Compare Scale</option>
+            {SCALES.filter((s) => s.id !== scale.id).map((s) => (
+              <option key={s.id} value={s.id}>
+                vs {s.name}
+              </option>
+            ))}
           </select>
 
           {/* Capo */}
-          <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 text-xs text-zinc-300">
-            <span className="text-zinc-500">Capo</span>
-            <select
-              value={capo}
-              onChange={(e) => onChangeCapo(Number(e.target.value))}
-              className="bg-transparent font-mono text-xs text-amber-400 font-semibold focus:outline-none cursor-pointer"
-            >
-              {Array.from({ length: 12 }, (_, i) => (
-                <option key={i} value={i} className="bg-zinc-900">
-                  {i === 0 ? 'None' : `Fret ${i}`}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            value={capo}
+            onChange={(e) => onChangeCapo(Number(e.target.value))}
+            title="Capo fret"
+            className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 text-xs font-mono text-amber-400 focus:outline-none cursor-pointer"
+          >
+            {Array.from({ length: 12 }, (_, i) => (
+              <option key={i} value={i} className="bg-zinc-900">
+                {i === 0 ? 'Capo 0' : `Capo ${i}`}
+              </option>
+            ))}
+          </select>
 
           {/* Labels */}
           <div className="flex rounded-lg bg-zinc-950 p-0.5 border border-white/[0.06]">
@@ -335,7 +532,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
           <button
             onClick={onToggleChordSkeleton}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
+            className={`rounded-lg px-2 py-1 text-xs font-medium border transition cursor-pointer ${
               showChordSkeleton
                 ? 'border-white/25 bg-white/[0.08] text-white'
                 : 'border-white/[0.06] text-zinc-500 hover:text-zinc-300'
@@ -346,26 +543,48 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
           <button
             onClick={() => setShowLickBar((v) => !v)}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
+            className={`rounded-lg px-2 py-1 text-xs font-medium border transition cursor-pointer ${
               showLickBar
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                 : 'border-white/[0.06] text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            Lick TAB
+            Licks
           </button>
+
+          {/* Mini Fretboard Recorder */}
+          <button
+            onClick={() => setIsRecording((r) => !r)}
+            title="Record notes clicked on the fretboard"
+            className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs transition cursor-pointer ${
+              isRecording
+                ? 'border-rose-500/60 bg-rose-500/15 text-rose-300'
+                : 'border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            {isRecording ? <Square className="h-3 w-3 fill-current" /> : <Circle className="h-3 w-3 fill-current text-rose-400" />}
+            Rec{recordedNotes.length > 0 ? ` (${recordedNotes.length})` : ''}
+          </button>
+          {recordedNotes.length > 0 && (
+            <button
+              onClick={handlePlayRecorded}
+              className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-xs text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+            >
+              Play Rec
+            </button>
+          )}
 
           <button
             onClick={() => setFlipStrings((v) => !v)}
             title="Flip string orientation"
-            className="rounded-lg border border-white/[0.06] px-2 py-1 text-xs text-zinc-400 hover:text-zinc-200 transition cursor-pointer"
+            className="rounded-lg border border-white/[0.06] px-2 py-1 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
           >
             <FlipVertical2 className="h-3.5 w-3.5" />
           </button>
 
           <button
             onClick={() => setMaxFrets((f) => (f === 22 ? 15 : 22))}
-            className="rounded-lg border border-white/[0.06] px-2 py-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200 transition cursor-pointer"
+            className="rounded-lg border border-white/[0.06] px-2 py-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
           >
             {maxFrets}f
           </button>
@@ -375,26 +594,29 @@ export const Fretboard: React.FC<FretboardProps> = ({
             disabled={isPlayingSeq}
             className="flex items-center gap-1 rounded-lg bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-950 hover:bg-white transition disabled:opacity-50 cursor-pointer"
           >
-            <Play className="h-3 w-3 fill-current" />
-            {isPlayingSeq ? 'Playing' : 'Hear'}
+            <Play className="h-3 w-3 fill-current" /> Hear
           </button>
         </div>
       </div>
 
-      {/* Row 2: CAGED Position Selector */}
+      {/* Row 2: CAGED Position & Chord-Aware Auto-Switch Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.05] bg-[#0d0d11] px-4 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-medium text-zinc-500 mr-1">
-            CAGED ({noteName(cagedRootPc, preferFlats)}{cagedMinorFlag ? 'm' : ''}):
+            CAGED ({noteName(resolvedCaged.cagedRootPc, preferFlats)}{resolvedCaged.cagedIsMinor ? 'm' : ''}):
           </span>
           {cagedWindows.map((win, idx) => {
-            const isSelected = idx === safeCagedIdx && (viewMode === 'caged' || viewMode === 'bridge');
+            const isSelected =
+              currentWindow?.shape === win.shape && currentWindow?.minFret === win.minFret;
             const isTargetNext =
-              viewMode === 'bridge' && nextWindow && idx === (safeCagedIdx + 1) % cagedWindows.length;
+              effectiveBridgeView &&
+              nextWindow?.shape === win.shape &&
+              nextWindow?.minFret === win.minFret;
             return (
               <button
                 key={`${win.shape}-${win.minFret}`}
                 onClick={() => {
+                  onChangeCagedAutoMode('off');
                   onSelectCagedIndex(idx);
                   if (viewMode === 'full') onChangeViewMode('caged');
                 }}
@@ -416,11 +638,11 @@ export const Fretboard: React.FC<FretboardProps> = ({
           })}
         </div>
 
+        {/* Chord-Aware Auto-Switch Modes */}
         <div className="flex flex-wrap items-center gap-2">
-          {scale.isMinorFeel && (
+          {scale.isMinorFeel && cagedAutoMode === 'off' && (
             <button
               onClick={() => setRelativeCaged((v) => !v)}
-              title="Switch between Tonic Minor CAGED and Relative Major CAGED shapes"
               className={`rounded-md border px-2 py-0.5 text-[11px] transition cursor-pointer ${
                 relativeCaged
                   ? 'border-amber-400/40 bg-amber-500/10 text-amber-300'
@@ -432,7 +654,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
           )}
 
           {viewMode === 'custom' && (
-            <div className="flex items-center gap-1.5 text-xs text-zinc-300">
+            <div className="flex items-center gap-1 text-xs text-zinc-300">
               <SlidersHorizontal className="h-3 w-3 text-zinc-500" />
               <input
                 type="number"
@@ -469,67 +691,89 @@ export const Fretboard: React.FC<FretboardProps> = ({
             </div>
           )}
 
-          <button
-            onClick={onToggleAutoSwitchCaged}
-            className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition cursor-pointer ${
-              autoSwitchCaged
-                ? 'border-sky-400/50 bg-sky-500/15 text-sky-300'
-                : 'border-white/[0.06] text-zinc-500 hover:text-zinc-300'
-            }`}
-          >
-            <Sparkles className="h-3 w-3" />
-            Auto-Shift {autoSwitchCaged ? 'On' : 'Off'}
-          </button>
+          {/* Auto-Switch Strategy Dropdown */}
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="h-3 w-3 text-sky-400" />
+            <select
+              value={cagedAutoMode}
+              onChange={(e) => onChangeCagedAutoMode(e.target.value as CagedAutoMode)}
+              title="Automatically switch CAGED shapes based on your chord progression"
+              className={`rounded-md border px-2 py-0.5 text-[11px] font-medium focus:outline-none cursor-pointer ${
+                cagedAutoMode !== 'off'
+                  ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                  : 'border-white/[0.08] bg-zinc-950 text-zinc-400'
+              }`}
+            >
+              <option value="off">Auto-Switch: Off (Manual)</option>
+              <option value="chord-nearest">Auto: Chord Voice-Lead (Nearest)</option>
+              <option value="chord-bridge">Auto: Chord Bridge (Curr → Next)</option>
+              <option value="chord-shape-lock">Auto: Chord Follow (Lock Shape)</option>
+              <option value="chord-climb">Auto: Chord Climb Neck</option>
+              <option value="scale-cycle">Auto: Cycle Scale C-A-G-E-D / Bar</option>
+            </select>
+
+            {cagedAutoMode === 'chord-shape-lock' && (
+              <select
+                value={preferredCagedShape}
+                onChange={(e) => onChangePreferredCagedShape(e.target.value as CagedShapeName)}
+                className="rounded-md border border-sky-400/40 bg-zinc-950 px-1.5 py-0.5 font-mono text-[11px] text-sky-300"
+              >
+                {CAGED_ORDER.map((sh) => (
+                  <option key={sh} value={sh}>
+                    {sh}-Shape
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Subtle Guidance Line for CAGED / Bridge */}
-      {(viewMode === 'caged' || viewMode === 'bridge') && currentWindow && (
+      {/* Guidance Line */}
+      {(viewMode === 'caged' || viewMode === 'bridge' || cagedAutoMode !== 'off') && currentWindow && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.05] bg-white/[0.015] px-4 py-1.5 text-xs">
           <div className="flex items-center gap-2 text-zinc-300">
             <span className="font-mono font-semibold text-amber-400">
               {currentWindow.shape}-Shape (Box {currentWindow.pentatonicBox})
             </span>
-            {viewMode === 'bridge' && nextWindow ? (
+            {effectiveBridgeView && nextWindow ? (
               <>
                 <ArrowRight className="h-3.5 w-3.5 text-zinc-500" />
                 <span className="font-mono font-semibold text-sky-400">
-                  {nextWindow.shape}-Shape (Box {nextWindow.pentatonicBox})
+                  {nextChord ? `${nextChord.symbol} ` : ''}
+                  {nextWindow.shape}-Shape
                 </span>
                 <span className="text-zinc-400 ml-1">
                   {bridgeOverlap
-                    ? `Shared overlap frets ${bridgeOverlap[0]}–${bridgeOverlap[1]} — slide across middle strings to shift cleanly.`
-                    : `Shift from fret ${currentWindow.maxFret} to ${nextWindow.minFret} (${CAGED_ORDER.join(' → ')}).`}
+                    ? `Shared bridge frets ${bridgeOverlap[0]}–${bridgeOverlap[1]}!`
+                    : `${resolvedCaged.reason}`}
                 </span>
               </>
             ) : (
-              <span className="text-zinc-400">{currentWindow.tip}</span>
+              <span className="text-zinc-400">
+                {cagedAutoMode !== 'off' ? resolvedCaged.reason : currentWindow.tip}
+              </span>
             )}
           </div>
-          <span className="font-mono text-[11px] text-zinc-500">
-            Root Anchor: f{currentWindow.anchorFret}
-          </span>
+          <span className="font-mono text-[11px] text-zinc-500">Anchor f{currentWindow.anchorFret}</span>
         </div>
       )}
 
       {/* Main Fretboard Neck */}
       <div className="overflow-x-auto px-4 py-4 bg-[#0a0a0d]">
         <div className="min-w-[940px] select-none">
-          {/* Fret Numbers */}
           <div className="flex items-center mb-1.5">
             <div className="w-12 shrink-0 text-[10px] font-mono text-zinc-600 text-center">OPEN</div>
             <div className="flex flex-1">
               {fretNumbers.map((fret) => {
                 const isActiveWin =
-                  (viewMode === 'caged' &&
-                    currentWindow &&
-                    fret >= currentWindow.minFret &&
-                    fret <= currentWindow.maxFret) ||
-                  (viewMode === 'bridge' &&
-                    currentWindow &&
-                    ((fret >= currentWindow.minFret && fret <= currentWindow.maxFret) ||
-                      (nextWindow && fret >= nextWindow.minFret && fret <= nextWindow.maxFret)));
-
+                  (viewMode === 'caged' || viewMode === 'bridge' || cagedAutoMode !== 'off') &&
+                  currentWindow &&
+                  ((fret >= currentWindow.minFret && fret <= currentWindow.maxFret) ||
+                    (effectiveBridgeView &&
+                      nextWindow &&
+                      fret >= nextWindow.minFret &&
+                      fret <= nextWindow.maxFret));
                 return (
                   <div
                     key={fret}
@@ -550,9 +794,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
             </div>
           </div>
 
-          {/* Ebony Fretboard */}
           <div className="relative rounded-xl border border-white/[0.08] fretboard-ebony py-3">
-            {/* Inlays */}
             <div className="pointer-events-none absolute inset-0 flex pl-12">
               {fretNumbers.map((fret) => (
                 <div
@@ -561,24 +803,20 @@ export const Fretboard: React.FC<FretboardProps> = ({
                     fret === 0 ? 'max-w-[50px]' : ''
                   }`}
                 >
-                  {SINGLE_DOT_FRETS.has(fret) && (
-                    <div className="h-2.5 w-2.5 rounded-full bg-white/[0.08]" />
-                  )}
+                  {SINGLE_DOT_FRETS.has(fret) && <div className="h-2.5 w-2.5 rounded-full bg-white/[0.08]" />}
                   {DOUBLE_DOT_FRETS.has(fret) && (
                     <div className="flex flex-col gap-12">
                       <div className="h-2.5 w-2.5 rounded-full bg-white/[0.11]" />
                       <div className="h-2.5 w-2.5 rounded-full bg-white/[0.11]" />
                     </div>
                   )}
-                  {/* Metallic Capo Bar */}
                   {capo > 0 && fret === capo && (
-                    <div className="absolute inset-y-0 right-0.5 w-2 rounded-full bg-gradient-to-b from-amber-300 via-amber-500 to-amber-700 opacity-85 shadow-lg z-20" />
+                    <div className="absolute inset-y-0 right-0.5 w-2 rounded-full bg-gradient-to-b from-amber-300 via-amber-500 to-amber-700 opacity-85 z-20" />
                   )}
                 </div>
               ))}
             </div>
 
-            {/* Strings */}
             <div className="relative z-10 flex flex-col gap-3">
               {orderedStringIndices.map((stringIdx) => {
                 const openMidi = stringsMidi[stringIdx];
@@ -615,12 +853,13 @@ export const Fretboard: React.FC<FretboardProps> = ({
                         const pc = mod12(midi);
                         const interval = mod12(pc - rootPc);
                         const inScale = scalePcSet.has(pc);
+                        const inCompareOnly = compareOnlyPcs.has(pc);
                         const isRoot = pc === mod12(rootPc);
                         const isChordTone = chordPcSet.has(pc);
                         const isCharNote = characteristicSet.has(pc) && !isRoot;
                         const inActiveShape = isInActiveShape(stringIdx, fret);
                         const skeletonInterval = skeletonMap.get(`${stringIdx}-${fret}`);
-                        const isRecentlyPlayed = recentNoteKey === `${stringIdx}-${fret}`;
+                        const isRecentlyPlayed = recentKeys.has(`${stringIdx}-${fret}`);
 
                         const showDot = matchesFocusFilter(stringIdx, pc) && fret >= capo;
                         const dimmed = showDot && !inActiveShape;
@@ -634,6 +873,8 @@ export const Fretboard: React.FC<FretboardProps> = ({
                           dotClass = 'bg-emerald-400 text-zinc-950 border-emerald-200 font-bold';
                         } else if (isChordTone && !inScale) {
                           dotClass = 'bg-cyan-400 text-zinc-950 border-cyan-200 font-bold';
+                        } else if (inCompareOnly) {
+                          dotClass = 'bg-pink-400 text-zinc-950 border-pink-200 font-semibold';
                         } else if (isCharNote) {
                           dotClass = 'bg-violet-400 text-zinc-950 border-violet-200 font-semibold';
                         } else if (inScale) {
@@ -696,24 +937,24 @@ export const Fretboard: React.FC<FretboardProps> = ({
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-zinc-500 px-1">
             <div className="flex flex-wrap items-center gap-4">
               <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-                Root
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Root
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
-                Active Chord Tone
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /> Chord Tone
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-cyan-400" />
-                Borrowed Tone
+                <span className="h-2.5 w-2.5 rounded-full bg-cyan-400" /> Borrowed Tone
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-violet-400" />
-                Mode Color Note
+                <span className="h-2.5 w-2.5 rounded-full bg-violet-400" /> Mode Color
               </span>
+              {compareScale && (
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-pink-400" /> {compareScale.name} Extra
+                </span>
+              )}
               <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-zinc-600" />
-                Scale Tone
+                <span className="h-2.5 w-2.5 rounded-full bg-zinc-600" /> Scale Tone
               </span>
             </div>
             <span className="flex items-center gap-1">
@@ -723,42 +964,72 @@ export const Fretboard: React.FC<FretboardProps> = ({
         </div>
       </div>
 
-      {/* Collapsible Lick & TAB Generator Strip */}
+      {/* Comprehensive 12-Style Lick & TAB Generator */}
       {showLickBar && (
         <div className="border-t border-white/[0.07] bg-[#0c0c10] px-4 py-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-semibold text-zinc-300 mr-1">
-                Phrasing & TAB Generator (f{activeBounds[0]}–{activeBounds[1]}):
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-zinc-200">
+                Lick & Solo Generator
               </span>
-              {(
-                [
-                  { id: 'pentatonic-run', label: 'Scale Run' },
-                  { id: 'caged-slide', label: 'CAGED Slide' },
-                  { id: 'arpeggio-sweep', label: 'Chord Arpeggio' },
-                  { id: 'blues-phrase', label: 'Blues Resolve' },
-                ] as { id: LickStyle; label: string }[]
-              ).map((st) => (
-                <button
-                  key={st.id}
-                  onClick={() => setLickStyle(st.id)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
-                    lickStyle === st.id
-                      ? 'bg-zinc-200 text-zinc-950 font-semibold'
-                      : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200 border border-white/[0.06]'
-                  }`}
-                >
-                  {st.label}
-                </button>
-              ))}
+              <select
+                value={lickStyle}
+                onChange={(e) => setLickStyle(e.target.value as LickStyle)}
+                className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs font-medium text-amber-300 focus:outline-none cursor-pointer"
+              >
+                {LICK_STYLE_META.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label} ({m.badge})
+                  </option>
+                ))}
+              </select>
+              <span className="hidden md:inline text-[11px] text-zinc-500">
+                {activeLickMeta.tip} (f{activeBounds[0]}–{activeBounds[1]})
+              </span>
             </div>
-            <div className="flex items-center gap-2">
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Speed */}
+              <div className="flex rounded-md bg-zinc-950 p-0.5 border border-white/[0.06]">
+                {([0.5, 0.75, 1, 1.25] as const).map((spd) => (
+                  <button
+                    key={spd}
+                    onClick={() => setLickSpeed(spd)}
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] cursor-pointer ${
+                      lickSpeed === spd ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'
+                    }`}
+                  >
+                    {spd}x
+                  </button>
+                ))}
+              </div>
+
               <button
                 onClick={() => setLickSeed((s) => s + 1)}
                 className="rounded-md border border-white/[0.08] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
               >
-                Refresh
+                New Variation
               </button>
+
+              <button
+                onClick={handleCopyTab}
+                className="flex items-center gap-1 rounded-md border border-white/[0.08] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+              >
+                {copiedTab ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                {copiedTab ? 'Copied' : 'Copy TAB'}
+              </button>
+
+              <button
+                onClick={() => setLoopLick((v) => !v)}
+                className={`flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] cursor-pointer ${
+                  loopLick
+                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                    : 'border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Repeat className="h-3 w-3" /> Loop
+              </button>
+
               <button
                 onClick={handlePlayLick}
                 disabled={isPlayingSeq}
@@ -769,7 +1040,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
             </div>
           </div>
 
-          {/* Clean Monospace 6-String TAB */}
+          {/* 6/7-String Monospace TAB Display */}
           <div className="rounded-lg border border-white/[0.06] bg-zinc-950 px-3 py-2 font-mono text-[11px] overflow-x-auto">
             {[...stringsMidi].reverse().map((openM, revIdx) => {
               const sIdx = stringsMidi.length - 1 - revIdx;
@@ -777,21 +1048,33 @@ export const Fretboard: React.FC<FretboardProps> = ({
               return (
                 <div key={sIdx} className="flex items-center leading-4 text-zinc-500">
                   <span className="text-zinc-400 mr-2">{sLabel}|</span>
-                  {generatedLick.map((note, idx) => {
-                    const isHit = note.stringIndex === sIdx;
-                    const cell = isHit ? String(note.fret).padEnd(3, '-') : '---';
-                    const isRecent = recentNoteKey === `${note.stringIndex}-${note.fret}`;
+                  {generatedLick.map((step, idx) => {
+                    const hit = step.hits.find((h) => h.stringIndex === sIdx);
+                    const suffix =
+                      hit && step.technique === 'slide'
+                        ? '/'
+                        : hit && step.technique === 'bend'
+                          ? 'b'
+                          : hit && step.technique === 'hammer'
+                            ? 'h'
+                            : hit && step.technique === 'pull'
+                              ? 'p'
+                              : hit && step.technique === 'tap'
+                                ? 'T'
+                                : '';
+                    const cell = hit ? `${hit.fret}${suffix}`.padEnd(3, '-') : '---';
+                    const isRecent = hit ? recentKeys.has(`${hit.stringIndex}-${hit.fret}`) : false;
                     return (
                       <span
                         key={idx}
                         className={
-                          isHit
+                          hit
                             ? isRecent
                               ? 'text-amber-300 font-bold'
-                              : note.technique === 'target'
+                              : step.technique === 'target'
                                 ? 'text-emerald-400 font-bold'
                                 : 'text-zinc-100 font-semibold'
-                            : 'text-zinc-700'
+                            : 'text-zinc-800'
                         }
                       >
                         -{cell}

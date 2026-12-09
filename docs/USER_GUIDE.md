@@ -1,0 +1,72 @@
+# FretLab Ultimate — Complete User Guide
+
+Welcome to **FretLab Ultimate**. This guide explains how to get the most out of every tool in the workspace—from mastering CAGED shape switching to improvising over modal chord changes and practicing with the built-in backing band.
+
+---
+
+## 1. Quick Start Workflow (60 Seconds)
+
+1. **Pick a Progression or Type Your Own:**
+   In the **Fretboard & Jam** tab, choose a preset like *Pearl Jam — "Black" Feel* or type chords like `Am F C G` into the quick-load box and click **Load**.
+2. **Choose a Solo Scale:**
+   Look at **Best Fitting Solo Scales** below the bars. Click the top match (e.g., `E Minor Pentatonic 94%`) to map it onto the fretboard.
+3. **Turn on Chord-Aware CAGED Auto-Switch:**
+   In the fretboard toolbar, set **Auto-Switch** to `Auto: Chord Voice-Lead (Nearest)` or `Auto: Chord Bridge (Curr → Next)`.
+4. **Press `Space` (or Click Play):**
+   The Web Audio drummer, bassist, and chord player start grooving. As each chord bar lights up:
+   - **Amber dots** show your Scale Root.
+   - **Emerald dots** highlight the *active chord's* `1-3-5-7` target notes.
+   - **Cyan dots** warn/guide you to *borrowed* chord tones outside the main scale (like hitting `G#` over the `E` chord in *Black* before resolving to `G` over `Em`!).
+
+---
+
+## 2. Mastering CAGED & Switching Between Shapes
+
+Every guitar chord and scale repeats across five interlocking shapes in the order:
+**`C → A → G → E → D → (repeats at +12 frets)`**
+
+### Manual Exploration
+- Select **`CAGED`** view mode and click `C`, `A`, `G`, `E`, or `D` pills to isolate each 4–5 fret box.
+- Enable **`Skeleton`** to see the literal chord shape inside the scale box.
+- Select **`Bridge`** view mode to display two neighboring shapes at once with their **shared overlap frets** highlighted. Slide across the middle strings inside that overlap zone to connect boxes seamlessly.
+
+### Chord-Based Auto-Switching Modes
+When playing over a progression where chords move (`E → A → C → D`), staying in one static pentatonic box often misses chord changes. Use **Auto-Switch** to practice targeting every chord:
+- **`Auto: Chord Voice-Lead (Nearest)`** — Keeps your fretting hand in one area of the neck (e.g., frets 5–9) and automatically picks whichever CAGED shape of the current chord sits right under your fingers.
+- **`Auto: Chord Bridge (Curr → Next)`** — Shows your current chord's CAGED shape *and* previews the next bar's CAGED shape so you can plan your transition slide ahead of the beat.
+- **`Auto: Chord Follow (Lock Shape)`** — Locks onto one barre family (e.g. `E-Shape` or `A-Shape`) and slides it up/down the neck to follow every chord root.
+- **`Auto: Chord Climb Neck`** — Steps higher up the fretboard with each bar.
+- **`Auto: Cycle Scale C-A-G-E-D / Bar`** — Keeps the main scale fixed and cycles you through all 5 boxes on every bar.
+
+---
+
+## 3. Using the 12 Lick & TAB Generators
+
+Click **`Licks`** in the fretboard toolbar to expand the Lick & Solo Generator:
+1. Choose any of the **12 styles**:
+   - *Rock / Blues:* `Pentatonic Box Run`, `Blues Bend & Resolve`, `CAGED Position Slide`
+   - *Harmony / Jazz:* `Sweep Arpeggio`, `Bebop Enclosure`, `Wes Jazz Octaves`, `Hendrix Double-Stops`
+   - *Technical / Modern:* `Pedal-Tone Shred`, `Legato 3NPS Sequence`, `String-Skipping Arpeggio`, `Two-Hand Tapping`, `Hybrid Chicken-Pickin`
+2. Click **`New Variation`** to explore alternate note groupings in your current CAGED box or Bridge.
+3. Slow down tough phrases using **`0.5x`** or **`0.75x`**, toggle **`Loop`**, and watch the dots light up on the fretboard in sync with the TAB (`/` slide, `b` bend, `h` hammer-on, `p` pull-off, `T` tap).
+4. Click **`Copy TAB`** to paste the ASCII tablature into your notes.
+
+---
+
+## 4. Using the Theory Lab, Modes Drone & Piano Sync
+
+Open the **`Theory & Circle`** tab:
+- **Chords & Voicings:** View all 7 diatonic chords (`I ii iii IV V vi vii°`) for your active key, click to strum them, or type any complex chord (e.g. `F#m7b5`, `Cmaj9`, `D/F#`) to generate playable fret diagrams adapted to your current tuning.
+- **Circle of Fifths:** Click any outer Major key or inner Minor key to transpose immediately. Neighboring slices show your `IV` (counter-clockwise) and `V` (clockwise) chords.
+- **Modes Spectrum & Drone:** Click **Start Modal Drone** (sustains a Root + 5th pad) and click across `Lydian → Ionian → Mixolydian → Dorian → Aeolian → Phrygian → Locrian` while plucking notes on the fretboard to internalize each mode's color note (`#4`, `b7`, `nat6`, `b6`, `b2`).
+- **Piano Sync:** See the active scale laid out linearly across 2 octaves of piano keys.
+- **Ear & Neck Quiz:** Drill interval recognition by ear and random fretboard note identification.
+
+---
+
+## 5. Chromatic Tuner & Alternate Tunings
+
+Open the **`Tuner`** tab (or use the global tuning dropdown in the header):
+- Click **Enable Mic** to activate real-time autocorrelation pitch detection. Tune until the needle enters the green `±5¢` center zone.
+- Adjust **A4 Calibration** (`432 Hz`, `440 Hz`, `444 Hz`, or custom) if playing along with non-440 recordings.
+- Switch between 14+ tunings (**Drop D**, **Drop C**, **Drop B**, **Eb Standard**, **DADGAD**, **Open G/D/E/C**, **All Fourths**, **7-String**) or adjust any individual string peg `+` / `-`. Every tuning change automatically recalculates the Fretboard, CAGED boxes, and Chord Voicings.

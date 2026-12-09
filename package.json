@@ -1,15 +1,44 @@
 {
   "name": "fret",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "FretLab Ultimate — Minimalist Guitar Theory, CAGED Switcher, Lick Generator, Backing Studio & Chromatic Tuner",
+  "author": "Alphalite07",
+  "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:html": "tsc -b && vite build --config vite.singlefile.config.ts && node -e \"const fs=require('fs');fs.mkdirSync('release',{recursive:true});fs.copyFileSync('dist-html/index.html','release/FretLab-Standalone.html');\"",
+    "build:exe": "tsc -b && vite build && electron-builder --win portable",
+    "cap:sync": "tsc -b && vite build && npx cap sync android",
     "lint": "oxlint",
     "preview": "vite preview"
   },
+  "build": {
+    "appId": "com.alphalite.fretlab",
+    "productName": "FretLab Ultimate",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "FretLab-Ultimate-Portable.exe"
+    }
+  },
   "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
     "@tailwindcss/vite": "^4.3.5",
     "lucide-react": "^1.89.0",
     "react": "^19.3.1",
@@ -21,8 +50,11 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.0",
+    "vite-plugin-singlefile": "^2.3.4"
   }
 }

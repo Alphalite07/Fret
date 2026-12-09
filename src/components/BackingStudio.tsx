@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  BookmarkPlus,
   Drum,
   Lightbulb,
   Pause,
@@ -82,6 +83,14 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   const [currentBeat, setCurrentBeat] = useState(0);
   const [newChordInput, setNewChordInput] = useState('Am7');
   const [quickProgressText, setQuickProgressText] = useState('');
+  const [savedJams, setSavedJams] = useState<ProgressionPreset[]>(() => {
+    try {
+      const raw = localStorage.getItem('fretlab_saved_jams');
+      return raw ? (JSON.parse(raw) as ProgressionPreset[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const tapTimesRef = useRef<number[]>([]);
 
   const stateRef = useRef({
@@ -321,7 +330,33 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   };
 
   const scaleMatches = useMemo(() => analyzeProgressionForScales(bars.map((b) => b.chord)), [bars]);
-  const activePreset = PROGRESSION_PRESETS.find((p) => p.id === selectedPresetId);
+  const allPresets = useMemo(() => [...savedJams, ...PROGRESSION_PRESETS], [savedJams]);
+  const activePreset = allPresets.find((p) => p.id === selectedPresetId);
+
+  const handleSaveCurrentJam = () => {
+    if (bars.length === 0) return;
+    const label = bars.map((b) => b.chord).slice(0, 4).join(' - ');
+    const nextPreset: ProgressionPreset = {
+      id: `custom-${Date.now()}`,
+      title: `Saved: ${label}`,
+      subtitle: `${bpm} BPM`,
+      genre: 'Custom',
+      bpm,
+      grooveId: selectedGrooveId,
+      suggestedRoot: currentRootPc,
+      suggestedScaleId: currentScale.id,
+      bars: bars.map((b) => ({ chord: b.chord, beats: b.beats })),
+      theoryNotes: `Custom saved jam in ${bpm} BPM.`,
+    };
+    const nextList = [nextPreset, ...savedJams].slice(0, 12);
+    setSavedJams(nextList);
+    setSelectedPresetId(nextPreset.id);
+    try {
+      localStorage.setItem('fretlab_saved_jams', JSON.stringify(nextList));
+    } catch {
+      // ignore quota errors
+    }
+  };
 
   const handleAddBar = () => {
     const clean = newChordInput.trim();
@@ -439,20 +474,29 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
             </div>
           </div>
 
-          <select
-            value={selectedPresetId}
-            onChange={(e) => {
-              const p = PROGRESSION_PRESETS.find((x) => x.id === e.target.value);
-              if (p) handleLoadPreset(p);
-            }}
-            className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500/60"
-          >
-            {PROGRESSION_PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title}
-              </option>
-            ))}
-          </select>
+          <div className="flex items-center gap-1.5">
+            <select
+              value={selectedPresetId}
+              onChange={(e) => {
+                const p = allPresets.find((x) => x.id === e.target.value);
+                if (p) handleLoadPreset(p);
+              }}
+              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500/60 max-w-[200px]"
+            >
+              {allPresets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title}
+                </option>
+              ))}
+            </select>
+            <button
+              onClick={handleSaveCurrentJam}
+              title="Save current chord progression locally"
+              className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+            >
+              <BookmarkPlus className="h-3.5 w-3.5 text-amber-400" />
+            </button>
+          </div>
         </div>
 
         {/* Chord Timeline */}

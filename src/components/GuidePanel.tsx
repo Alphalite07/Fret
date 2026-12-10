@@ -46,16 +46,11 @@ export const GuidePanel: React.FC = () => {
 
         <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-2">
           <div className="font-display text-sm font-bold text-sky-400 flex items-center gap-1.5">
-            <Drum className="h-4 w-4" /> 3. Backing Studio & Speed Ramp
+            <Drum className="h-4 w-4" /> 3. Song Maker &amp; Backing Studio
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            Build any progression (or load presets like Pearl Jam &ldquo;Black&rdquo; or 12-Bar Blues):
+            Arrange full songs in <strong>Song Maker</strong> (Intro → Verse → Chorus → Solo → Outro) with smart next-chord suggestions, strumming patterns, lyrics, whole-song transpose &amp; <code>.txt</code> export—or jam loops in <strong>Play &amp; Jam</strong> with Count-In &amp; Speed Ramp.
           </p>
-          <ul className="space-y-1 text-zinc-300 list-disc pl-4">
-            <li>Watch <strong>emerald Target Chord Tones</strong> move on the neck on every bar.</li>
-            <li>Use <strong>Auto-Detected Soloing Scales</strong> to find keys/modes for custom chords.</li>
-            <li>Enable <strong>Count-In</strong>, <strong>Ramp (+2 BPM/loop)</strong>, <strong>4/4 · 3/4 · 6/8</strong>, and customize drum steps live.</li>
-          </ul>
         </div>
 
         <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-2">

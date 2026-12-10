@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Clock,
+  FileMusic,
   Guitar,
   Layers,
   Radio,
@@ -37,8 +38,9 @@ import { TheoryLab } from './components/TheoryLab';
 import { TunerPanel } from './components/TunerPanel';
 import { GuidePanel } from './components/GuidePanel';
 import { ScaleFinderMachine } from './components/ScaleFinderMachine';
+import { SongMaker } from './components/SongMaker';
 
-type MainTab = 'jam' | 'finder' | 'theory' | 'tuner';
+type MainTab = 'jam' | 'song' | 'finder' | 'theory' | 'tuner';
 
 export function App() {
   const [mainTab, setMainTab] = useState<MainTab>('jam');
@@ -78,6 +80,13 @@ export function App() {
   // Practice Timer (seconds)
   const [practiceSeconds, setPracticeSeconds] = useState<number>(0);
 
+  // Live Chord Override when Song Maker is playing a full song
+  const [songLiveState, setSongLiveState] = useState<{
+    chord: string | null;
+    nextChord: string | null;
+    barIdx: number;
+  }>({ chord: null, nextChord: null, barIdx: 0 });
+
   useEffect(() => {
     const id = window.setInterval(() => {
       setPracticeSeconds((s) => s + 1);
@@ -95,13 +104,17 @@ export function App() {
 
   const activeBar = bars[activeBarIndex % Math.max(1, bars.length)];
   const nextBar = bars[(activeBarIndex + 1) % Math.max(1, bars.length)];
+  const activeChordSymbol = songLiveState.chord ?? activeBar?.chord ?? null;
+  const nextChordSymbol = songLiveState.nextChord ?? nextBar?.chord ?? null;
+  const effectiveBarIndex = songLiveState.chord ? songLiveState.barIdx : activeBarIndex;
+
   const activeChord = useMemo(
-    () => (activeBar ? parseChordSymbol(activeBar.chord) : null),
-    [activeBar]
+    () => (activeChordSymbol ? parseChordSymbol(activeChordSymbol) : null),
+    [activeChordSymbol]
   );
   const nextChord = useMemo(
-    () => (nextBar ? parseChordSymbol(nextBar.chord) : null),
-    [nextBar]
+    () => (nextChordSymbol ? parseChordSymbol(nextChordSymbol) : null),
+    [nextChordSymbol]
   );
 
   const cagedWindows = useMemo(
@@ -202,6 +215,7 @@ export function App() {
               {(
                 [
                   { id: 'jam', label: 'Play & Jam', icon: Layers },
+                  { id: 'song', label: 'Song Maker', icon: FileMusic },
                   { id: 'finder', label: 'Find Scale & Key', icon: Search },
                   { id: 'theory', label: 'Theory & Ear', icon: BookOpen },
                   { id: 'tuner', label: 'Tuner & Guide', icon: Radio },
@@ -308,7 +322,7 @@ export function App() {
       {/* Main Content */}
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 space-y-4">
         {/* Global Key & Scale Selector */}
-        {(mainTab === 'jam' || mainTab === 'theory') && (
+        {(mainTab === 'jam' || mainTab === 'song' || mainTab === 'theory') && (
           <section className="rounded-2xl border border-white/[0.08] bg-[#111115] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             {/* 12 Root Pills */}
             <div className="flex flex-wrap items-center gap-1">
@@ -374,14 +388,14 @@ export function App() {
         )}
 
         {/* Interactive Fretboard */}
-        {(mainTab === 'jam' || mainTab === 'theory') && (
+        {(mainTab === 'jam' || mainTab === 'song' || mainTab === 'theory') && (
           <Fretboard
             rootPc={rootPc}
             scale={currentScale}
             stringsMidi={stringsMidi}
             activeChord={activeChord}
             nextChord={nextChord}
-            activeBarIndex={activeBarIndex}
+            activeBarIndex={effectiveBarIndex}
             bpm={bpm}
             selectedCagedIndex={selectedCagedIndex}
             onSelectCagedIndex={setSelectedCagedIndex}
@@ -413,6 +427,23 @@ export function App() {
             currentScale={currentScale}
             currentRootPc={rootPc}
             onAdvanceCagedIfEnabled={handleAdvanceCagedIfEnabled}
+          />
+        )}
+
+        {mainTab === 'song' && (
+          <SongMaker
+            bpm={bpm}
+            onChangeBpm={setBpm}
+            onSyncLiveChord={(chord, nextChordSym, barIdx) =>
+              setSongLiveState({ chord, nextChord: nextChordSym, barIdx })
+            }
+            onSendSectionToJam={(sectionBars, r, sId) => {
+              setBars(sectionBars);
+              setActiveBarIndex(0);
+              handleSelectScaleAndRoot(r, sId);
+              setMainTab('jam');
+            }}
+            onApplyScale={handleSelectScaleAndRoot}
           />
         )}
 

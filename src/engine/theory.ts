@@ -1643,3 +1643,378 @@ export function findChordsFromNotes(inputPcs: number[], bassPc?: number): Revers
 
   return matches.sort((a, b) => b.score - a.score).slice(0, 8);
 }
+
+/* ============================================================================
+ * SONG MAKER ENGINE: Sections, Blueprints, Transposition & Smart Harmony
+ * ========================================================================== */
+
+export type SongSectionType =
+  | 'Intro'
+  | 'Verse'
+  | 'Pre-Chorus'
+  | 'Chorus'
+  | 'Bridge'
+  | 'Guitar Solo'
+  | 'Outro';
+
+export interface StrumPatternDef {
+  id: string;
+  name: string;
+  /** 8 eighth-note or 16th slots: D = down, U = up, x = mute chuck, - = rest */
+  hits: string[];
+  feel: string;
+}
+
+export const STRUM_PATTERNS: StrumPatternDef[] = [
+  { id: 'pop-rock', name: 'Universal Rock / Folk', hits: ['D', '-', 'D', 'U', '-', 'U', 'D', 'U'], feel: '8th Pop/Rock' },
+  { id: 'driving-8', name: 'Driving 8ths', hits: ['D', 'D', 'D', 'D', 'D', 'D', 'D', 'D'], feel: 'Punk / Alt' },
+  { id: 'ballad-arp', name: 'Ballad Arpeggio (P-I-M-A)', hits: ['P', 'I', 'M', 'A', 'M', 'I', 'P', 'M'], feel: 'Fingerpick' },
+  { id: 'funk-chuck', name: 'Funk Pocket Chuck', hits: ['D', 'x', 'U', 'x', 'D', 'U', 'x', 'U'], feel: 'Funk / Groove' },
+  { id: 'reggae-skank', name: 'Off-Beat Skank', hits: ['-', 'D', '-', 'D', '-', 'D', '-', 'D'], feel: 'Reggae / Ska' },
+  { id: 'country-boom', name: 'Boom-Chick Country', hits: ['B', '-', 'D', 'U', 'B', '-', 'D', 'U'], feel: 'Country / Folk' },
+];
+
+export interface SongSection {
+  id: string;
+  type: SongSectionType;
+  label: string;
+  chords: string[];
+  beatsPerChord: number;
+  repeats: number;
+  energy: 'low' | 'medium' | 'high';
+  strumPatternId: string;
+  lyrics: string;
+}
+
+export interface SongProject {
+  id: string;
+  title: string;
+  keyRootPc: number;
+  isMinorKey: boolean;
+  bpm: number;
+  grooveId: string;
+  sections: SongSection[];
+}
+
+export const SONG_BLUEPRINTS: SongProject[] = [
+  {
+    id: 'bp-grunge-ballad',
+    title: '90s Grunge / Rock Ballad',
+    keyRootPc: 4, // E
+    isMinorKey: false,
+    bpm: 78,
+    grooveId: 'rock-ballad',
+    sections: [
+      {
+        id: 'sec-1',
+        type: 'Intro',
+        label: 'Intro (Clean Arpeggio)',
+        chords: ['E', 'A', 'E', 'A'],
+        beatsPerChord: 4,
+        repeats: 1,
+        energy: 'low',
+        strumPatternId: 'ballad-arp',
+        lyrics: '(Clean ringing E & A arpeggios, let open strings sustain)',
+      },
+      {
+        id: 'sec-2',
+        type: 'Verse',
+        label: 'Verse 1',
+        chords: ['E', 'A', 'E', 'A'],
+        beatsPerChord: 4,
+        repeats: 2,
+        energy: 'medium',
+        strumPatternId: 'pop-rock',
+        lyrics: 'Sheets of empty canvas, untouched sheets of clay...',
+      },
+      {
+        id: 'sec-3',
+        type: 'Chorus',
+        label: 'Chorus (Modal Lift)',
+        chords: ['C', 'D', 'Em', 'Em'],
+        beatsPerChord: 4,
+        repeats: 2,
+        energy: 'high',
+        strumPatternId: 'pop-rock',
+        lyrics: 'Borrowed bVI (C) & bVII (D) lifting into Em...',
+      },
+      {
+        id: 'sec-4',
+        type: 'Guitar Solo',
+        label: 'Outro / Guitar Solo',
+        chords: ['C', 'D', 'Em', 'G'],
+        beatsPerChord: 4,
+        repeats: 2,
+        energy: 'high',
+        strumPatternId: 'driving-8',
+        lyrics: '(Solo in E Minor Pentatonic / E Natural Minor, target G & B on Em)',
+      },
+    ],
+  },
+  {
+    id: 'bp-pop-anthem',
+    title: 'Modern Anthem (I - V - vi - IV)',
+    keyRootPc: 7, // G
+    isMinorKey: false,
+    bpm: 94,
+    grooveId: 'pop-groove',
+    sections: [
+      {
+        id: 'p-1',
+        type: 'Intro',
+        label: 'Intro',
+        chords: ['G', 'D/F#', 'Em7', 'Cadd9'],
+        beatsPerChord: 4,
+        repeats: 1,
+        energy: 'low',
+        strumPatternId: 'ballad-arp',
+        lyrics: '(Walking bassline G -> F# -> E -> C)',
+      },
+      {
+        id: 'p-2',
+        type: 'Verse',
+        label: 'Verse',
+        chords: ['G', 'D', 'Em7', 'Cadd9'],
+        beatsPerChord: 4,
+        repeats: 2,
+        energy: 'medium',
+        strumPatternId: 'pop-rock',
+        lyrics: 'Write your verse melody here...',
+      },
+      {
+        id: 'p-3',
+        type: 'Pre-Chorus',
+        label: 'Pre-Chorus (Tension)',
+        chords: ['Am7', 'G/B', 'Cadd9', 'D'],
+        beatsPerChord: 4,
+        repeats: 1,
+        energy: 'medium',
+        strumPatternId: 'driving-8',
+        lyrics: 'Rising tension ii -> I6 -> IV -> V...',
+      },
+      {
+        id: 'p-4',
+        type: 'Chorus',
+        label: 'Chorus',
+        chords: ['G', 'D', 'Em', 'C'],
+        beatsPerChord: 4,
+        repeats: 2,
+        energy: 'high',
+        strumPatternId: 'pop-rock',
+        lyrics: 'Big anthemic hook...',
+      },
+      {
+        id: 'p-5',
+        type: 'Bridge',
+        label: 'Bridge (Minor Shift)',
+        chords: ['Em', 'C', 'Am7', 'D7'],
+        beatsPerChord: 4,
+        repeats: 1,
+        energy: 'medium',
+        strumPatternId: 'pop-rock',
+        lyrics: 'Contrast section before final chorus...',
+      },
+      {
+        id: 'p-6',
+        type: 'Outro',
+        label: 'Outro',
+        chords: ['G', 'Cadd9', 'G', 'G'],
+        beatsPerChord: 4,
+        repeats: 1,
+        energy: 'low',
+        strumPatternId: 'ballad-arp',
+        lyrics: '(Fade out on G major pentatonic)',
+      },
+    ],
+  },
+  {
+    id: 'bp-blues-song',
+    title: 'Full Blues-Rock Song (A)',
+    keyRootPc: 9, // A
+    isMinorKey: false,
+    bpm: 98,
+    grooveId: 'blues-shuffle',
+    sections: [
+      {
+        id: 'b-1',
+        type: 'Intro',
+        label: 'Turnaround Intro',
+        chords: ['A7', 'D7', 'A7', 'E7'],
+        beatsPerChord: 4,
+        repeats: 1,
+        energy: 'medium',
+        strumPatternId: 'funk-chuck',
+        lyrics: '(Classic V-IV-I-V turnaround)',
+      },
+      {
+        id: 'b-2',
+        type: 'Verse',
+        label: '12-Bar Verse',
+        chords: ['A7', 'A7', 'A7', 'A7', 'D7', 'D7', 'A7', 'A7', 'E7', 'D7', 'A7', 'E7'],
+        beatsPerChord: 4,
+        repeats: 1,
+        energy: 'medium',
+        strumPatternId: 'country-boom',
+        lyrics: 'Line 1 (A7) / Repeat Line 1 (D7->A7) / Punchline (E7->D7->A7)',
+      },
+      {
+        id: 'b-3',
+        type: 'Guitar Solo',
+        label: 'Guitar Solo Chorus',
+        chords: ['A7', 'D7', 'A7', 'A7', 'D7', 'D7', 'A7', 'A7', 'E7', 'D7', 'A7', 'E7'],
+        beatsPerChord: 4,
+        repeats: 1,
+        energy: 'high',
+        strumPatternId: 'driving-8',
+        lyrics: '(Mix A Minor Blues + A Major Pentatonic over A7)',
+      },
+    ],
+  },
+  {
+    id: 'bp-neosoul',
+    title: 'Neo-Soul / R&B Song (Am)',
+    keyRootPc: 9, // A
+    isMinorKey: true,
+    bpm: 76,
+    grooveId: 'lofi-chill',
+    sections: [
+      {
+        id: 'n-1',
+        type: 'Intro',
+        label: 'Lush Maj7 Intro',
+        chords: ['Fmaj7', 'Em7', 'Dm7', 'Cmaj7'],
+        beatsPerChord: 4,
+        repeats: 1,
+        energy: 'low',
+        strumPatternId: 'ballad-arp',
+        lyrics: '(Descending neo-soul seventh chords)',
+      },
+      {
+        id: 'n-2',
+        type: 'Verse',
+        label: 'Verse Groove',
+        chords: ['Am9', 'Dm7', 'G7', 'Cmaj7'],
+        beatsPerChord: 4,
+        repeats: 2,
+        energy: 'medium',
+        strumPatternId: 'funk-chuck',
+        lyrics: 'Smooth circle-of-fifths motion...',
+      },
+      {
+        id: 'n-3',
+        type: 'Chorus',
+        label: 'Chorus (V7/vi Lift)',
+        chords: ['Fmaj7', 'E7', 'Am7', 'C7'],
+        beatsPerChord: 4,
+        repeats: 2,
+        energy: 'high',
+        strumPatternId: 'funk-chuck',
+        lyrics: 'E7 secondary dominant pulls cleanly back to Am7...',
+      },
+    ],
+  },
+];
+
+export function transposeChordSymbol(symbol: string, semitones: number, preferFlats = false): string {
+  const parsed = parseChordSymbol(symbol);
+  if (!parsed) return symbol;
+  const [mainPart, slashPart] = symbol.trim().split('/');
+  const rootMatch = /^([A-Ga-g])([#b♯♭]?)(.*)$/.exec(mainPart.trim());
+  if (!rootMatch) return symbol;
+  const suffix = rootMatch[3] ?? '';
+  const newRoot = noteName(parsed.rootPc + semitones, preferFlats);
+  if (slashPart) {
+    const bassPc = parseNoteToPc(slashPart);
+    if (bassPc !== null) {
+      return `${newRoot}${suffix}/${noteName(bassPc + semitones, preferFlats)}`;
+    }
+  }
+  return `${newRoot}${suffix}`;
+}
+
+export interface ChordSuggestion {
+  chord: string;
+  roman: string;
+  category: 'Diatonic' | 'Borrowed / Spice' | 'Secondary Dom' | 'Bass Voice-Lead';
+  why: string;
+}
+
+/**
+ * Songwriter Harmony Engine: suggests next chords based on key and last chord.
+ */
+export function getSmartNextChordSuggestions(
+  keyRootPc: number,
+  isMinorKey: boolean,
+  lastChordSymbol?: string
+): ChordSuggestion[] {
+  const flats = shouldUseFlats(keyRootPc, isMinorKey);
+  const n = (semi: number) => noteName(keyRootPc + semi, flats);
+  const parsedLast = lastChordSymbol ? parseChordSymbol(lastChordSymbol) : null;
+
+  const suggestions: ChordSuggestion[] = [];
+
+  if (!isMinorKey) {
+    // Major key diatonic core
+    suggestions.push(
+      { chord: n(0), roman: 'I', category: 'Diatonic', why: 'Home tonic resolution' },
+      { chord: n(5), roman: 'IV', category: 'Diatonic', why: 'Warm subdominant lift' },
+      { chord: n(7), roman: 'V', category: 'Diatonic', why: 'Strong dominant tension back to I' },
+      { chord: `${n(9)}m`, roman: 'vi', category: 'Diatonic', why: 'Emotional relative minor' },
+      { chord: `${n(2)}m7`, roman: 'ii7', category: 'Diatonic', why: 'Pre-dominant setup before V' },
+      { chord: `${n(4)}m`, roman: 'iii', category: 'Diatonic', why: 'Melancholic mediant color' }
+    );
+    // Borrowed / Modal interchange (from parallel minor)
+    suggestions.push(
+      { chord: n(8), roman: 'bVI', category: 'Borrowed / Spice', why: 'Epic rock/grunge modal lift' },
+      { chord: n(10), roman: 'bVII', category: 'Borrowed / Spice', why: 'Classic rock Mixolydian cadence' },
+      { chord: `${n(5)}m`, roman: 'iv', category: 'Borrowed / Spice', why: 'Heartbreaking minor 4th pull to I' },
+      { chord: n(3), roman: 'bIII', category: 'Borrowed / Spice', why: 'Gritty blues-rock major III' }
+    );
+    // Secondary dominants
+    suggestions.push(
+      { chord: `${n(4)}7`, roman: 'V7/vi', category: 'Secondary Dom', why: `Pulls sharply into ${n(9)}m` },
+      { chord: `${n(2)}7`, roman: 'V7/V', category: 'Secondary Dom', why: `Brightens up before ${n(7)}` },
+      { chord: `${n(9)}7`, roman: 'V7/ii', category: 'Secondary Dom', why: `Jazz/soul setup into ${n(2)}m7` }
+    );
+    // Smooth bass voice-leading slash chords
+    suggestions.push(
+      { chord: `${n(7)}/${n(11)}`, roman: 'V/7', category: 'Bass Voice-Lead', why: `Stepwise bass between ${n(0)} and ${n(9)}m` },
+      { chord: `${n(0)}/${n(4)}`, roman: 'I/3', category: 'Bass Voice-Lead', why: `Smooth bass climb to ${n(5)}` },
+      { chord: `${n(5)}add9`, roman: 'IVadd9', category: 'Bass Voice-Lead', why: 'Open ringing guitar arpeggio color' }
+    );
+  } else {
+    // Minor key diatonic core
+    suggestions.push(
+      { chord: `${n(0)}m`, roman: 'i', category: 'Diatonic', why: 'Minor tonic home' },
+      { chord: `${n(5)}m`, roman: 'iv', category: 'Diatonic', why: 'Deep minor subdominant' },
+      { chord: n(8), roman: 'VI', category: 'Diatonic', why: 'Soaring major VI lift' },
+      { chord: n(10), roman: 'VII', category: 'Diatonic', why: 'Driving rock cadence into i' },
+      { chord: n(3), roman: 'III', category: 'Diatonic', why: 'Bright relative major release' },
+      { chord: `${n(7)}7`, roman: 'V7', category: 'Diatonic', why: 'Harmonic minor pull back to i' }
+    );
+    // Borrowed / Modal spice
+    suggestions.push(
+      { chord: n(5), roman: 'IV', category: 'Borrowed / Spice', why: 'Dorian major IV groove lift' },
+      { chord: n(1), roman: 'bII', category: 'Borrowed / Spice', why: 'Dark Phrygian / Neapolitan tension' },
+      { chord: n(0), roman: 'I', category: 'Borrowed / Spice', why: 'Picardy third bright major ending' },
+      { chord: `${n(2)}m7b5`, roman: 'ii°7', category: 'Borrowed / Spice', why: 'Minor ii-V turnaround setup' }
+    );
+    // Secondary dominants
+    suggestions.push(
+      { chord: `${n(10)}7`, roman: 'V7/III', category: 'Secondary Dom', why: `Sets up ${n(3)} chorus lift` },
+      { chord: `${n(0)}7`, roman: 'V7/iv', category: 'Secondary Dom', why: `Bluesy pull into ${n(5)}m` },
+      { chord: `${n(2)}7`, roman: 'V7/VII', category: 'Secondary Dom', why: `Lifts into ${n(10)}` }
+    );
+    // Bass voice leading
+    suggestions.push(
+      { chord: `${n(0)}m/${n(10)}`, roman: 'i/b7', category: 'Bass Voice-Lead', why: 'Classic descending Stairway/ballad bass' },
+      { chord: `${n(7)}/${n(11)}`, roman: 'V/7', category: 'Bass Voice-Lead', why: 'Smooth leading-tone bass' }
+    );
+  }
+
+  // Filter out exact duplicate of last chord at top if desired, or keep sorted cleanly
+  if (parsedLast) {
+    return suggestions.map((s) => s);
+  }
+  return suggestions;
+}

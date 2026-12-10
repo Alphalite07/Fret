@@ -49,7 +49,14 @@ Includes **New Variation**, **Speed (`0.5x–1.25x`)**, **Loop**, and **Copy ASC
 - **Built-in Web Audio Engine:** 7 studio drum grooves (`Rock`, `Blues Shuffle`, `Funk`, `Pop`, `Jazz Swing`, `Double-Kick Metal`, `Lo-Fi`), editable step sequencer grid, auto-generated Bassline & Chord Comping, and individual channel faders + Mute buttons + Metronome click.
 - **Practice Tools:** `BPM` slider + `Tap Tempo`, Time Signatures (`4/4`, `3/4`, `6/8`), **4-Beat Count-In**, **Speed Ramp (+2 BPM per loop)**, and **Local Jam Saving (`localStorage`)**.
 
-### 4. Theory Lab, Circle of Fifths, Modes Drone & Quizzes
+### 4. Full Song Maker & Arrangement Studio (`Song Maker` Tab)
+- **Multi-Section Song Arranger:** Build complete songs with `Intro`, `Verse`, `Pre-Chorus`, `Chorus`, `Bridge`, `Guitar Solo`, and `Outro` sections, custom repeats (`×1/×2/×4`), and energy levels (`low`, `medium`, `high`).
+- **Smart Next-Chord Suggester:** Recommends **Diatonic**, **Borrowed / Modal Interchange**, **Secondary Dominant (`V7/x`)**, and **Bass Voice-Leading** slash chords—audition any suggestion and add it in one click.
+- **Full Song Playback + Live Neck Sync:** Plays the entire arrangement start-to-finish with dynamic drums/bass/comping while streaming every chord change straight to the Fretboard & CAGED Auto-Switcher.
+- **Strumming & Picking Patterns + Lyrics Scratchpad:** Choose strumming patterns (`D - D U - U D U`, `P-I-M-A`, `Funk Chuck`, etc.) and write lyrics/arrangement notes per section.
+- **One-Click Transpose, Save & Export:** Transpose an entire song (`-1`/`+1`), load full song blueprints, save locally, copy formatted chord+lyric+solo charts, or download `.txt` song sheets.
+
+### 5. Theory Lab, Circle of Fifths, Modes Drone & Quizzes (`Theory & Ear` Tab)
 - **Diatonic Chords & Playable Guitar Voicing Diagrams:** Automatically computed for your active tuning; click any diagram to strum.
 - **Interactive Circle of Fifths:** Click any outer Major or inner Relative Minor slice to transpose instantly.
 - **Modes Brightness Spectrum:** `Lydian → Ionian → Mixolydian → Dorian → Aeolian → Phrygian → Locrian` paired with a **Sustained Root+5th Modal Drone**.

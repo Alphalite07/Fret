@@ -79,3 +79,13 @@ Open the **`Tuner & Guide`** tab (or use the global tuning dropdown in the heade
 - **Scale & Chord Finder:** Click any frets on the interactive 15-fret neck (or note pills `C`–`B`) to reverse-identify exact chords (e.g. `Em7`, `G6/E`) and matching scales/keys, or type chords into **What Key Fits My Chords?** to map the top-matching solo scale onto the main fretboard in one click.
 - **Note Machine:** View every position of any note across the fretboard, or click **Start Memory Drill** to practice locating every instance from memory.
 - **Arpeggio Machine:** Toggle individual intervals (`1` through `7`) and step around the **Circle of Fifths** (`← Prev 5th` / `Next 5th →`).
+
+---
+
+## 7. Complete Song Maker (`Song Maker` Tab)
+
+1. **Start from a Blueprint or Blank:** Load a full multi-section template (*90s Grunge Ballad*, *Modern Anthem*, *Full Blues-Rock Song*, *Neo-Soul*) or add sections (`Intro`, `Verse`, `Pre-Chorus`, `Chorus`, `Bridge`, `Guitar Solo`, `Outro`).
+2. **Use the Smart Next-Chord Suggester:** Filter by **Diatonic**, **Borrowed / Spice** (`bVI`, `bVII`, `iv`), **Secondary Dom** (`V7/vi`), or **Bass Voice-Lead** (`D/F#`, `G/B`)—click to audition or `+ Add` to your active section.
+3. **Set Energy, Repeats, Strumming & Lyrics:** Adjust section energy (`low` drops drums down for clean intros; `high` drives full choruses), pick a strumming pattern, and jot down lyrics/vocal hooks.
+4. **Play Full Song or Jam a Section:** Press **Play Full Song** to watch the Fretboard and CAGED Auto-Switcher track every chord across your entire arrangement, or click **Jam This Section** to send a section straight to `Play & Jam`.
+5. **Transpose & Export:** Transpose the whole song (`-1` / `+1` semitone), save locally, or export a clean `.txt` song chart with Roman numerals, strumming, solo scales, and lyrics.

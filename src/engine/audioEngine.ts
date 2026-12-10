@@ -97,11 +97,32 @@ export const DRUM_GROOVES: DrumGroove[] = [
 
 export type GuitarTone = 'clean' | 'warm' | 'crunch' | 'lead';
 
+export interface PedalboardState {
+  drive: number;     // 0..1
+  chorus: number;    // 0..1
+  delayMix: number;  // 0..1
+  delayTime: number; // 0.12..0.55 sec
+  reverbMix: number; // 0..1
+}
+
 class GuitarAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private guitarBus: GainNode | null = null;
+  private fxDriveNode: WaveShaperNode | null = null;
+  private fxChorusWet: GainNode | null = null;
+  private fxDelayNode: DelayNode | null = null;
+  private fxDelayWet: GainNode | null = null;
+  private fxReverbWet: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private guitarTone: GuitarTone = 'clean';
+  private pedalFX: PedalboardState = {
+    drive: 0,
+    chorus: 0.12,
+    delayMix: 0.12,
+    delayTime: 0.32,
+    reverbMix: 0.18,
+  };
   private droneNodes: { oscs: OscillatorNode[]; gain: GainNode } | null = null;
 
   public ensureContext(): AudioContext {
@@ -116,11 +137,102 @@ class GuitarAudioEngine {
       this.masterGain.connect(comp);
       comp.connect(this.ctx.destination);
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
+
+      // Build Guitar Pedalboard FX Bus
+      this.guitarBus = this.ctx.createGain();
+      this.guitarBus.gain.value = 1.0;
+
+      this.fxDriveNode = this.ctx.createWaveShaper();
+      this.fxDriveNode.curve = this.makeDriveCurve(0);
+      this.fxDriveNode.oversample = '2x';
+
+      // Chorus LFO -> modulated delay
+      const chorusDelay = this.ctx.createDelay();
+      chorusDelay.delayTime.value = 0.018;
+      const chorusLfo = this.ctx.createOscillator();
+      chorusLfo.frequency.value = 1.6;
+      const chorusDepth = this.ctx.createGain();
+      chorusDepth.gain.value = 0.004;
+      chorusLfo.connect(chorusDepth);
+      chorusDepth.connect(chorusDelay.delayTime);
+      chorusLfo.start();
+      this.fxChorusWet = this.ctx.createGain();
+      this.fxChorusWet.gain.value = this.pedalFX.chorus * 0.45;
+
+      // Stereo-style feedback Delay
+      this.fxDelayNode = this.ctx.createDelay(1.0);
+      this.fxDelayNode.delayTime.value = this.pedalFX.delayTime;
+      const delayFeedback = this.ctx.createGain();
+      delayFeedback.gain.value = 0.32;
+      this.fxDelayNode.connect(delayFeedback);
+      delayFeedback.connect(this.fxDelayNode);
+      this.fxDelayWet = this.ctx.createGain();
+      this.fxDelayWet.gain.value = this.pedalFX.delayMix * 0.5;
+
+      // Algorithmic Convolution Reverb
+      const convolver = this.ctx.createConvolver();
+      convolver.buffer = this.createImpulseResponse(this.ctx, 1.8, 2.6);
+      this.fxReverbWet = this.ctx.createGain();
+      this.fxReverbWet.gain.value = this.pedalFX.reverbMix * 0.55;
+
+      // Routing
+      this.guitarBus.connect(this.fxDriveNode);
+      // Dry path
+      this.fxDriveNode.connect(this.masterGain);
+      // Chorus path
+      this.fxDriveNode.connect(chorusDelay);
+      chorusDelay.connect(this.fxChorusWet);
+      this.fxChorusWet.connect(this.masterGain);
+      // Delay path
+      this.fxDriveNode.connect(this.fxDelayNode);
+      this.fxDelayNode.connect(this.fxDelayWet);
+      this.fxDelayWet.connect(this.masterGain);
+      // Reverb path
+      this.fxDriveNode.connect(convolver);
+      convolver.connect(this.fxReverbWet);
+      this.fxReverbWet.connect(this.masterGain);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  private createImpulseResponse(ctx: AudioContext, durationSec: number, decay: number): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * durationSec);
+    const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+      }
+    }
+    return impulse;
+  }
+
+  public getPedalboardFX(): PedalboardState {
+    return { ...this.pedalFX };
+  }
+
+  public setPedalboardFX(next: Partial<PedalboardState>) {
+    this.pedalFX = { ...this.pedalFX, ...next };
+    const ctx = this.ensureContext();
+    const t = ctx.currentTime;
+    if (this.fxDriveNode) {
+      this.fxDriveNode.curve = this.makeDriveCurve(this.pedalFX.drive * 48);
+    }
+    if (this.fxChorusWet) {
+      this.fxChorusWet.gain.setTargetAtTime(this.pedalFX.chorus * 0.45, t, 0.02);
+    }
+    if (this.fxDelayNode) {
+      this.fxDelayNode.delayTime.setTargetAtTime(this.pedalFX.delayTime, t, 0.02);
+    }
+    if (this.fxDelayWet) {
+      this.fxDelayWet.gain.setTargetAtTime(this.pedalFX.delayMix * 0.55, t, 0.02);
+    }
+    if (this.fxReverbWet) {
+      this.fxReverbWet.gain.setTargetAtTime(this.pedalFX.reverbMix * 0.6, t, 0.02);
+    }
   }
 
   private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -253,12 +365,89 @@ class GuitarAudioEngine {
       filter.connect(gain);
     }
 
-    gain.connect(this.masterGain);
+    gain.connect(this.guitarBus ?? this.masterGain);
 
     osc1.start(t);
     osc2.start(t);
     osc1.stop(t + duration + 0.05);
     osc2.stop(t + duration + 0.05);
+  }
+
+  /** Play an individual strumming or fingerpicking articulation hit for a chord */
+  public playStrumHit(
+    chordSymbol: string,
+    hitType: string,
+    durationSec: number,
+    volume: number,
+    when?: number
+  ) {
+    if (hitType === '-') return;
+    const ctx = this.ensureContext();
+    const t = when ?? ctx.currentTime;
+    const parsed = parseChordSymbol(chordSymbol);
+    if (!parsed) return;
+
+    // Muted percussive chuck
+    if (hitType === 'x') {
+      if (this.noiseBuffer && this.guitarBus) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1400;
+        bp.Q.value = 1.6;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(volume * 0.28, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(this.guitarBus);
+        src.start(t);
+        src.stop(t + 0.06);
+      }
+      return;
+    }
+
+    const rootMidi = 48 + mod12(parsed.rootPc);
+    const voicing = parsed.intervals.map((iv, idx) => {
+      let m = rootMidi + iv;
+      if (idx > 0 && m < rootMidi + 3) m += 12;
+      return m;
+    });
+    if (voicing.length < 4) voicing.push(voicing[0] + 12);
+
+    if (hitType === 'B' || hitType === 'P') {
+      this.playGuitarNote(voicing[0], Math.max(0.35, durationSec * 1.4), volume * 0.36, t);
+    } else if (hitType === 'I') {
+      this.playGuitarNote(voicing[1 % voicing.length], Math.max(0.35, durationSec * 1.2), volume * 0.3, t);
+    } else if (hitType === 'M') {
+      this.playGuitarNote(voicing[2 % voicing.length], Math.max(0.35, durationSec * 1.2), volume * 0.3, t);
+    } else if (hitType === 'A') {
+      this.playGuitarNote(voicing[3 % voicing.length], Math.max(0.35, durationSec * 1.2), volume * 0.32, t);
+    } else if (hitType === 'U') {
+      // Upstroke: reverse high-to-low, slightly brighter & quicker
+      const rev = [...voicing].reverse();
+      rev.forEach((m, i) => {
+        this.playGuitarNote(m, Math.max(0.28, durationSec), volume * 0.22, t + i * 0.014);
+      });
+    } else {
+      // Downstroke ('D')
+      voicing.forEach((m, i) => {
+        this.playGuitarNote(m, Math.max(0.35, durationSec * 1.2), volume * 0.25, t + i * 0.018);
+      });
+    }
+  }
+
+  public playAudioBuffer(buffer: AudioBuffer, volume = 0.85, when?: number) {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.value = volume;
+    src.connect(gain);
+    gain.connect(this.guitarBus ?? this.masterGain);
+    src.start(when ?? ctx.currentTime);
   }
 
   /** Pure reference tuner tone */

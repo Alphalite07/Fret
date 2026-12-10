@@ -21,7 +21,7 @@ Available as:
   - `Cycle Scale C-A-G-E-D / Bar`: Cycles through all 5 scale positions bar by bar.
   - `Off (Manual)`: Lock onto any chosen CAGED box.
 - **Tonic Minor vs Relative Major CAGED** toggle for minor keys.
-- **Capo (Frets 0–11) & Note Focus (`Neck Tools ▾`):** Renders a physical capo bar, filters by `Chord Arpeggio` or `Triads 1-2-3 / 2-3-4 / 3-4-5`, overlays a second comparison scale, flips strings, or toggles 15/22 frets.
+- **Capo (Frets 0–11) & Note Focus (`Neck Tools ▾`):** Renders a physical capo bar, filters by `Chord Arpeggio` or `Triads 1-2-3 / 2-3-4 / 3-4-5`, overlays a second comparison scale, flips strings, or cycles `15 / 22 / 24` frets.
 - **Chord Shape Overlay:** Highlights the underlying CAGED triad/chord shape inside each scale box.
 - **Amp Tone Engine:** Choose `Clean`, `Warm Jazz`, `Crunch`, or `Lead OD` for fretboard & lick playback.
 - **Built-in Fretboard Recorder (`Neck Tools ▾ → Record Riff`):** Record clicked fretboard notes into a custom phrase and play them back.
@@ -49,29 +49,31 @@ Includes **New Variation**, **Speed (`0.5x–1.25x`)**, **Loop**, and **Copy ASC
 - **Built-in Web Audio Engine:** 7 studio drum grooves (`Rock`, `Blues Shuffle`, `Funk`, `Pop`, `Jazz Swing`, `Double-Kick Metal`, `Lo-Fi`), editable step sequencer grid, auto-generated Bassline & Chord Comping, and individual channel faders + Mute buttons + Metronome click.
 - **Practice Tools:** `BPM` slider + `Tap Tempo`, Time Signatures (`4/4`, `3/4`, `6/8`), **4-Beat Count-In**, **Speed Ramp (+2 BPM per loop)**, and **Local Jam Saving (`localStorage`)**.
 
-### 4. Full Song Maker & Arrangement Studio (`Song Maker` Tab)
+### 4. Full Song Maker & Arrangement Studio (`Song Maker` Room)
 - **Multi-Section Song Arranger:** Build complete songs with `Intro`, `Verse`, `Pre-Chorus`, `Chorus`, `Bridge`, `Guitar Solo`, and `Outro` sections, custom repeats (`×1/×2/×4`), and energy levels (`low`, `medium`, `high`).
+- **Interactive Strum & Pick Audio Engine:** Each section's strumming/picking pattern (`D - D U - U D U`, `Ballad P-I-M-A`, `Funk Chuck`, `Reggae Skank`, `Boom-Chick`) drives realistic Web Audio downstrokes, upstrokes, muted chucks, and fingerpicked arpeggios.
+- **Per-Section Guitar Riff / TAB Sequencer:** Attach an 8-step clickable melody/riff track to each section (with `Auto-Fill Riff` in the section's top scale) that plays alongside your song and exports to MIDI.
 - **Smart Next-Chord Suggester:** Recommends **Diatonic**, **Borrowed / Modal Interchange**, **Secondary Dominant (`V7/x`)**, and **Bass Voice-Leading** slash chords—audition any suggestion and add it in one click.
-- **Full Song Playback + Live Neck Sync:** Plays the entire arrangement start-to-finish with dynamic drums/bass/comping while streaming every chord change straight to the Fretboard & CAGED Auto-Switcher.
-- **Strumming & Picking Patterns + Lyrics Scratchpad:** Choose strumming patterns (`D - D U - U D U`, `P-I-M-A`, `Funk Chuck`, etc.) and write lyrics/arrangement notes per section.
-- **One-Click Transpose, Save & Export:** Transpose an entire song (`-1`/`+1`), load full song blueprints, save locally, copy formatted chord+lyric+solo charts, or download `.txt` song sheets.
+- **Lyrics, Syllable Counter, `[Chord]` Formatting & Rhyme Finder:** Live per-line syllable counter, inline `[Am]` chord badge preview, and offline perfect/slant rhyme lookup.
+- **One-Click Transpose, Save & Multi-Track MIDI (`.mid`) Export:** Transpose an entire song (`-1`/`+1`), save locally, copy/download `.txt` song sheets, or export multi-track `.mid` files (Chords + Bass + Guitar Riff + GM Drums) for DAWs.
 
-### 5. Theory Lab, Circle of Fifths, Modes Drone & Quizzes (`Theory & Ear` Tab)
-- **Diatonic Chords & Playable Guitar Voicing Diagrams:** Automatically computed for your active tuning; click any diagram to strum.
-- **Interactive Circle of Fifths:** Click any outer Major or inner Relative Minor slice to transpose instantly.
-- **Modes Brightness Spectrum:** `Lydian → Ionian → Mixolydian → Dorian → Aeolian → Phrygian → Locrian` paired with a **Sustained Root+5th Modal Drone**.
-- **Piano Keyboard Sync:** 2-octave clickable keyboard synced to the active key and scale.
-- **Ear & Neck Trainer:** Interval Ear Trainer and Fretboard Note Quiz with streak tracking.
+### 5. Scale & Key Finder (`Scale & Key Finder` Room)
+- **Reverse Scale & Chord Finder:** Click any frets on the interactive neck or note pills to reverse-identify exact chords and matching scales/keys with 1-click loading.
+- **Hum-to-Key / Melody Mic Transcriber:** Sing, hum, or play single notes into your mic to capture the melody, detect the matching key/scale, and suggest underlying guitar chords.
+- **Note Machine & Arpeggio Machine:** Drill fretboard note locations from memory or toggle custom intervals (`1`–`7`) across the Circle of Fifths.
 
-### 5. Find Scale, Key & Guitar Machines (`Find Scale & Key` Tab)
-- **Reverse Scale & Chord Finder:** Click any frets on the interactive neck or note pills to reverse-identify exact chords (e.g., `Em7`, `G6/E`) and matching scales/keys with 1-click loading.
-- **What Key Fits My Chords?:** Paste any chord sequence and immediately see ranked soloing keys/scales.
-- **Note Machine:** Visualize all occurrences of any note across the neck or switch to **Memory Drill** mode to find all fret positions from memory.
-- **Arpeggio Machine:** Toggle custom intervals (`1` through `7`) and step around the **Circle of Fifths** (`Next 5th` / `Prev 5th`).
+### 6. Looper, Pedalboard FX & Practice Drills (`Looper & Practice` Room)
+- **Studio Pedalboard FX Chain:** Real-time Web Audio Overdrive, Analog Chorus, Stereo Delay, and Algorithmic Hall Reverb with studio presets.
+- **Quantized Live Audio Loop Station:** Record & overdub real mic/guitar layers (`1 / 2 / 4` bars synced to BPM) with layer mute, undo, and click.
+- **Chord-Change Sight Trainer:** Practice fast chord transitions (`Open`, `CAGED Barre`, `Jazz ii–V–I`, `Power & Slash`) with beat countdown and auto-BPM ramp.
 
-### 6. Chromatic Tuner & 14+ Tunings (`Tuner & Guide` Tab)
-- Real-time microphone autocorrelation pitch detector with cents needle & adjustable `A4` calibration (`432 / 440 / 444 Hz`).
-- 14+ built-in tunings (`Standard`, `Drop D/C/B`, `Eb/D Standard`, `DADGAD`, `Open G/D/E/C`, `All Fourths`, `7-String Standard`, `7-String Drop A`) + per-string custom pegs and pure reference tones.
+### 7. Theory Lab, Circle of Fifths & Modes (`Theory & Modes` Room)
+- **Diatonic Chords & Playable Guitar Voicing Diagrams:** Automatically computed for your active instrument & tuning; click any diagram to strum.
+- **Interactive Circle of Fifths, Modes Brightness Spectrum + Drone, CAGED Atlas, 2-Octave Piano Sync & Ear/Neck Quizzes.**
+
+### 8. Chromatic Tuner & Multi-Instrument Rig (`Tuner & Rig` Room)
+- Real-time microphone autocorrelation pitch detector with cents needle & `A4` calibration (`432 / 440 / 444 Hz`).
+- 20+ tunings across **6/7/8-String Guitar**, **Baritone**, **4/5-String Bass**, **Ukulele**, and **Mandolin** + custom per-string pegs.
 
 ---
 

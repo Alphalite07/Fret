@@ -18,16 +18,22 @@ import {
 import type {
   ChordSuggestion,
   ProgressionBar,
+  SectionRiffStep,
   SongProject,
   SongSection,
   SongSectionType,
 } from '../engine/theory';
 import {
+  SCALES,
   SONG_BLUEPRINTS,
   STRUM_PATTERNS,
   analyzeProgressionForScales,
+  countSyllablesInLine,
+  findRhymesForWord,
+  generateLickInWindow,
   getRomanForChord,
   getSmartNextChordSuggestions,
+  midiToNoteName,
   mod12,
   noteName,
   parseChordSymbol,
@@ -35,9 +41,11 @@ import {
   transposeChordSymbol,
 } from '../engine/theory';
 import { DRUM_GROOVES, audioEngine } from '../engine/audioEngine';
+import { buildSongMidiBlob } from '../engine/midiExport';
 
 interface SongMakerProps {
   bpm: number;
+  stringsMidi: number[];
   onChangeBpm: (bpm: number) => void;
   onSyncLiveChord: (chordSymbol: string | null, nextChordSymbol: string | null, sectionBarIdx: number) => void;
   onSendSectionToJam: (bars: ProgressionBar[], rootPc: number, scaleId: string) => void;
@@ -62,6 +70,7 @@ const ENERGY_BADGE: Record<SongSection['energy'], string> = {
 
 export const SongMaker: React.FC<SongMakerProps> = ({
   bpm,
+  stringsMidi,
   onChangeBpm,
   onSyncLiveChord,
   onSendSectionToJam,
@@ -91,6 +100,9 @@ export const SongMaker: React.FC<SongMakerProps> = ({
   const [customChordInput, setCustomChordInput] = useState('');
   const [suggestionFilter, setSuggestionFilter] = useState<ChordSuggestion['category'] | 'All'>('All');
   const [copiedSheet, setCopiedSheet] = useState(false);
+  const [rhymeWord, setRhymeWord] = useState('');
+  const [showRhymeBox, setShowRhymeBox] = useState(false);
+  const [riffSeed, setRiffSeed] = useState(0);
 
   const selectedSection =
     song.sections.find((s) => s.id === selectedSectionId) ?? song.sections[0];
@@ -108,6 +120,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
       beats: number;
       energy: SongSection['energy'];
       strumPatternId: string;
+      riffSteps?: (SectionRiffStep | null)[];
     }[] = [];
     song.sections.forEach((sec, sIdx) => {
       for (let rep = 0; rep < Math.max(1, sec.repeats); rep++) {
@@ -121,6 +134,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
             beats: sec.beatsPerChord,
             energy: sec.energy,
             strumPatternId: sec.strumPatternId,
+            riffSteps: sec.riffSteps,
           });
         });
       }
@@ -128,12 +142,12 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     return list;
   }, [song.sections]);
 
-  const songRef = useRef({ song, bpm, flattenedSteps });
+  const songRef = useRef({ song, bpm, flattenedSteps, stringsMidi });
   const syncChordRef = useRef(onSyncLiveChord);
 
   useEffect(() => {
-    songRef.current = { song, bpm, flattenedSteps };
-  }, [song, bpm, flattenedSteps]);
+    songRef.current = { song, bpm, flattenedSteps, stringsMidi };
+  }, [song, bpm, flattenedSteps, stringsMidi]);
 
   useEffect(() => {
     syncChordRef.current = onSyncLiveChord;
@@ -152,7 +166,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     let nextTime = ctx.currentTime + 0.05;
 
     const timer = window.setInterval(() => {
-      const { song: curSong, bpm: curBpm, flattenedSteps: steps } = songRef.current;
+      const { song: curSong, bpm: curBpm, flattenedSteps: steps, stringsMidi: curStrings } = songRef.current;
       if (steps.length === 0) return;
 
       const groove = DRUM_GROOVES.find((g) => g.id === curSong.grooveId) ?? DRUM_GROOVES[0];
@@ -167,40 +181,32 @@ export const SongMaker: React.FC<SongMakerProps> = ({
 
         const energyGain = current.energy === 'low' ? 0.45 : current.energy === 'medium' ? 0.72 : 0.95;
 
-        // Drums (skip kick/snare on low-energy intros for dynamic build!)
+        // Drums
         if (current.energy !== 'low') {
           if (groove.kick[gIdx] > 0) audioEngine.playDrumHit('kick', groove.kick[gIdx], energyGain * 0.7, nextTime);
           if (groove.snare[gIdx] > 0) audioEngine.playDrumHit('snare', groove.snare[gIdx], energyGain * 0.7, nextTime);
         }
         if (groove.hat[gIdx] > 0) audioEngine.playDrumHit('hat', groove.hat[gIdx], energyGain * 0.55, nextTime);
 
-        // Chords
-        const compStyle =
-          current.strumPatternId === 'ballad-arp'
-            ? 'arpeggio'
-            : current.strumPatternId === 'funk-chuck'
-              ? 'chop'
-              : 'strum';
-        if (stepInBar === 0) {
-          audioEngine.playChordComp(
-            current.chord,
-            current.beats * (60 / curBpm),
-            energyGain * 0.65,
-            compStyle,
-            nextTime
-          );
-        } else if (
-          current.energy === 'high' &&
-          stepInBar === Math.floor(totalSteps / 2) &&
-          current.beats >= 4
-        ) {
-          audioEngine.playChordComp(
-            current.chord,
-            (current.beats / 2) * (60 / curBpm),
-            energyGain * 0.48,
-            compStyle,
-            nextTime
-          );
+        // Authentic Strumming / Picking Pattern DSP on 8th-note subdivisions
+        const strumPattern = STRUM_PATTERNS.find((p) => p.id === current.strumPatternId) ?? STRUM_PATTERNS[0];
+        const eighthDivider = Math.max(1, Math.round(totalSteps / 8));
+        if (stepInBar % eighthDivider === 0) {
+          const strumIdx = Math.floor(stepInBar / eighthDivider) % strumPattern.hits.length;
+          const hitType = strumPattern.hits[strumIdx];
+          if (hitType && hitType !== '-') {
+            audioEngine.playStrumHit(current.chord, hitType, stepDur * eighthDivider * 1.4, energyGain * 0.9, nextTime);
+          }
+        }
+
+        // Section Guitar Riff Sequencer playback
+        if (current.riffSteps && current.riffSteps.length > 0 && stepInBar % eighthDivider === 0) {
+          const riffIdx = Math.floor(stepInBar / eighthDivider) % current.riffSteps.length;
+          const rStep = current.riffSteps[riffIdx];
+          if (rStep) {
+            const midi = (curStrings[rStep.stringIndex] ?? 40) + rStep.fret;
+            audioEngine.playGuitarNote(midi, stepDur * eighthDivider * 1.6, energyGain * 0.42, nextTime);
+          }
         }
 
         // Bass
@@ -385,6 +391,47 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadMidi = () => {
+    const blob = buildSongMidiBlob({ ...song, bpm }, stringsMidi);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${song.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'song'}.mid`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleAutoFillSectionRiff = () => {
+    if (!selectedSection) return;
+    const match = selectedSectionScale;
+    const targetScale = match?.scale ?? SCALES[0];
+    const targetRoot = match?.rootPc ?? song.keyRootPc;
+    const chord = parseChordSymbol(selectedSection.chords[0] ?? 'E');
+    const style = selectedSection.type === 'Guitar Solo' ? 'blues-phrase' : 'pentatonic-run';
+    const nextSeed = riffSeed + 1;
+    setRiffSeed(nextSeed);
+    const lick = generateLickInWindow(targetRoot, targetScale, stringsMidi, 4, 9, style, chord, nextSeed);
+    const steps: (SectionRiffStep | null)[] = Array.from({ length: 8 }, (_, idx) => {
+      const hit = lick[idx]?.hits[0];
+      return hit ? { stringIndex: hit.stringIndex, fret: hit.fret } : null;
+    });
+    updateSection(selectedSection.id, { riffSteps: steps });
+  };
+
+  const handlePreviewSectionRiff = () => {
+    if (!selectedSection?.riffSteps) return;
+    const stepMs = ((60 / bpm) * 1000) / 2;
+    selectedSection.riffSteps.forEach((step, idx) => {
+      if (!step) return;
+      window.setTimeout(() => {
+        const midi = (stringsMidi[step.stringIndex] ?? 40) + step.fret;
+        audioEngine.playGuitarNote(midi, 0.55, 0.38);
+      }, idx * stepMs);
+    });
+  };
+
+  const rhymeResults = useMemo(() => findRhymesForWord(rhymeWord), [rhymeWord]);
+
   const allSongLibraries = useMemo(() => [...savedSongs, ...SONG_BLUEPRINTS], [savedSongs]);
 
   return (
@@ -498,6 +545,14 @@ export const SongMaker: React.FC<SongMakerProps> = ({
             className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5 text-sky-400" /> .TXT
+          </button>
+
+          <button
+            onClick={handleDownloadMidi}
+            title="Export multi-track MIDI (.mid) for DAWs"
+            className="flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" /> .MID
           </button>
         </div>
       </div>
@@ -771,18 +826,157 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                 </div>
               </div>
 
-              {/* Lyrics & Melody Scratchpad */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold text-zinc-400">
-                  Lyrics, Vocal Hook & Arrangement Notes
-                </label>
+              {/* Per-Section Guitar Riff / TAB Sequencer */}
+              <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-zinc-400">
+                    Section Riff / Melody Sequencer (Plays with Song &amp; Exports to .MID)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={handleAutoFillSectionRiff}
+                      className="rounded-md border border-white/[0.08] bg-zinc-900 px-2 py-1 text-[11px] text-amber-300 hover:bg-zinc-800 cursor-pointer"
+                    >
+                      Auto-Fill Riff
+                    </button>
+                    {selectedSection.riffSteps && selectedSection.riffSteps.some(Boolean) && (
+                      <>
+                        <button
+                          onClick={handlePreviewSectionRiff}
+                          className="rounded-md bg-zinc-100 px-2 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-white cursor-pointer"
+                        >
+                          Hear Riff
+                        </button>
+                        <button
+                          onClick={() => updateSection(selectedSection.id, { riffSteps: undefined })}
+                          className="rounded-md border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-500 hover:text-white cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {selectedSection.riffSteps && selectedSection.riffSteps.some(Boolean) ? (
+                  <div className="grid grid-cols-8 gap-1 font-mono text-center">
+                    {selectedSection.riffSteps.map((step, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => {
+                          const cur = selectedSection.riffSteps ?? [];
+                          const next = [...cur];
+                          if (!step) {
+                            next[idx] = { stringIndex: Math.max(0, stringsMidi.length - 2), fret: 5 };
+                          } else {
+                            next[idx] = { ...step, fret: (step.fret + 2) % 15 };
+                          }
+                          updateSection(selectedSection.id, { riffSteps: next });
+                          const s = next[idx];
+                          if (s) audioEngine.playGuitarNote((stringsMidi[s.stringIndex] ?? 40) + s.fret, 0.5, 0.36);
+                        }}
+                        className="rounded border border-white/[0.08] bg-zinc-900 py-1.5 text-[10px] hover:border-amber-400/50 cursor-pointer"
+                        title="Click to cycle fret"
+                      >
+                        {step ? (
+                          <>
+                            <div className="text-zinc-500">
+                              {midiToNoteName(stringsMidi[step.stringIndex] ?? 40).replace(/\d/, '')}
+                            </div>
+                            <div className="font-bold text-amber-300">f{step.fret}</div>
+                          </>
+                        ) : (
+                          <div className="text-zinc-700 py-1">—</div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-zinc-600">
+                    Click &ldquo;Auto-Fill Riff&rdquo; to attach an 8-step guitar melody to this section.
+                  </div>
+                )}
+              </div>
+
+              {/* Lyrics, Syllables & Rhyme Helper */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold text-zinc-400">
+                    Lyrics &amp; Inline Chords (use <code className="text-zinc-300">[Am]</code> for inline chords)
+                  </label>
+                  <button
+                    onClick={() => setShowRhymeBox((v) => !v)}
+                    className="text-[11px] text-amber-400 hover:underline cursor-pointer"
+                  >
+                    {showRhymeBox ? 'Hide Rhyme Helper' : 'Rhyme Finder'}
+                  </button>
+                </div>
+
                 <textarea
                   rows={3}
                   value={selectedSection.lyrics}
                   onChange={(e) => updateSection(selectedSection.id, { lyrics: e.target.value })}
-                  placeholder="Write lyrics, riff reminders, or solo target notes for this section..."
+                  placeholder="e.g. [E]Sheets of empty canvas, [A]untouched sheets of clay..."
                   className="w-full rounded-xl border border-white/[0.08] bg-zinc-950 p-3 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-amber-400/60 focus:outline-none"
                 />
+
+                {/* Live Line Syllable Meter */}
+                {selectedSection.lyrics.trim() && (
+                  <div className="space-y-1 rounded-lg border border-white/[0.05] bg-zinc-950/60 px-3 py-2 text-[11px]">
+                    {selectedSection.lyrics
+                      .split('\n')
+                      .filter((l) => l.trim())
+                      .map((line, i) => (
+                        <div key={i} className="flex items-center justify-between gap-2">
+                          <span className="text-zinc-300 truncate">
+                            {line.split(/(\[[^\]]+\])/g).map((part, pIdx) =>
+                              part.startsWith('[') && part.endsWith(']') ? (
+                                <span
+                                  key={pIdx}
+                                  className="mx-0.5 rounded bg-amber-500/20 px-1 font-mono text-[10px] font-bold text-amber-300"
+                                >
+                                  {part.slice(1, -1)}
+                                </span>
+                              ) : (
+                                <span key={pIdx}>{part}</span>
+                              )
+                            )}
+                          </span>
+                          <span className="font-mono text-[10px] text-zinc-500 shrink-0">
+                            {countSyllablesInLine(line)} syl
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                )}
+
+                {showRhymeBox && (
+                  <div className="rounded-xl border border-white/[0.07] bg-zinc-950 p-3 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={rhymeWord}
+                        onChange={(e) => setRhymeWord(e.target.value)}
+                        placeholder="Type a lyric word to find rhymes (e.g. night, fire, rain)"
+                        className="flex-1 rounded-lg border border-white/[0.08] bg-zinc-900 px-2.5 py-1 text-xs text-white focus:border-amber-400/60 focus:outline-none"
+                      />
+                    </div>
+                    {rhymeWord.trim() && (
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
+                        {rhymeResults.perfect.map((w) => (
+                          <span key={w} className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
+                            {w}
+                          </span>
+                        ))}
+                        {rhymeResults.slant.map((w) => (
+                          <span key={w} className="rounded bg-zinc-800 px-2 py-0.5 text-zinc-300">
+                            {w}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}

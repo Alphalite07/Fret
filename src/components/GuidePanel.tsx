@@ -46,28 +46,28 @@ export const GuidePanel: React.FC = () => {
 
         <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-2">
           <div className="font-display text-sm font-bold text-sky-400 flex items-center gap-1.5">
-            <Drum className="h-4 w-4" /> 3. Song Maker &amp; Backing Studio
+            <Drum className="h-4 w-4" /> 3. Song Maker, Riff TAB &amp; MIDI
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            Arrange full songs in <strong>Song Maker</strong> (Intro → Verse → Chorus → Solo → Outro) with smart next-chord suggestions, strumming patterns, lyrics, whole-song transpose &amp; <code>.txt</code> export—or jam loops in <strong>Play &amp; Jam</strong> with Count-In &amp; Speed Ramp.
+            Arrange full songs in <strong>Song Maker</strong> with smart next-chord suggestions, live strumming/picking patterns, an 8-step section Riff Sequencer, syllable/rhyme lyric tools, and multi-track <code>.mid</code> DAW export.
           </p>
         </div>
 
         <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-2">
           <div className="font-display text-sm font-bold text-violet-400 flex items-center gap-1.5">
-            <Compass className="h-4 w-4" /> 4. Modes, Drone & Piano Sync
+            <Compass className="h-4 w-4" /> 4. Looper, FX &amp; Hum-to-Key
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            In <strong>Theory &amp; Ear</strong>, switch on the <strong>Drone</strong> and click through the Modes Brightness Spectrum (Lydian → Locrian), or use <strong>Find Scale &amp; Key</strong> to reverse-identify scales, chords, and notes on the neck.
+            Use <strong>Looper &amp; Practice</strong> for Pedalboard FX, quantized mic loop overdubbing, and Chord-Change Sight drills—or open <strong>Scale &amp; Key Finder</strong> to hum a melody into your mic and discover the key &amp; chords.
           </p>
         </div>
 
         <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-2">
           <div className="font-display text-sm font-bold text-rose-400 flex items-center gap-1.5">
-            <Radio className="h-4 w-4" /> 5. Chromatic Tuner & All Tunings
+            <Radio className="h-4 w-4" /> 5. Multi-Instrument &amp; 24 Frets
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            Switch between 14+ tunings (Standard, Drop D/C/B, Eb, DADGAD, Open G/D/E/C, All Fourths, 7-String) or customize each string individually. Tuning updates the fretboard, CAGED windows, and chord diagrams instantly.
+            Switch between 6/7/8-string Guitar, Baritone, 4/5-string Bass, Ukulele, and Mandolin in the header or <strong>Tuner &amp; Rig</strong>, and toggle 15/22/24 frets inside <strong>Neck Tools ▾</strong>.
           </p>
         </div>
 

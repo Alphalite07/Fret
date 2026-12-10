@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Clock,
+  Disc3,
   FileMusic,
   Guitar,
+  HelpCircle,
   Layers,
   Radio,
   Search,
@@ -39,11 +41,27 @@ import { TunerPanel } from './components/TunerPanel';
 import { GuidePanel } from './components/GuidePanel';
 import { ScaleFinderMachine } from './components/ScaleFinderMachine';
 import { SongMaker } from './components/SongMaker';
+import { PracticeLooper } from './components/PracticeLooper';
 
-type MainTab = 'jam' | 'song' | 'finder' | 'theory' | 'tuner';
+type StudioRoom = 'jam' | 'song' | 'finder' | 'looper' | 'theory' | 'tuner' | 'guide';
+
+const STUDIO_NAV: {
+  id: StudioRoom;
+  label: string;
+  subtitle: string;
+  icon: typeof Layers;
+}[] = [
+  { id: 'jam', label: 'Fretboard & Jam', subtitle: 'Interactive neck, CAGED switcher, licks & backing studio', icon: Layers },
+  { id: 'song', label: 'Song Maker', subtitle: 'Multi-section arranger, smart harmony, riffs, lyrics & MIDI', icon: FileMusic },
+  { id: 'finder', label: 'Scale & Key Finder', subtitle: 'Reverse neck finder, hum-to-key mic, Note & Arpeggio machines', icon: Search },
+  { id: 'looper', label: 'Looper & Practice', subtitle: 'Pedalboard FX, quantized audio looper & chord-change drill', icon: Disc3 },
+  { id: 'theory', label: 'Theory & Modes', subtitle: 'Diatonic chords, Circle of Fifths, modes drone, piano & quiz', icon: BookOpen },
+  { id: 'tuner', label: 'Tuner & Rig', subtitle: 'Chromatic mic tuner, bass/ukulele/8-string & custom tunings', icon: Radio },
+  { id: 'guide', label: 'Field Manual', subtitle: 'Complete workflow guide, CAGED switching & shortcuts', icon: HelpCircle },
+];
 
 export function App() {
-  const [mainTab, setMainTab] = useState<MainTab>('jam');
+  const [room, setRoom] = useState<StudioRoom>('jam');
 
   // Scale & Root State
   const [rootPc, setRootPc] = useState<number>(4); // E
@@ -77,10 +95,10 @@ export function App() {
   const [guitarTone, setGuitarTone] = useState<GuitarTone>('clean');
   const [droneActive, setDroneActive] = useState<boolean>(false);
 
-  // Practice Timer (seconds)
+  // Practice Timer
   const [practiceSeconds, setPracticeSeconds] = useState<number>(0);
 
-  // Live Chord Override when Song Maker is playing a full song
+  // Live Chord Override when Song Maker plays
   const [songLiveState, setSongLiveState] = useState<{
     chord: string | null;
     nextChord: string | null;
@@ -118,11 +136,10 @@ export function App() {
   );
 
   const cagedWindows = useMemo(
-    () => getCagedWindows(rootPc, stringsMidi, 22, currentScale.isMinorFeel),
+    () => getCagedWindows(rootPc, stringsMidi, 24, currentScale.isMinorFeel),
     [rootPc, stringsMidi, currentScale.isMinorFeel]
   );
 
-  // Keep drone updated when root changes if drone is active
   useEffect(() => {
     if (droneActive) {
       audioEngine.startDrone(rootPc);
@@ -164,10 +181,10 @@ export function App() {
   const handleJumpToCagedShape = (windowIdx: number, bridgeMode: boolean) => {
     setSelectedCagedIndex(windowIdx);
     setViewMode(bridgeMode ? 'bridge' : 'caged');
-    setMainTab('jam');
+    setRoom('jam');
   };
 
-  // Global keyboard shortcuts (ignore when typing in inputs)
+  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -196,53 +213,83 @@ export function App() {
     practiceSeconds % 60
   ).padStart(2, '0')}`;
 
-  return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col">
-      {/* Minimalist Studio Header */}
-      <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#09090b]/90 backdrop-blur-md">
-        <div className="mx-auto max-w-[1440px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-950">
-                <Guitar className="h-4 w-4" />
-              </div>
-              <div className="font-display text-sm font-bold tracking-tight text-white">
-                FretLab
-              </div>
-            </div>
+  const activeRoomMeta = STUDIO_NAV.find((n) => n.id === room) ?? STUDIO_NAV[0];
+  const showFretboard = room === 'jam' || room === 'song' || room === 'theory';
 
-            <nav className="flex items-center gap-1 rounded-lg bg-zinc-950 p-0.5 border border-white/[0.06]">
-              {(
-                [
-                  { id: 'jam', label: 'Play & Jam', icon: Layers },
-                  { id: 'song', label: 'Song Maker', icon: FileMusic },
-                  { id: 'finder', label: 'Find Scale & Key', icon: Search },
-                  { id: 'theory', label: 'Theory & Ear', icon: BookOpen },
-                  { id: 'tuner', label: 'Tuner & Guide', icon: Radio },
-                ] as const
-              ).map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setMainTab(tab.id)}
-                    className={`flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                      mainTab === tab.id
-                        ? 'bg-zinc-100 text-zinc-950 font-semibold'
-                        : 'text-zinc-400 hover:text-zinc-100'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
+  return (
+    <div className="min-h-screen bg-[#07080a] text-zinc-100 flex flex-col lg:flex-row">
+      {/* Left Studio Sidebar Rail (Desktop) */}
+      <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col border-r border-white/[0.06] bg-[#0b0c10] p-4 justify-between">
+        <div className="space-y-6">
+          {/* Brand */}
+          <div className="flex items-center gap-2.5 px-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-950">
+              <Guitar className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="font-display text-sm font-bold tracking-tight text-white">FretLab</div>
+              <div className="text-[10px] text-zinc-500">Ultimate Studio</div>
+            </div>
           </div>
 
-          {/* Right Studio Utility Strip */}
+          {/* Navigation Rooms */}
+          <nav className="space-y-1">
+            {STUDIO_NAV.map((item) => {
+              const Icon = item.icon;
+              const active = room === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setRoom(item.id)}
+                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition cursor-pointer ${
+                    active
+                      ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-sm'
+                      : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Sidebar Bottom Status */}
+        <div className="space-y-2 border-t border-white/[0.06] pt-4 text-[11px] text-zinc-500 px-1">
+          <div className="flex items-center justify-between">
+            <span>Session</span>
+            <span className="font-mono text-zinc-300 flex items-center gap-1">
+              <Clock className="h-3 w-3" /> {formattedTime}
+            </span>
+          </div>
+          <div className="text-[10px] text-zinc-600 leading-relaxed">
+            <span className="font-mono text-zinc-400">Space</span> Play ·{' '}
+            <span className="font-mono text-zinc-400">[ ]</span> CAGED ·{' '}
+            <span className="font-mono text-zinc-400">← →</span> Bars
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Studio Content Column */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Clean Studio Top Bar */}
+        <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#07080a]/90 backdrop-blur-md px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          {/* Mobile Brand + Active Room Title */}
+          <div className="flex items-center gap-3">
+            <div className="lg:hidden flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-950">
+              <Guitar className="h-4 w-4" />
+            </div>
+            <div>
+              <h1 className="font-display text-sm font-bold text-white leading-tight">
+                {activeRoomMeta.label}
+              </h1>
+              <p className="text-[11px] text-zinc-500 hidden sm:block">{activeRoomMeta.subtitle}</p>
+            </div>
+          </div>
+
+          {/* Global Studio Rig Controls */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Guitar Tone */}
             <select
               value={guitarTone}
               onChange={(e) => {
@@ -250,47 +297,51 @@ export function App() {
                 setGuitarTone(t);
                 audioEngine.setGuitarTone(t);
               }}
-              title="Fretboard Amp Tone"
-              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300 focus:outline-none cursor-pointer"
+              title="Amp Character"
+              className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
             >
-              <option value="clean">Tone: Clean</option>
-              <option value="warm">Tone: Warm Jazz</option>
-              <option value="crunch">Tone: Crunch</option>
-              <option value="lead">Tone: Lead OD</option>
+              <option value="clean">Amp: Clean</option>
+              <option value="warm">Amp: Warm Jazz</option>
+              <option value="crunch">Amp: Crunch</option>
+              <option value="lead">Amp: Lead OD</option>
             </select>
 
-            {/* Root Drone Toggle */}
             <button
               onClick={handleToggleDrone}
-              title="Sustained Root + 5th drone for modal soloing"
-              className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+              title="Sustained Root + 5th Modal Drone"
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                 droneActive
                   ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
-                  : 'border-white/[0.08] bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                  : 'border-white/[0.08] bg-[#0f1014] text-zinc-400 hover:text-zinc-200'
               }`}
             >
               Drone {droneActive ? `(${noteName(rootPc, preferFlats)})` : ''}
             </button>
 
-            {/* Tuning Selector */}
             <select
               value={selectedTuningId}
               onChange={(e) => {
                 const found = TUNING_PRESETS.find((t) => t.id === e.target.value);
                 if (found) handleSelectTuningPreset(found);
               }}
-              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300 focus:outline-none cursor-pointer max-w-[180px]"
+              title="Instrument & Tuning"
+              className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none cursor-pointer max-w-[195px]"
             >
-              {TUNING_PRESETS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
+              {(['Standard & Drop', 'Open & Folk', 'Low / Extended', 'Other Instruments'] as const).map(
+                (cat) => (
+                  <optgroup key={cat} label={cat}>
+                    {TUNING_PRESETS.filter((t) => t.category === cat).map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )
+              )}
               {selectedTuningId === 'custom' && <option value="custom">Custom Tuning</option>}
             </select>
 
-            {/* Master Volume */}
-            <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1">
+            <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5">
               <Volume2 className="h-3.5 w-3.5 text-zinc-400" />
               <input
                 type="range"
@@ -306,189 +357,200 @@ export function App() {
                 className="w-14 accent-zinc-200"
               />
             </div>
-
-            {/* Session Timer */}
-            <div
-              title="Practice session timer"
-              className="hidden md:flex items-center gap-1 rounded-lg border border-white/[0.06] bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-500"
-            >
-              <Clock className="h-3 w-3" />
-              {formattedTime}
-            </div>
           </div>
-        </div>
-      </header>
 
-      {/* Main Content */}
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 space-y-4">
-        {/* Global Key & Scale Selector */}
-        {(mainTab === 'jam' || mainTab === 'song' || mainTab === 'theory') && (
-          <section className="rounded-2xl border border-white/[0.08] bg-[#111115] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            {/* 12 Root Pills */}
-            <div className="flex flex-wrap items-center gap-1">
-              {notePalette.map((label, pc) => (
+          {/* Mobile/Tablet Navigation Strip */}
+          <nav className="flex lg:hidden w-full overflow-x-auto gap-1 pt-1">
+            {STUDIO_NAV.map((item) => {
+              const Icon = item.icon;
+              return (
                 <button
-                  key={pc}
-                  onClick={() => setRootPc(pc)}
-                  className={`h-7 min-w-[32px] rounded-md px-2 font-mono text-xs font-semibold transition cursor-pointer ${
-                    mod12(rootPc) === pc
-                      ? 'bg-amber-400 text-zinc-950 font-bold'
-                      : 'bg-zinc-950 text-zinc-400 border border-white/[0.06] hover:text-zinc-100'
+                  key={item.id}
+                  onClick={() => setRoom(item.id)}
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium shrink-0 cursor-pointer ${
+                    room === item.id
+                      ? 'bg-zinc-100 text-zinc-950 font-semibold'
+                      : 'bg-[#0f1014] text-zinc-400 border border-white/[0.06]'
                   }`}
                 >
-                  {label}
+                  <Icon className="h-3.5 w-3.5" />
+                  {item.label}
                 </button>
-              ))}
-            </div>
+              );
+            })}
+          </nav>
+        </header>
 
-            {/* Scale Dropdown + Live Note Formula */}
-            <div className="flex flex-wrap items-center gap-3">
-              <select
-                value={scaleId}
-                onChange={(e) => setScaleId(e.target.value)}
-                className="rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-zinc-100 focus:border-amber-500/60 focus:outline-none cursor-pointer"
-              >
-                {(['Pentatonic & Blues', 'Major & Modes', 'Minor & Melodic', 'Exotic & Jazz'] as const).map(
-                  (cat) => (
-                    <optgroup key={cat} label={cat}>
-                      {SCALES.filter((s) => s.category === cat).map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {noteName(rootPc, preferFlats)} {s.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )
-                )}
-              </select>
-
-              <div className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-zinc-950 px-2.5 py-1 font-mono text-xs">
-                {currentScale.intervals.map((iv) => (
-                  <span
-                    key={iv}
-                    title={`Interval ${INTERVAL_NAMES[iv]}`}
-                    className={`px-1 ${
-                      iv === 0
-                        ? 'text-amber-400 font-bold'
-                        : currentScale.characteristicIntervals.includes(iv)
-                          ? 'text-violet-400 font-semibold'
-                          : 'text-zinc-400'
+        {/* Room Workspace */}
+        <main className="flex-1 mx-auto w-full max-w-[1380px] px-4 lg:px-6 py-5 space-y-5">
+          {/* Key & Scale Bar (Only shown on Fretboard rooms) */}
+          {showFretboard && (
+            <section className="rounded-2xl border border-white/[0.07] bg-[#0f1014] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1">
+                {notePalette.map((label, pc) => (
+                  <button
+                    key={pc}
+                    onClick={() => setRootPc(pc)}
+                    className={`h-7 min-w-[32px] rounded-md px-2 font-mono text-xs font-semibold transition cursor-pointer ${
+                      mod12(rootPc) === pc
+                        ? 'bg-amber-400 text-zinc-950 font-bold'
+                        : 'bg-zinc-950 text-zinc-400 border border-white/[0.06] hover:text-zinc-100'
                     }`}
                   >
-                    {noteName(rootPc + iv, preferFlats)}
-                  </span>
+                    {label}
+                  </button>
                 ))}
               </div>
 
-              <span className="hidden xl:inline-flex items-center gap-1 text-[11px] text-zinc-500">
-                <Sparkles className="h-3 w-3 text-amber-400" />
-                {currentScale.vibe}
-              </span>
-            </div>
-          </section>
-        )}
+              <div className="flex flex-wrap items-center gap-3">
+                <select
+                  value={scaleId}
+                  onChange={(e) => setScaleId(e.target.value)}
+                  className="rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-zinc-100 focus:border-amber-500/60 focus:outline-none cursor-pointer"
+                >
+                  {(['Pentatonic & Blues', 'Major & Modes', 'Minor & Melodic', 'Exotic & Jazz'] as const).map(
+                    (cat) => (
+                      <optgroup key={cat} label={cat}>
+                        {SCALES.filter((s) => s.category === cat).map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {noteName(rootPc, preferFlats)} {s.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )
+                  )}
+                </select>
 
-        {/* Interactive Fretboard */}
-        {(mainTab === 'jam' || mainTab === 'song' || mainTab === 'theory') && (
-          <Fretboard
-            rootPc={rootPc}
-            scale={currentScale}
-            stringsMidi={stringsMidi}
-            activeChord={activeChord}
-            nextChord={nextChord}
-            activeBarIndex={effectiveBarIndex}
-            bpm={bpm}
-            selectedCagedIndex={selectedCagedIndex}
-            onSelectCagedIndex={setSelectedCagedIndex}
-            viewMode={viewMode}
-            onChangeViewMode={setViewMode}
-            cagedAutoMode={cagedAutoMode}
-            onChangeCagedAutoMode={setCagedAutoMode}
-            preferredCagedShape={preferredCagedShape}
-            onChangePreferredCagedShape={setPreferredCagedShape}
-            showChordSkeleton={showChordSkeleton}
-            onToggleChordSkeleton={() => setShowChordSkeleton((v) => !v)}
-            capo={capo}
-            onChangeCapo={setCapo}
-          />
-        )}
+                <div className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-zinc-950 px-2.5 py-1 font-mono text-xs">
+                  {currentScale.intervals.map((iv) => (
+                    <span
+                      key={iv}
+                      title={`Interval ${INTERVAL_NAMES[iv]}`}
+                      className={`px-1 ${
+                        iv === 0
+                          ? 'text-amber-400 font-bold'
+                          : currentScale.characteristicIntervals.includes(iv)
+                            ? 'text-violet-400 font-semibold'
+                            : 'text-zinc-400'
+                      }`}
+                    >
+                      {noteName(rootPc + iv, preferFlats)}
+                    </span>
+                  ))}
+                </div>
 
-        {/* Active Tab Workspace */}
-        {mainTab === 'jam' && (
-          <BackingStudio
-            bars={bars}
-            onChangeBars={setBars}
-            activeBarIndex={activeBarIndex}
-            onChangeActiveBarIndex={setActiveBarIndex}
-            isPlaying={isPlaying}
-            onChangeIsPlaying={setIsPlaying}
-            bpm={bpm}
-            onChangeBpm={setBpm}
-            onSelectScaleAndRoot={handleSelectScaleAndRoot}
-            currentScale={currentScale}
-            currentRootPc={rootPc}
-            onAdvanceCagedIfEnabled={handleAdvanceCagedIfEnabled}
-          />
-        )}
+                <span className="hidden xl:inline-flex items-center gap-1 text-[11px] text-zinc-500">
+                  <Sparkles className="h-3 w-3 text-amber-400" />
+                  {currentScale.vibe}
+                </span>
+              </div>
+            </section>
+          )}
 
-        {mainTab === 'song' && (
-          <SongMaker
-            bpm={bpm}
-            onChangeBpm={setBpm}
-            onSyncLiveChord={(chord, nextChordSym, barIdx) =>
-              setSongLiveState({ chord, nextChord: nextChordSym, barIdx })
-            }
-            onSendSectionToJam={(sectionBars, r, sId) => {
-              setBars(sectionBars);
-              setActiveBarIndex(0);
-              handleSelectScaleAndRoot(r, sId);
-              setMainTab('jam');
-            }}
-            onApplyScale={handleSelectScaleAndRoot}
-          />
-        )}
+          {/* Interactive Fretboard */}
+          {showFretboard && (
+            <Fretboard
+              rootPc={rootPc}
+              scale={currentScale}
+              stringsMidi={stringsMidi}
+              activeChord={activeChord}
+              nextChord={nextChord}
+              activeBarIndex={effectiveBarIndex}
+              bpm={bpm}
+              selectedCagedIndex={selectedCagedIndex}
+              onSelectCagedIndex={setSelectedCagedIndex}
+              viewMode={viewMode}
+              onChangeViewMode={setViewMode}
+              cagedAutoMode={cagedAutoMode}
+              onChangeCagedAutoMode={setCagedAutoMode}
+              preferredCagedShape={preferredCagedShape}
+              onChangePreferredCagedShape={setPreferredCagedShape}
+              showChordSkeleton={showChordSkeleton}
+              onToggleChordSkeleton={() => setShowChordSkeleton((v) => !v)}
+              capo={capo}
+              onChangeCapo={setCapo}
+            />
+          )}
 
-        {mainTab === 'finder' && (
-          <ScaleFinderMachine
-            stringsMidi={stringsMidi}
-            rootPc={rootPc}
-            onApplyScale={(r, sId) => {
-              handleSelectScaleAndRoot(r, sId);
-              setMainTab('jam');
-            }}
-          />
-        )}
+          {/* Dedicated Studio Room Content */}
+          {room === 'jam' && (
+            <BackingStudio
+              bars={bars}
+              onChangeBars={setBars}
+              activeBarIndex={activeBarIndex}
+              onChangeActiveBarIndex={setActiveBarIndex}
+              isPlaying={isPlaying}
+              onChangeIsPlaying={setIsPlaying}
+              bpm={bpm}
+              onChangeBpm={setBpm}
+              onSelectScaleAndRoot={handleSelectScaleAndRoot}
+              currentScale={currentScale}
+              currentRootPc={rootPc}
+              onAdvanceCagedIfEnabled={handleAdvanceCagedIfEnabled}
+            />
+          )}
 
-        {mainTab === 'theory' && (
-          <TheoryLab
-            rootPc={rootPc}
-            scale={currentScale}
-            stringsMidi={stringsMidi}
-            onSelectRootAndScale={handleSelectScaleAndRoot}
-            onJumpToCagedShape={handleJumpToCagedShape}
-            droneActive={droneActive}
-            onToggleDrone={handleToggleDrone}
-          />
-        )}
+          {room === 'song' && (
+            <SongMaker
+              bpm={bpm}
+              stringsMidi={stringsMidi}
+              onChangeBpm={setBpm}
+              onSyncLiveChord={(chord, nextChordSym, barIdx) =>
+                setSongLiveState({ chord, nextChord: nextChordSym, barIdx })
+              }
+              onSendSectionToJam={(sectionBars, r, sId) => {
+                setBars(sectionBars);
+                setActiveBarIndex(0);
+                handleSelectScaleAndRoot(r, sId);
+                setRoom('jam');
+              }}
+              onApplyScale={handleSelectScaleAndRoot}
+            />
+          )}
 
-        {mainTab === 'tuner' && (
-          <div className="space-y-4">
+          {room === 'finder' && (
+            <ScaleFinderMachine
+              stringsMidi={stringsMidi}
+              rootPc={rootPc}
+              onApplyScale={(r, sId) => {
+                handleSelectScaleAndRoot(r, sId);
+                setRoom('jam');
+              }}
+            />
+          )}
+
+          {room === 'looper' && (
+            <PracticeLooper
+              bpm={bpm}
+              onChangeBpm={setBpm}
+              stringsMidi={stringsMidi}
+            />
+          )}
+
+          {room === 'theory' && (
+            <TheoryLab
+              rootPc={rootPc}
+              scale={currentScale}
+              stringsMidi={stringsMidi}
+              onSelectRootAndScale={handleSelectScaleAndRoot}
+              onJumpToCagedShape={handleJumpToCagedShape}
+              droneActive={droneActive}
+              onToggleDrone={handleToggleDrone}
+            />
+          )}
+
+          {room === 'tuner' && (
             <TunerPanel
               selectedTuningId={selectedTuningId}
               stringsMidi={stringsMidi}
               onSelectTuningPreset={handleSelectTuningPreset}
               onChangeCustomStrings={handleChangeCustomStrings}
             />
-            <GuidePanel />
-          </div>
-        )}
-      </main>
+          )}
 
-      {/* Subtle Footer with Keyboard Shortcuts */}
-      <footer className="border-t border-white/[0.05] py-2.5 px-4 text-center text-[11px] text-zinc-600">
-        Shortcuts: <span className="font-mono text-zinc-500">Space</span> Play/Stop ·{' '}
-        <span className="font-mono text-zinc-500">[ / ]</span> CAGED Prev/Next ·{' '}
-        <span className="font-mono text-zinc-500">← / →</span> Chord Bar Prev/Next
-      </footer>
+          {room === 'guide' && <GuidePanel />}
+        </main>
+      </div>
     </div>
   );
 }

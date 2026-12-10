@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Compass,
   Crosshair,
+  Mic,
+  MicOff,
   Music2,
   RotateCcw,
   Search,
@@ -15,11 +17,13 @@ import {
   analyzeProgressionForScales,
   findChordsFromNotes,
   findScalesFromNotes,
+  freqToMidi,
+  getDiatonicChords,
   midiToNoteName,
   mod12,
   noteName,
 } from '../engine/theory';
-import { audioEngine } from '../engine/audioEngine';
+import { audioEngine, detectPitchAutocorrelation } from '../engine/audioEngine';
 
 interface ScaleFinderMachineProps {
   stringsMidi: number[];
@@ -27,7 +31,7 @@ interface ScaleFinderMachineProps {
   onApplyScale: (rootPc: number, scaleId: string) => void;
 }
 
-type MachineTab = 'reverse' | 'note-machine' | 'arpeggio-machine';
+type MachineTab = 'reverse' | 'hum-melody' | 'note-machine' | 'arpeggio-machine';
 
 export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
   stringsMidi,
@@ -56,6 +60,93 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
   // 3. Arpeggio Machine State
   const [arpRootPc, setArpRootPc] = useState<number>(rootPc);
   const [arpIntervals, setArpIntervals] = useState<number[]>([0, 4, 7, 11]); // Maj7 default
+
+  // 4. Hum-to-Key Mic Melody State
+  const [humActive, setHumActive] = useState(false);
+  const [humError, setHumError] = useState<string | null>(null);
+  const [humLiveNote, setHumLiveNote] = useState<string>('—');
+  const [humCapturedMidis, setHumCapturedMidis] = useState<number[]>([]);
+  const humStreamRef = useRef<MediaStream | null>(null);
+  const humCtxRef = useRef<AudioContext | null>(null);
+  const humRafRef = useRef<number | null>(null);
+
+  const stopHumMic = () => {
+    if (humRafRef.current) cancelAnimationFrame(humRafRef.current);
+    humRafRef.current = null;
+    if (humStreamRef.current) {
+      humStreamRef.current.getTracks().forEach((t) => t.stop());
+      humStreamRef.current = null;
+    }
+    if (humCtxRef.current) {
+      void humCtxRef.current.close();
+      humCtxRef.current = null;
+    }
+    setHumActive(false);
+  };
+
+  useEffect(() => {
+    return () => stopHumMic();
+  }, []);
+
+  const startHumMic = async () => {
+    setHumError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      humStreamRef.current = stream;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      humCtxRef.current = ctx;
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 4096;
+      src.connect(analyser);
+      const buf = new Float32Array(analyser.fftSize);
+
+      let stableMidi = -1;
+      let stableCount = 0;
+      let lastCommitted = -1;
+      setHumActive(true);
+
+      const loop = () => {
+        analyser.getFloatTimeDomainData(buf);
+        const freq = detectPitchAutocorrelation(buf, ctx.sampleRate);
+        if (freq > 0) {
+          const midi = Math.round(freqToMidi(freq, 440));
+          setHumLiveNote(midiToNoteName(midi));
+          if (midi === stableMidi) {
+            stableCount++;
+            if (stableCount === 5 && midi !== lastCommitted) {
+              lastCommitted = midi;
+              setHumCapturedMidis((prev) => [...prev, midi].slice(-20));
+            }
+          } else {
+            stableMidi = midi;
+            stableCount = 1;
+          }
+        }
+        humRafRef.current = requestAnimationFrame(loop);
+      };
+      humRafRef.current = requestAnimationFrame(loop);
+    } catch (err) {
+      setHumError(
+        err instanceof Error
+          ? `Mic unavailable (${err.message}).`
+          : 'Microphone permission denied.'
+      );
+      stopHumMic();
+    }
+  };
+
+  const humScaleMatches = useMemo(
+    () => findScalesFromNotes(humCapturedMidis.map(mod12)),
+    [humCapturedMidis]
+  );
+
+  const humSuggestedChords = useMemo(() => {
+    const top = humScaleMatches[0];
+    if (!top) return [];
+    return getDiatonicChords(top.rootPc, top.scale);
+  }, [humScaleMatches]);
 
   const selectedPcs = useMemo(() => Array.from(selectedFrets.values()), [selectedFrets]);
   const lowestSelectedBass = useMemo(() => {
@@ -159,6 +250,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
           {(
             [
               { id: 'reverse', label: 'Scale & Chord Finder', icon: Search },
+              { id: 'hum-melody', label: 'Hum-to-Key (Mic)', icon: Mic },
               { id: 'note-machine', label: 'Note Machine', icon: Crosshair },
               { id: 'arpeggio-machine', label: 'Arpeggio Machine', icon: Compass },
             ] as const
@@ -599,6 +691,115 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 1B. HUM-TO-KEY / MELODY MIC FINDER */}
+        {tab === 'hum-melody' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-white">
+                  Hum or Sing a Melody → Find Key, Scale &amp; Chords
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  Sing, hum, or play single notes into your mic. Notes lock in automatically to reveal the key and guitar chords.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => (humActive ? stopHumMic() : void startHumMic())}
+                  className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer ${
+                    humActive ? 'bg-rose-500 text-white' : 'bg-zinc-100 text-zinc-950'
+                  }`}
+                >
+                  {humActive ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                  {humActive ? 'Stop Listening' : 'Listen to Melody'}
+                </button>
+                <button
+                  onClick={() => setHumCapturedMidis([])}
+                  className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            {humError && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                {humError}
+              </div>
+            )}
+
+            <div className="rounded-xl border border-white/[0.07] bg-zinc-950/80 p-4 flex flex-wrap items-center gap-4">
+              <div className="rounded-xl border border-white/[0.08] bg-zinc-900 px-4 py-2 text-center min-w-[90px]">
+                <div className="text-[10px] text-zinc-500 uppercase">Live Note</div>
+                <div className="font-display text-2xl font-bold text-amber-400">
+                  {humActive ? humLiveNote : '—'}
+                </div>
+              </div>
+              <div className="flex-1 flex flex-wrap gap-1.5">
+                {humCapturedMidis.length > 0 ? (
+                  humCapturedMidis.map((m, idx) => (
+                    <button
+                      key={`${m}-${idx}`}
+                      onClick={() => audioEngine.playGuitarNote(m, 0.8, 0.36)}
+                      className="rounded-md border border-white/[0.08] bg-zinc-900 px-2.5 py-1 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400/50 cursor-pointer"
+                    >
+                      {midiToNoteName(m)}
+                    </button>
+                  ))
+                ) : (
+                  <span className="text-xs text-zinc-500">
+                    Hum 3–5 notes of your melody (or click Listen and play a riff on acoustic guitar)...
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-2">
+                <div className="text-xs font-semibold text-amber-400">Detected Scales for Your Melody</div>
+                {humScaleMatches.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {humScaleMatches.slice(0, 6).map((m) => (
+                      <button
+                        key={`${m.rootPc}-${m.scale.id}`}
+                        onClick={() => onApplyScale(m.rootPc, m.scale.id)}
+                        className="w-full flex items-center justify-between rounded-lg border border-white/[0.06] bg-zinc-900/70 px-3 py-1.5 text-xs hover:border-amber-400/50 cursor-pointer"
+                      >
+                        <span className="text-zinc-100 font-medium">
+                          {m.rootName} {m.scale.name}
+                        </span>
+                        <span className="font-mono text-[10px] text-emerald-400">{m.fitPct}%</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-500">Waiting for captured melody notes.</p>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-2">
+                <div className="text-xs font-semibold text-emerald-400">Recommended Chords Underneath</div>
+                {humSuggestedChords.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {humSuggestedChords.map((c) => (
+                      <button
+                        key={c.symbol + c.roman}
+                        onClick={() => audioEngine.playChordComp(c.symbol, 1.2, 0.5, 'strum')}
+                        className="rounded-lg border border-white/[0.08] bg-zinc-900 px-3 py-2 text-left hover:border-emerald-400/50 cursor-pointer"
+                      >
+                        <div className="font-mono text-[10px] text-amber-400">{c.roman}</div>
+                        <div className="font-display text-sm font-bold text-white">{c.symbol}</div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-500">Chords will appear once a scale matches your melody.</p>
+                )}
               </div>
             </div>
           </div>

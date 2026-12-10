@@ -7,7 +7,7 @@ Welcome to **FretLab Ultimate**. This guide explains how to get the most out of 
 ## 1. Quick Start Workflow (60 Seconds)
 
 1. **Pick a Progression or Type Your Own:**
-   In the **`Play & Jam`** tab, choose a preset like *Pearl Jam — "Black" Feel* or type chords like `Am F C G` into the quick-load box and click **Load**.
+   In the **`Fretboard & Jam`** room, choose a preset like *Pearl Jam — "Black" Feel* or type chords like `Am F C G` into the quick-load box and click **Load**.
 2. **Choose a Solo Scale:**
    Look at **Best Fitting Solo Scales** below the bars. Click the top match (e.g., `E Minor Pentatonic 94%`) to map it onto the fretboard.
 3. **Turn on Chord-Aware CAGED Auto-Switch:**
@@ -56,7 +56,7 @@ Click **`Licks & TAB`** in the fretboard toolbar to expand the Lick & Solo Gener
 
 ## 4. Using the Theory Lab, Modes Drone & Piano Sync
 
-Open the **`Theory & Ear`** tab:
+Open the **`Theory & Modes`** room:
 - **Chords & Voicings:** View all 7 diatonic chords (`I ii iii IV V vi vii°`) for your active key, click to strum them, or type any complex chord (e.g. `F#m7b5`, `Cmaj9`, `D/F#`) to generate playable fret diagrams adapted to your current tuning.
 - **Circle of Fifths:** Click any outer Major key or inner Minor key to transpose immediately. Neighboring slices show your `IV` (counter-clockwise) and `V` (clockwise) chords.
 - **Modes Spectrum & Drone:** Click **Start Modal Drone** (sustains a Root + 5th pad) and click across `Lydian → Ionian → Mixolydian → Dorian → Aeolian → Phrygian → Locrian` while plucking notes on the fretboard to internalize each mode's color note (`#4`, `b7`, `nat6`, `b6`, `b2`).
@@ -67,25 +67,33 @@ Open the **`Theory & Ear`** tab:
 
 ## 5. Chromatic Tuner & Alternate Tunings
 
-Open the **`Tuner & Guide`** tab (or use the global tuning dropdown in the header):
+Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top bar):
 - Click **Enable Mic** to activate real-time autocorrelation pitch detection. Tune until the needle enters the green `±5¢` center zone.
 - Adjust **A4 Calibration** (`432 Hz`, `440 Hz`, `444 Hz`, or custom) if playing along with non-440 recordings.
-- Switch between 14+ tunings (**Drop D**, **Drop C**, **Drop B**, **Eb Standard**, **DADGAD**, **Open G/D/E/C**, **All Fourths**, **7-String**) or adjust any individual string peg `+` / `-`. Every tuning change automatically recalculates the Fretboard, CAGED boxes, and Chord Voicings.
+- Switch between 20+ tunings across **6/7/8-String Guitar**, **Baritone**, **4/5-String Bass**, **Ukulele**, and **Mandolin**, or adjust any individual string peg `+` / `-`. Every tuning change automatically recalculates the Fretboard, CAGED boxes, and Chord Voicings.
 
 ---
 
-## 6. Find Scale, Key & Guitar Machines (`Find Scale & Key` Tab)
+## 6. Scale & Key Finder (`Scale & Key Finder` Room)
 
 - **Scale & Chord Finder:** Click any frets on the interactive 15-fret neck (or note pills `C`–`B`) to reverse-identify exact chords (e.g. `Em7`, `G6/E`) and matching scales/keys, or type chords into **What Key Fits My Chords?** to map the top-matching solo scale onto the main fretboard in one click.
+- **Hum-to-Key (Mic):** Sing, hum, or play single notes into your mic to capture your melody and automatically discover the key, matching scales, and recommended chords.
 - **Note Machine:** View every position of any note across the fretboard, or click **Start Memory Drill** to practice locating every instance from memory.
 - **Arpeggio Machine:** Toggle individual intervals (`1` through `7`) and step around the **Circle of Fifths** (`← Prev 5th` / `Next 5th →`).
 
 ---
 
-## 7. Complete Song Maker (`Song Maker` Tab)
+## 7. Complete Song Maker (`Song Maker` Room)
 
 1. **Start from a Blueprint or Blank:** Load a full multi-section template (*90s Grunge Ballad*, *Modern Anthem*, *Full Blues-Rock Song*, *Neo-Soul*) or add sections (`Intro`, `Verse`, `Pre-Chorus`, `Chorus`, `Bridge`, `Guitar Solo`, `Outro`).
 2. **Use the Smart Next-Chord Suggester:** Filter by **Diatonic**, **Borrowed / Spice** (`bVI`, `bVII`, `iv`), **Secondary Dom** (`V7/vi`), or **Bass Voice-Lead** (`D/F#`, `G/B`)—click to audition or `+ Add` to your active section.
-3. **Set Energy, Repeats, Strumming & Lyrics:** Adjust section energy (`low` drops drums down for clean intros; `high` drives full choruses), pick a strumming pattern, and jot down lyrics/vocal hooks.
-4. **Play Full Song or Jam a Section:** Press **Play Full Song** to watch the Fretboard and CAGED Auto-Switcher track every chord across your entire arrangement, or click **Jam This Section** to send a section straight to `Play & Jam`.
-5. **Transpose & Export:** Transpose the whole song (`-1` / `+1` semitone), save locally, or export a clean `.txt` song chart with Roman numerals, strumming, solo scales, and lyrics.
+3. **Section Riff Sequencer, Strumming & Lyrics:** Click **Auto-Fill Riff** to attach an 8-step melody track, pick an authentic strumming/picking pattern (`D-DU-UDU`, `P-I-M-A`, `Funk Chuck`), write lyrics with inline `[Am]` chords, check line syllable counts, and use **Rhyme Finder**.
+4. **Play Full Song & Export:** Press **Play Full Song** to hear drums, bass, strumming, and section riffs synced live to the Fretboard, or export `.txt` song sheets and multi-track **`.mid` MIDI files**.
+
+---
+
+## 8. Looper, Pedalboard FX & Chord Sight Trainer (`Looper & Practice` Room)
+
+- **Studio Pedalboard FX:** Dial in Web Audio Overdrive, Analog Chorus, Stereo Delay, and Hall Reverb across all synth playback and looper layers.
+- **Live Audio Looper:** Choose `1`, `2`, or `4` bars synced to BPM and record/overdub real mic or audio-interface loops with layer mute and undo.
+- **Chord-Change Sight Trainer:** Pick a chord pack, enable **Auto-Ramp (+3 BPM)**, and drill fast chord changes against a live beat countdown.

@@ -89,7 +89,7 @@ export const INTERVAL_FULL_NAMES = [
 export interface TuningPreset {
   id: string;
   name: string;
-  category: 'Standard & Drop' | 'Open & Folk' | 'Low / Extended';
+  category: 'Standard & Drop' | 'Open & Folk' | 'Low / Extended' | 'Other Instruments';
   /** MIDI pitches from lowest string (index 0, e.g. low E2 = 40) to highest string (e.g. high E4 = 64) */
   stringsMidi: number[];
   description: string;
@@ -193,6 +193,48 @@ export const TUNING_PRESETS: TuningPreset[] = [
     category: 'Low / Extended',
     stringsMidi: [33, 40, 45, 50, 55, 59, 64],
     description: 'Extended range 7-string with low A1',
+  },
+  {
+    id: '8-standard',
+    name: '8-String Standard (F# B E A D G B E)',
+    category: 'Low / Extended',
+    stringsMidi: [30, 35, 40, 45, 50, 55, 59, 64],
+    description: 'Djent / prog 8-string with low F#1',
+  },
+  {
+    id: 'baritone',
+    name: 'Baritone Guitar (B E A D F# B)',
+    category: 'Low / Extended',
+    stringsMidi: [35, 40, 45, 50, 54, 59],
+    description: 'Fourth below standard guitar — deep cinematic twang',
+  },
+  {
+    id: 'bass-4',
+    name: '4-String Bass (E A D G)',
+    category: 'Other Instruments',
+    stringsMidi: [28, 33, 38, 43],
+    description: 'Standard 4-string electric bass guitar',
+  },
+  {
+    id: 'bass-5',
+    name: '5-String Bass (B E A D G)',
+    category: 'Other Instruments',
+    stringsMidi: [23, 28, 33, 38, 43],
+    description: '5-string bass with low B0',
+  },
+  {
+    id: 'ukulele',
+    name: 'Ukulele (G C E A)',
+    category: 'Other Instruments',
+    stringsMidi: [67, 60, 64, 69],
+    description: 'Standard re-entrant soprano/concert/tenor ukulele',
+  },
+  {
+    id: 'mandolin',
+    name: 'Mandolin (G D A E)',
+    category: 'Other Instruments',
+    stringsMidi: [55, 62, 69, 76],
+    description: 'Fifths-tuned mandolin / violin family',
   },
 ];
 
@@ -1674,6 +1716,11 @@ export const STRUM_PATTERNS: StrumPatternDef[] = [
   { id: 'country-boom', name: 'Boom-Chick Country', hits: ['B', '-', 'D', 'U', 'B', '-', 'D', 'U'], feel: 'Country / Folk' },
 ];
 
+export interface SectionRiffStep {
+  stringIndex: number;
+  fret: number;
+}
+
 export interface SongSection {
   id: string;
   type: SongSectionType;
@@ -1684,6 +1731,7 @@ export interface SongSection {
   energy: 'low' | 'medium' | 'high';
   strumPatternId: string;
   lyrics: string;
+  riffSteps?: (SectionRiffStep | null)[];
 }
 
 export interface SongProject {
@@ -2017,4 +2065,92 @@ export function getSmartNextChordSuggestions(
     return suggestions.map((s) => s);
   }
   return suggestions;
+}
+
+/* ============================================================================
+ * LYRIC SYLLABLE COUNTER & SONGWRITER RHYME HELPER
+ * ========================================================================== */
+
+export function countSyllablesInWord(word: string): number {
+  const clean = word.toLowerCase().replace(/[^a-z]/g, '');
+  if (!clean) return 0;
+  if (clean.length <= 3) return 1;
+  const trimmed = clean.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, '').replace(/^y/, '');
+  const groups = trimmed.match(/[aeiouy]{1,2}/g);
+  return Math.max(1, groups ? groups.length : 1);
+}
+
+export function countSyllablesInLine(line: string): number {
+  // Strip inline chord markers like [Am] before counting syllables
+  const stripped = line.replace(/\[[^\]]+\]/g, ' ');
+  return stripped
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .reduce((sum, w) => sum + countSyllablesInWord(w), 0);
+}
+
+const RHYME_FAMILIES: string[][] = [
+  ['night', 'light', 'sight', 'fight', 'bright', 'flight', 'tight', 'right', 'height', 'might', 'tonight', 'quiet'],
+  ['day', 'way', 'say', 'stay', 'play', 'away', 'gray', 'clay', 'pray', 'sway', 'today', 'fade'],
+  ['rain', 'pain', 'vain', 'chain', 'brain', 'stain', 'remain', 'train', 'again', 'lane', 'vein'],
+  ['fire', 'wire', 'higher', 'desire', 'liar', 'choir', 'tire', 'retire', 'inspire'],
+  ['heart', 'start', 'apart', 'part', 'art', 'dark', 'spark', 'chart'],
+  ['love', 'above', 'dove', 'shove', 'glove', 'enough'],
+  ['time', 'rhyme', 'climb', 'crime', 'shine', 'mine', 'line', 'fine', 'sign', 'wind', 'mind', 'find', 'blind', 'behind'],
+  ['alone', 'stone', 'bone', 'tone', 'home', 'roam', 'known', 'shown', 'blown', 'own', 'throne', 'phone'],
+  ['fall', 'call', 'wall', 'all', 'small', 'tall', 'hall', 'soul', 'cold', 'hold', 'gold', 'told', 'old'],
+  ['sky', 'fly', 'high', 'cry', 'try', 'why', 'die', 'lie', 'sigh', 'goodbye', 'eye', 'by'],
+  ['run', 'sun', 'done', 'one', 'gun', 'spun', 'begun', 'none', 'son', 'fun'],
+  ['dream', 'seem', 'stream', 'scream', 'team', 'beam', 'clean', 'mean', 'seen', 'green', 'between'],
+  ['break', 'ache', 'wake', 'shake', 'take', 'make', 'lake', 'fake', 'sake', 'mistake'],
+  ['blue', 'true', 'you', 'through', 'knew', 'new', 'flew', 'view', 'few', 'do', 'who'],
+  ['tears', 'fears', 'years', 'clears', 'hears', 'near', 'here', 'clear', 'fear', 'disappear'],
+  ['free', 'see', 'be', 'me', 'tree', 'sea', 'key', 'we', 'believe', 'breathe'],
+  ['burn', 'turn', 'learn', 'return', 'yearn', 'earn'],
+  ['down', 'town', 'crown', 'drown', 'ground', 'sound', 'found', 'around', 'bound'],
+  ['away', 'yesterday', 'bay', 'ray', 'lay', 'may', 'pay', 'stray'],
+  ['hand', 'sand', 'stand', 'land', 'band', 'grand', 'understand'],
+];
+
+export function findRhymesForWord(input: string): { perfect: string[]; slant: string[] } {
+  const clean = input.trim().toLowerCase().replace(/[^a-z]/g, '');
+  if (!clean) return { perfect: [], slant: [] };
+
+  const perfectSet = new Set<string>();
+  const slantSet = new Set<string>();
+
+  for (const group of RHYME_FAMILIES) {
+    if (group.includes(clean)) {
+      group.forEach((w) => {
+        if (w !== clean) perfectSet.add(w);
+      });
+    }
+  }
+
+  // Suffix fallback matching across full dictionary
+  const allWords = RHYME_FAMILIES.flat();
+  const tail3 = clean.slice(-3);
+  const tail2 = clean.slice(-2);
+  for (const w of allWords) {
+    if (w === clean || perfectSet.has(w)) continue;
+    if (tail3.length === 3 && w.endsWith(tail3)) perfectSet.add(w);
+    else if (tail2.length === 2 && w.endsWith(tail2)) slantSet.add(w);
+  }
+
+  // Generate simple consonant-onset rhymes if nothing matched
+  if (perfectSet.size === 0 && clean.length >= 2) {
+    const rime = clean.replace(/^[^aeiouy]+/, '');
+    if (rime.length >= 2) {
+      for (const onset of ['b', 'c', 'd', 'f', 'h', 'l', 'm', 'n', 'r', 's', 't', 'w']) {
+        const candidate = `${onset}${rime}`;
+        if (candidate !== clean) slantSet.add(candidate);
+      }
+    }
+  }
+
+  return {
+    perfect: Array.from(perfectSet).slice(0, 14),
+    slant: Array.from(slantSet).slice(0, 10),
+  };
 }

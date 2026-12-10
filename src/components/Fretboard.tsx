@@ -86,7 +86,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
   capo,
   onChangeCapo,
 }) => {
-  const [maxFrets, setMaxFrets] = useState<15 | 22>(22);
+  const [maxFrets, setMaxFrets] = useState<15 | 22 | 24>(22);
   const [labelMode, setLabelMode] = useState<NoteLabelMode>('notes');
   const [focusMode, setFocusMode] = useState<NoteFocusMode>('scale');
   const [compareScaleId, setCompareScaleId] = useState<string>('none');
@@ -612,7 +612,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
             </button>
 
             <button
-              onClick={() => setMaxFrets((f) => (f === 22 ? 15 : 22))}
+              onClick={() => setMaxFrets((f) => (f === 15 ? 22 : f === 22 ? 24 : 15))}
               className="rounded-lg border border-white/[0.06] px-2.5 py-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
             >
               {maxFrets} Frets

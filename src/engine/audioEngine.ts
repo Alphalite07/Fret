@@ -105,6 +105,15 @@ export interface PedalboardState {
   reverbMix: number; // 0..1
 }
 
+export type CabinetType = 'clean-twin' | 'vintage-4x12' | 'acoustic-di';
+
+export interface AmpEQState {
+  bass: number;   // -12..12 dB
+  mid: number;    // -12..12 dB
+  treble: number; // -12..12 dB
+  cab: CabinetType;
+}
+
 class GuitarAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -116,6 +125,15 @@ class GuitarAudioEngine {
   private fxReverbWet: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private guitarTone: GuitarTone = 'clean';
+  private liveAmpNodes: {
+    stream: MediaStream;
+    source: MediaStreamAudioSourceNode;
+    bass: BiquadFilterNode;
+    mid: BiquadFilterNode;
+    treble: BiquadFilterNode;
+    cabLp: BiquadFilterNode;
+    gain: GainNode;
+  } | null = null;
   private pedalFX: PedalboardState = {
     drive: 0,
     chorus: 0.12,
@@ -233,6 +251,83 @@ class GuitarAudioEngine {
     if (this.fxReverbWet) {
       this.fxReverbWet.gain.setTargetAtTime(this.pedalFX.reverbMix * 0.6, t, 0.02);
     }
+  }
+
+  public async startLiveAmp(eq: AmpEQState): Promise<void> {
+    this.stopLiveAmp();
+    const ctx = this.ensureContext();
+    if (!this.guitarBus) return;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+    });
+    const source = ctx.createMediaStreamSource(stream);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 75;
+
+    const bass = ctx.createBiquadFilter();
+    bass.type = 'lowshelf';
+    bass.frequency.value = 120;
+    bass.gain.value = eq.bass;
+
+    const mid = ctx.createBiquadFilter();
+    mid.type = 'peaking';
+    mid.frequency.value = 780;
+    mid.Q.value = 1.1;
+    mid.gain.value = eq.mid;
+
+    const treble = ctx.createBiquadFilter();
+    treble.type = 'highshelf';
+    treble.frequency.value = 3200;
+    treble.gain.value = eq.treble;
+
+    const cabLp = ctx.createBiquadFilter();
+    cabLp.type = 'lowpass';
+    cabLp.frequency.value =
+      eq.cab === 'vintage-4x12' ? 3900 : eq.cab === 'clean-twin' ? 5400 : 12000;
+    cabLp.Q.value = eq.cab === 'vintage-4x12' ? 1.8 : 0.7;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0.85;
+
+    source.connect(hp);
+    hp.connect(bass);
+    bass.connect(mid);
+    mid.connect(treble);
+    treble.connect(cabLp);
+    cabLp.connect(gain);
+    gain.connect(this.guitarBus);
+
+    this.liveAmpNodes = { stream, source, bass, mid, treble, cabLp, gain };
+  }
+
+  public setLiveAmpEQ(eq: AmpEQState) {
+    if (!this.liveAmpNodes || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.liveAmpNodes.bass.gain.setTargetAtTime(eq.bass, t, 0.02);
+    this.liveAmpNodes.mid.gain.setTargetAtTime(eq.mid, t, 0.02);
+    this.liveAmpNodes.treble.gain.setTargetAtTime(eq.treble, t, 0.02);
+    this.liveAmpNodes.cabLp.frequency.setTargetAtTime(
+      eq.cab === 'vintage-4x12' ? 3900 : eq.cab === 'clean-twin' ? 5400 : 12000,
+      t,
+      0.02
+    );
+  }
+
+  public stopLiveAmp() {
+    if (!this.liveAmpNodes) return;
+    try {
+      this.liveAmpNodes.source.disconnect();
+      this.liveAmpNodes.gain.disconnect();
+    } catch {
+      // ignore disconnect errors
+    }
+    this.liveAmpNodes.stream.getTracks().forEach((tr) => tr.stop());
+    this.liveAmpNodes = null;
   }
 
   private createNoiseBuffer(ctx: AudioContext): AudioBuffer {

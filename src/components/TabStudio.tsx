@@ -1,0 +1,367 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Download,
+  Pause,
+  Play,
+  Plus,
+  Repeat,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
+import type { ScaleDefinition } from '../engine/theory';
+import { generateLickInWindow, midiToNoteName, noteName, shouldUseFlats } from '../engine/theory';
+import { audioEngine } from '../engine/audioEngine';
+
+type Articulation = '' | 'h' | 'p' | '/' | 'b' | '~' | 'x';
+
+interface TabCell {
+  fret: number;
+  art: Articulation;
+}
+
+interface TabStudioProps {
+  stringsMidi: number[];
+  rootPc: number;
+  scale: ScaleDefinition;
+  bpm: number;
+  onChangeBpm: (bpm: number) => void;
+}
+
+const ARTICULATIONS: { id: Articulation; label: string }[] = [
+  { id: '', label: 'Normal' },
+  { id: 'h', label: 'Hammer (h)' },
+  { id: 'p', label: 'Pull (p)' },
+  { id: '/', label: 'Slide (/)' },
+  { id: 'b', label: 'Bend (b)' },
+  { id: '~', label: 'Vibrato (~)' },
+  { id: 'x', label: 'Mute (x)' },
+];
+
+export const TabStudio: React.FC<TabStudioProps> = ({
+  stringsMidi,
+  rootPc,
+  scale,
+  bpm,
+  onChangeBpm,
+}) => {
+  const [stepsCount, setStepsCount] = useState<16 | 32>(16);
+  const [grid, setGrid] = useState<Map<string, TabCell>>(() => {
+    const m = new Map<string, TabCell>();
+    // Starter classic rock pentatonic riff
+    m.set('0-0', { fret: 0, art: '' });
+    m.set('2-2', { fret: 2, art: 'h' });
+    m.set('2-3', { fret: 4, art: '' });
+    m.set('3-4', { fret: 2, art: '' });
+    m.set('3-6', { fret: 4, art: 'b' });
+    m.set('4-8', { fret: 3, art: '' });
+    m.set('4-10', { fret: 5, art: '~' });
+    m.set('5-12', { fret: 3, art: '' });
+    m.set('5-14', { fret: 0, art: '' });
+    return m;
+  });
+
+  const [brushFret, setBrushFret] = useState<number>(5);
+  const [brushArt, setBrushArt] = useState<Articulation>('');
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [loopTab, setLoopTab] = useState(true);
+  const [playheadStep, setPlayheadStep] = useState<number>(-1);
+  const [copied, setCopied] = useState(false);
+
+  const preferFlats = shouldUseFlats(rootPc, scale.isMinorFeel);
+
+  useEffect(() => {
+    if (!isPlaying) return;
+    let step = 0;
+    const stepMs = ((60 / bpm) * 1000) / 2; // 8th notes
+
+    const playStep = (sIdx: number) => {
+      setPlayheadStep(sIdx);
+      for (let str = 0; str < stringsMidi.length; str++) {
+        const cell = grid.get(`${str}-${sIdx}`);
+        if (cell) {
+          const midi = stringsMidi[str] + cell.fret;
+          audioEngine.playGuitarNote(midi, cell.art === 'x' ? 0.14 : 0.6, cell.art === 'x' ? 0.2 : 0.38);
+        }
+      }
+    };
+
+    playStep(0);
+    const id = window.setInterval(() => {
+      step++;
+      if (step >= stepsCount) {
+        if (loopTab) {
+          step = 0;
+        } else {
+          setIsPlaying(false);
+          setPlayheadStep(-1);
+          return;
+        }
+      }
+      playStep(step);
+    }, stepMs);
+
+    return () => window.clearInterval(id);
+  }, [isPlaying, bpm, stepsCount, loopTab, grid, stringsMidi]);
+
+  const handleCellClick = (strIdx: number, stepIdx: number) => {
+    const key = `${strIdx}-${stepIdx}`;
+    const existing = grid.get(key);
+    if (existing && existing.fret === brushFret && existing.art === brushArt) {
+      setGrid((prev) => {
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      });
+    } else {
+      setGrid((prev) => {
+        const next = new Map(prev);
+        next.set(key, { fret: brushFret, art: brushArt });
+        return next;
+      });
+      audioEngine.playGuitarNote((stringsMidi[strIdx] ?? 40) + brushFret, 0.7, 0.36);
+    }
+  };
+
+  const handleGenerateScaleRiff = () => {
+    const lick = generateLickInWindow(rootPc, scale, stringsMidi, 4, 9, 'caged-slide', null, Math.floor(Math.random() * 10));
+    const next = new Map<string, TabCell>();
+    lick.forEach((step, idx) => {
+      const col = idx * 2;
+      if (col < stepsCount) {
+        step.hits.forEach((h) => {
+          const art: Articulation =
+            step.technique === 'slide'
+              ? '/'
+              : step.technique === 'bend'
+                ? 'b'
+                : step.technique === 'hammer'
+                  ? 'h'
+                  : '';
+          next.set(`${h.stringIndex}-${col}`, { fret: h.fret, art });
+        });
+      }
+    });
+    setGrid(next);
+  };
+
+  const buildAsciiTab = () => {
+    const lines = [...stringsMidi].reverse().map((openM, revIdx) => {
+      const sIdx = stringsMidi.length - 1 - revIdx;
+      const label = midiToNoteName(openM, preferFlats).replace(/\d/, '').padEnd(2, ' ');
+      let row = `${label}|`;
+      for (let col = 0; col < stepsCount; col++) {
+        const cell = grid.get(`${sIdx}-${col}`);
+        const token = cell ? `${cell.fret}${cell.art}` : '';
+        row += token ? `-${token}`.padEnd(4, '-') : '----';
+        if (col % 4 === 3 && col < stepsCount - 1) row += '|';
+      }
+      return `${row}-|`;
+    });
+    return `FretLab TAB (${noteName(rootPc, preferFlats)} ${scale.name} @ ${bpm} BPM)\n\n${lines.join('\n')}`;
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Top TAB Toolbar */}
+      <section className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => {
+              audioEngine.ensureContext();
+              if (isPlaying) setPlayheadStep(-1);
+              setIsPlaying((p) => !p);
+            }}
+            className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer ${
+              isPlaying ? 'bg-rose-500 text-white' : 'bg-zinc-100 text-zinc-950 hover:bg-white'
+            }`}
+          >
+            {isPlaying ? <Pause className="h-3.5 w-3.5 fill-current" /> : <Play className="h-3.5 w-3.5 fill-current" />}
+            {isPlaying ? 'Stop' : 'Play TAB'}
+          </button>
+
+          <button
+            onClick={() => setLoopTab((v) => !v)}
+            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
+              loopTab ? 'border-emerald-400/50 bg-emerald-500/10 text-emerald-300' : 'border-white/[0.08] text-zinc-400'
+            }`}
+          >
+            <Repeat className="h-3.5 w-3.5" /> Loop
+          </button>
+
+          <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5">
+            <span className="font-mono text-[10px] text-zinc-500">BPM</span>
+            <input
+              type="range"
+              min={50}
+              max={190}
+              value={bpm}
+              onChange={(e) => onChangeBpm(Number(e.target.value))}
+              className="w-20 accent-zinc-200"
+            />
+            <span className="font-mono text-xs font-bold text-amber-400">{bpm}</span>
+          </div>
+
+          <button
+            onClick={() => setStepsCount((c) => (c === 16 ? 32 : 16))}
+            className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+          >
+            <Plus className="h-3 w-3" /> {stepsCount} Steps
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            onClick={handleGenerateScaleRiff}
+            className="flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20 cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5" /> Generate {noteName(rootPc, preferFlats)} Riff
+          </button>
+
+          <button
+            onClick={() => setGrid(new Map())}
+            className="flex items-center gap-1 rounded-lg border border-white/[0.08] px-2.5 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Clear
+          </button>
+
+          <button
+            onClick={() => {
+              void navigator.clipboard?.writeText(buildAsciiTab());
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1600);
+            }}
+            className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? 'Copied' : 'Copy ASCII'}
+          </button>
+
+          <button
+            onClick={() => {
+              const blob = new Blob([buildAsciiTab()], { type: 'text/plain;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'fretlab-tab.txt';
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-sky-300 hover:bg-zinc-800 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" /> .TXT
+          </button>
+        </div>
+      </section>
+
+      {/* Fret Brush & Articulation Picker */}
+      <section className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-semibold text-zinc-400 mr-1">Fret Brush:</span>
+            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 17, 19, 22].map((f) => (
+              <button
+                key={f}
+                onClick={() => setBrushFret(f)}
+                className={`h-7 min-w-[28px] rounded-md px-1.5 font-mono text-xs font-bold cursor-pointer ${
+                  brushFret === f
+                    ? 'bg-amber-400 text-zinc-950'
+                    : 'bg-zinc-950 text-zinc-400 border border-white/[0.06] hover:text-white'
+                }`}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-xs text-zinc-500 mr-1">Technique:</span>
+            {ARTICULATIONS.map((a) => (
+              <button
+                key={a.label}
+                onClick={() => setBrushArt(a.id)}
+                className={`rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                  brushArt === a.id
+                    ? 'bg-zinc-100 text-zinc-950 font-semibold'
+                    : 'bg-zinc-950 text-zinc-400 border border-white/[0.06] hover:text-white'
+                }`}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Scrolling Multitrack TAB Grid */}
+        <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#08090c] p-4">
+          <div className="min-w-[820px] select-none space-y-2">
+            {/* Step / Bar Header */}
+            <div className="flex pl-12">
+              {Array.from({ length: stepsCount }, (_, col) => (
+                <div
+                  key={col}
+                  className={`flex-1 text-center font-mono text-[10px] ${
+                    isPlaying && playheadStep === col
+                      ? 'text-amber-400 font-bold'
+                      : col % 4 === 0
+                        ? 'text-zinc-300 font-semibold'
+                        : 'text-zinc-700'
+                  }`}
+                >
+                  {col % 4 === 0 ? `B${Math.floor(col / 4) + 1}` : '·'}
+                </div>
+              ))}
+            </div>
+
+            {/* String Rows */}
+            {[...stringsMidi].reverse().map((openM, revIdx) => {
+              const sIdx = stringsMidi.length - 1 - revIdx;
+              return (
+                <div key={sIdx} className="relative flex items-center h-8">
+                  <span className="w-12 shrink-0 text-center font-mono text-xs font-bold text-zinc-400">
+                    {midiToNoteName(openM, preferFlats)}
+                  </span>
+
+                  <div className="pointer-events-none absolute left-12 right-0 top-1/2 h-px bg-white/[0.12]" />
+
+                  <div className="flex flex-1 h-full items-center">
+                    {Array.from({ length: stepsCount }, (_, col) => {
+                      const cell = grid.get(`${sIdx}-${col}`);
+                      const isPlayhead = isPlaying && playheadStep === col;
+                      const isBarStart = col % 4 === 0 && col > 0;
+                      return (
+                        <button
+                          key={col}
+                          onClick={() => handleCellClick(sIdx, col)}
+                          className={`relative z-10 flex-1 h-full flex items-center justify-center cursor-pointer transition ${
+                            isBarStart ? 'border-l border-white/[0.14]' : ''
+                          } ${isPlayhead ? 'bg-amber-400/10' : 'hover:bg-white/[0.04]'}`}
+                        >
+                          {cell ? (
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-mono text-xs font-bold ${
+                                isPlayhead
+                                  ? 'bg-amber-400 text-zinc-950 scale-110'
+                                  : 'bg-zinc-900 text-zinc-100 border border-white/[0.15]'
+                              }`}
+                            >
+                              {cell.fret}
+                              {cell.art}
+                            </span>
+                          ) : (
+                            <span className="h-2 w-2 rounded-full opacity-0 hover:opacity-50 bg-zinc-500" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};

@@ -18,6 +18,7 @@ import {
 import type {
   ChordSuggestion,
   ProgressionBar,
+  ReharmStyle,
   SectionRiffStep,
   SongProject,
   SongSection,
@@ -37,11 +38,13 @@ import {
   mod12,
   noteName,
   parseChordSymbol,
+  reharmonizeProgression,
   shouldUseFlats,
   transposeChordSymbol,
 } from '../engine/theory';
 import { DRUM_GROOVES, audioEngine } from '../engine/audioEngine';
 import { buildSongMidiBlob } from '../engine/midiExport';
+import { renderSongToWavBlob } from '../engine/wavExport';
 
 interface SongMakerProps {
   bpm: number;
@@ -103,6 +106,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
   const [rhymeWord, setRhymeWord] = useState('');
   const [showRhymeBox, setShowRhymeBox] = useState(false);
   const [riffSeed, setRiffSeed] = useState(0);
+  const [renderingWav, setRenderingWav] = useState(false);
 
   const selectedSection =
     song.sections.find((s) => s.id === selectedSectionId) ?? song.sections[0];
@@ -554,6 +558,28 @@ export const SongMaker: React.FC<SongMakerProps> = ({
           >
             <Download className="h-3.5 w-3.5" /> .MID
           </button>
+
+          <button
+            disabled={renderingWav}
+            onClick={async () => {
+              setRenderingWav(true);
+              try {
+                const blob = await renderSongToWavBlob({ ...song, bpm }, stringsMidi);
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${song.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'song'}.wav`;
+                a.click();
+                URL.revokeObjectURL(url);
+              } finally {
+                setRenderingWav(false);
+              }
+            }}
+            title="Render full song arrangement offline to .WAV audio"
+            className="flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" /> {renderingWav ? 'Rendering...' : '.WAV'}
+          </button>
         </div>
       </div>
 
@@ -726,18 +752,43 @@ export const SongMaker: React.FC<SongMakerProps> = ({
 
               {/* Editable Chords in Section */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
                   <span>Section Chords (Click to audition, × to remove)</span>
-                  {selectedSectionScale && (
-                    <button
-                      onClick={() =>
-                        onApplyScale(selectedSectionScale.rootPc, selectedSectionScale.scale.id)
-                      }
-                      className="text-sky-400 hover:underline cursor-pointer"
+                  <div className="flex items-center gap-2">
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const style = e.target.value as ReharmStyle;
+                        if (!style) return;
+                        updateSection(selectedSection.id, {
+                          chords: reharmonizeProgression(
+                            selectedSection.chords,
+                            style,
+                            song.keyRootPc,
+                            song.isMinorKey
+                          ),
+                        });
+                      }}
+                      className="rounded-md border border-white/[0.08] bg-zinc-950 px-2 py-0.5 text-[11px] text-amber-300 cursor-pointer"
                     >
-                      Map {selectedSectionScale.rootName} {selectedSectionScale.scale.name} on Neck
-                    </button>
-                  )}
+                      <option value="" disabled>
+                        Reharm Section ▾
+                      </option>
+                      <option value="jazz">Jazz (7ths/9ths/Sub)</option>
+                      <option value="neosoul">Neo-Soul (m9/dim7)</option>
+                      <option value="rock">Rock / Grunge (Slash/bVII)</option>
+                    </select>
+                    {selectedSectionScale && (
+                      <button
+                        onClick={() =>
+                          onApplyScale(selectedSectionScale.rootPc, selectedSectionScale.scale.id)
+                        }
+                        className="text-sky-400 hover:underline cursor-pointer"
+                      >
+                        Map {selectedSectionScale.rootName} {selectedSectionScale.scale.name} on Neck
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">

@@ -46,19 +46,19 @@ export const GuidePanel: React.FC = () => {
 
         <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-2">
           <div className="font-display text-sm font-bold text-sky-400 flex items-center gap-1.5">
-            <Drum className="h-4 w-4" /> 3. Song Maker, Riff TAB &amp; MIDI
+            <Drum className="h-4 w-4" /> 3. Song Maker, TAB Studio &amp; Exports
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            Arrange full songs in <strong>Song Maker</strong> with smart next-chord suggestions, live strumming/picking patterns, an 8-step section Riff Sequencer, syllable/rhyme lyric tools, and multi-track <code>.mid</code> DAW export.
+            Arrange full songs in <strong>Song Maker</strong> with <strong>Reharm</strong>, live strumming, lyrics/rhymes, <strong>.MID</strong> &amp; offline <strong>.WAV</strong> renders—or compose multi-bar riffs in <strong>TAB Studio</strong> and jam with <strong>Trade 4s</strong>.
           </p>
         </div>
 
         <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-2">
           <div className="font-display text-sm font-bold text-violet-400 flex items-center gap-1.5">
-            <Compass className="h-4 w-4" /> 4. Looper, FX &amp; Hum-to-Key
+            <Compass className="h-4 w-4" /> 4. Live Amp, Looper &amp; Ghost Click
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            Use <strong>Looper &amp; Practice</strong> for Pedalboard FX, quantized mic loop overdubbing, and Chord-Change Sight drills—or open <strong>Scale &amp; Key Finder</strong> to hum a melody into your mic and discover the key &amp; chords.
+            Use <strong>Looper &amp; Practice</strong> for Live Amp Sim + 3-Band EQ, Pedalboard FX, Audio Looper, Ghost Metronome, and 12-Key Mastery—or open <strong>Scale &amp; Key Finder</strong> for <strong>Hum-to-Key</strong>.
           </p>
         </div>
 

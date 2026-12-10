@@ -1089,8 +1089,21 @@ export function analyzeProgressionForScales(chordSymbols: string[]): ScaleMatch[
  */
 export interface ChordVoicing {
   name: string;
+  voicingType: 'Open / Standard' | 'Barre' | 'Drop-2' | 'Shell (1-3-7)' | 'Upper Triad';
   frets: (number | null)[]; // null = muted, 0 = open, >0 = fret
+  fingers: (number | null)[]; // 1=Index, 2=Middle, 3=Ring, 4=Pinky, null=open/mute
   baseFret: number;
+}
+
+function assignLeftHandFingers(frets: (number | null)[]): (number | null)[] {
+  const nonZero = frets.filter((f): f is number => f !== null && f > 0);
+  if (nonZero.length === 0) return frets.map(() => null);
+  const minF = Math.min(...nonZero);
+  return frets.map((f) => {
+    if (f === null || f === 0) return null;
+    const offset = f - minF;
+    return Math.min(4, offset + 1);
+  });
 }
 
 export function findChordVoicings(chordSymbol: string, stringsMidi: number[]): ChordVoicing[] {
@@ -1105,7 +1118,6 @@ export function findChordVoicings(chordSymbol: string, stringsMidi: number[]): C
     const maxF = start === 0 ? 4 : start + 3;
     const frets: (number | null)[] = new Array(stringsMidi.length).fill(null);
 
-    // Find lowest string with root (or bassPc) within window
     let bassString = -1;
     for (let s = 0; s < Math.min(3, stringsMidi.length); s++) {
       const openPc = mod12(stringsMidi[s]);
@@ -1121,7 +1133,6 @@ export function findChordVoicings(chordSymbol: string, stringsMidi: number[]): C
 
     if (bassString === -1) continue;
 
-    // Fill upper strings with nearest chord tones in window (preferring open 0 only if start === 0)
     const coveredPcs = new Set<number>([parsed.bassPc]);
     for (let s = bassString + 1; s < stringsMidi.length; s++) {
       const openPc = mod12(stringsMidi[s]);
@@ -1132,7 +1143,6 @@ export function findChordVoicings(chordSymbol: string, stringsMidi: number[]): C
       for (const f of candidates) {
         const pc = mod12(openPc + f);
         if (!targetPcs.has(pc)) continue;
-        // Prefer uncovered chord tones (especially 3rd and 7th)
         const uncoveredBonus = !coveredPcs.has(pc) ? 10 : 0;
         const distPenalty = Math.abs(f - (frets[s - 1] ?? start));
         const score = uncoveredBonus - distPenalty;
@@ -1147,7 +1157,6 @@ export function findChordVoicings(chordSymbol: string, stringsMidi: number[]): C
       }
     }
 
-    // Must cover at least root and 3rd (or 2 tones for power chord)
     const minCoverage = Math.min(targetPcs.size, 3);
     if (coveredPcs.size >= minCoverage) {
       const key = frets.map((f) => (f === null ? 'x' : f)).join('-');
@@ -1158,17 +1167,86 @@ export function findChordVoicings(chordSymbol: string, stringsMidi: number[]): C
         const maxNonZero = nonZero.length > 0 ? Math.max(...nonZero) : 0;
         if (maxNonZero - minNonZero <= 4) {
           voicings.push({
-            name: start === 0 ? 'Open Position' : `Fret ${minNonZero} Position`,
+            name: start === 0 ? 'Open Position' : `Fret ${minNonZero} Barre`,
+            voicingType: start === 0 ? 'Open / Standard' : 'Barre',
             frets,
+            fingers: assignLeftHandFingers(frets),
             baseFret: start === 0 ? 1 : minNonZero,
           });
         }
       }
     }
-    if (voicings.length >= 4) break;
+    if (voicings.length >= 3) break;
   }
 
-  return voicings;
+  // Generate a Jazz Shell Voicing (1 - 3 - 7 on bass + middle strings) if >= 5 strings
+  if (stringsMidi.length >= 5) {
+    const thirdIv = parsed.intervals.find((iv) => iv === 3 || iv === 4) ?? 4;
+    const seventhIv = parsed.intervals.find((iv) => iv === 9 || iv === 10 || iv === 11) ?? 7;
+    const shellPcs = [mod12(parsed.rootPc), mod12(parsed.rootPc + thirdIv), mod12(parsed.rootPc + seventhIv)];
+    for (const rootStr of [0, 1]) {
+      const rootFret = mod12(parsed.rootPc - mod12(stringsMidi[rootStr]));
+      if (rootFret < 1 || rootFret > 11) continue;
+      const frets: (number | null)[] = new Array(stringsMidi.length).fill(null);
+      frets[rootStr] = rootFret;
+      const nextStr1 = rootStr + 1;
+      const nextStr2 = rootStr + 2;
+      const f1 = Array.from({ length: 5 }, (_, d) => Math.max(0, rootFret - 2 + d)).find((f) =>
+        shellPcs.slice(1).includes(mod12(stringsMidi[nextStr1] + f))
+      );
+      const f2 = Array.from({ length: 5 }, (_, d) => Math.max(0, rootFret - 2 + d)).find((f) =>
+        shellPcs.slice(1).includes(mod12(stringsMidi[nextStr2] + f)) &&
+        mod12(stringsMidi[nextStr2] + f) !== (f1 !== undefined ? mod12(stringsMidi[nextStr1] + f1) : -1)
+      );
+      if (f1 !== undefined && f2 !== undefined) {
+        frets[nextStr1] = f1;
+        frets[nextStr2] = f2;
+        const nonZero = frets.filter((f): f is number => f !== null && f > 0);
+        const minNZ = nonZero.length > 0 ? Math.min(...nonZero) : 1;
+        voicings.push({
+          name: `Shell (1-3-7/5) @ f${minNZ}`,
+          voicingType: 'Shell (1-3-7)',
+          frets,
+          fingers: assignLeftHandFingers(frets),
+          baseFret: minNZ,
+        });
+        break;
+      }
+    }
+  }
+
+  // Generate an Upper Drop-2 / Triad Voicing on top 4 strings
+  if (stringsMidi.length >= 4) {
+    const topStart = stringsMidi.length - 4;
+    for (let start = 3; start <= 10; start += 2) {
+      const frets: (number | null)[] = new Array(stringsMidi.length).fill(null);
+      const covered = new Set<number>();
+      for (let s = topStart; s < stringsMidi.length; s++) {
+        const hit = [start, start + 1, start + 2, start + 3].find((f) => {
+          const pc = mod12(stringsMidi[s] + f);
+          return targetPcs.has(pc) && !covered.has(pc);
+        }) ?? [start, start + 1, start + 2, start + 3].find((f) => targetPcs.has(mod12(stringsMidi[s] + f)));
+        if (hit !== undefined) {
+          frets[s] = hit;
+          covered.add(mod12(stringsMidi[s] + hit));
+        }
+      }
+      if (covered.size >= Math.min(3, targetPcs.size)) {
+        const nonZero = frets.filter((f): f is number => f !== null && f > 0);
+        const minNZ = nonZero.length > 0 ? Math.min(...nonZero) : 1;
+        voicings.push({
+          name: `Drop-2 / Upper @ f${minNZ}`,
+          voicingType: parsed.intervals.length >= 4 ? 'Drop-2' : 'Upper Triad',
+          frets,
+          fingers: assignLeftHandFingers(frets),
+          baseFret: minNZ,
+        });
+        break;
+      }
+    }
+  }
+
+  return voicings.slice(0, 6);
 }
 
 /**
@@ -2153,4 +2231,71 @@ export function findRhymesForWord(input: string): { perfect: string[]; slant: st
     perfect: Array.from(perfectSet).slice(0, 14),
     slant: Array.from(slantSet).slice(0, 10),
   };
+}
+
+export type ReharmStyle = 'jazz' | 'neosoul' | 'rock';
+
+/**
+ * Reharmonization Lab: transforms any chord progression into Jazz, Neo-Soul, or Rock/Grunge flavor.
+ */
+export function reharmonizeProgression(
+  chords: string[],
+  style: ReharmStyle,
+  keyRootPc: number,
+  isMinorKey: boolean
+): string[] {
+  const flats = shouldUseFlats(keyRootPc, isMinorKey);
+  const out: string[] = [];
+
+  chords.forEach((sym, idx) => {
+    const parsed = parseChordSymbol(sym);
+    if (!parsed) {
+      out.push(sym);
+      return;
+    }
+    const rootStr = noteName(parsed.rootPc, flats);
+    const isMin = parsed.intervals.includes(3) && !parsed.intervals.includes(4);
+    const isDom = parsed.intervals.includes(4) && parsed.intervals.includes(10);
+    const semiFromKey = mod12(parsed.rootPc - keyRootPc);
+
+    if (style === 'jazz') {
+      if (isMin) {
+        out.push(`${rootStr}m7`);
+      } else if (semiFromKey === 7 || isDom) {
+        // Turn V into ii -> V -> or tritone sub on last chord
+        if (idx === chords.length - 1) {
+          out.push(`${noteName(keyRootPc + 1, true)}7`); // bII7 tritone sub
+        } else {
+          out.push(`${rootStr}9`);
+        }
+      } else {
+        out.push(`${rootStr}maj7`);
+      }
+    } else if (style === 'neosoul') {
+      if (isMin) {
+        out.push(`${rootStr}m9`);
+      } else if (semiFromKey === 7) {
+        out.push(`${rootStr}sus4`);
+      } else {
+        out.push(`${rootStr}maj7`);
+      }
+      // Insert chromatic passing diminished chord halfway if space allows
+      if (idx === 1 && chords.length <= 6) {
+        out.push(`${noteName(parsed.rootPc + 1, flats)}dim7`);
+      }
+    } else {
+      // Rock / Grunge modal interchange
+      if (idx === chords.length - 1 && !isMinorKey) {
+        out.push(noteName(keyRootPc + 10, flats)); // bVII rock cadence
+      } else if (semiFromKey === 7 && !isMin) {
+        out.push(`${rootStr}/${noteName(parsed.rootPc + 4, flats)}`); // V/3rd slash bass
+      } else if (isMin) {
+        out.push(`${rootStr}m7`);
+      } else {
+        out.push(`${rootStr}add9`);
+      }
+    }
+  });
+
+  return out;
 }

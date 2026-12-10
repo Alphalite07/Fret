@@ -116,13 +116,23 @@ const ChordDiagramCard: React.FC<{
           const relFret = fret - startFret + 1;
           if (relFret < 1 || relFret > 4) return null;
           const cy = 16 + (relFret - 0.5) * 17;
-          return <circle key={i} cx={x} cy={cy} r="5" fill="#f59e0b" stroke="#09090b" strokeWidth="1" />;
+          const finger = voicing.fingers[i];
+          return (
+            <g key={i}>
+              <circle cx={x} cy={cy} r="5.6" fill="#f59e0b" stroke="#09090b" strokeWidth="1" />
+              {finger !== null && (
+                <text x={x} y={cy + 2.5} textAnchor="middle" fill="#09090b" fontSize="7" fontFamily="monospace" fontWeight="bold">
+                  {finger}
+                </text>
+              )}
+            </g>
+          );
         })}
       </svg>
 
-      <div className="mt-1 flex items-center justify-between text-[10px] text-zinc-500">
-        <span>{voicing.name}</span>
-        <Volume2 className="h-3 w-3 text-emerald-400 opacity-70 group-hover:opacity-100" />
+      <div className="mt-1 flex items-center justify-between gap-1 text-[10px] text-zinc-500">
+        <span className="truncate text-amber-300/80 font-medium">{voicing.voicingType}</span>
+        <Volume2 className="h-3 w-3 text-emerald-400 opacity-70 group-hover:opacity-100 shrink-0" />
       </div>
     </button>
   );
@@ -301,7 +311,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                 Voicings for <span className="text-zinc-200">{activeChordSymbol}</span>
               </h4>
               {chordVoicings.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                   {chordVoicings.map((v, i) => (
                     <ChordDiagramCard
                       key={`${v.name}-${i}`}

@@ -88,12 +88,28 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 1. **Start from a Blueprint or Blank:** Load a full multi-section template (*90s Grunge Ballad*, *Modern Anthem*, *Full Blues-Rock Song*, *Neo-Soul*) or add sections (`Intro`, `Verse`, `Pre-Chorus`, `Chorus`, `Bridge`, `Guitar Solo`, `Outro`).
 2. **Use the Smart Next-Chord Suggester:** Filter by **Diatonic**, **Borrowed / Spice** (`bVI`, `bVII`, `iv`), **Secondary Dom** (`V7/vi`), or **Bass Voice-Lead** (`D/F#`, `G/B`)—click to audition or `+ Add` to your active section.
 3. **Section Riff Sequencer, Strumming & Lyrics:** Click **Auto-Fill Riff** to attach an 8-step melody track, pick an authentic strumming/picking pattern (`D-DU-UDU`, `P-I-M-A`, `Funk Chuck`), write lyrics with inline `[Am]` chords, check line syllable counts, and use **Rhyme Finder**.
-4. **Play Full Song & Export:** Press **Play Full Song** to hear drums, bass, strumming, and section riffs synced live to the Fretboard, or export `.txt` song sheets and multi-track **`.mid` MIDI files**.
+4. **Play Full Song & Export:** Press **Play Full Song** to hear drums, bass, strumming, and section riffs synced live to the Fretboard, or export `.txt` song sheets, multi-track **`.mid` MIDI files**, and offline **`.wav` audio renders**.
 
 ---
 
-## 8. Looper, Pedalboard FX & Chord Sight Trainer (`Looper & Practice` Room)
+## 8. Looper, Live Amp Sim, Ghost Click & Mastery (`Looper & Practice` Room)
 
-- **Studio Pedalboard FX:** Dial in Web Audio Overdrive, Analog Chorus, Stereo Delay, and Hall Reverb across all synth playback and looper layers.
+- **Live Guitar Amp Sim & Pedalboard FX:** Click **Plug In / Monitor** to route live mic/interface guitar through 3-Band EQ (`Bass / Mid / Treble`), Cabinet IR (`Clean Twin 2x12`, `Vintage 4x12`, `Acoustic`), Overdrive, Chorus, Stereo Delay, and Reverb.
 - **Live Audio Looper:** Choose `1`, `2`, or `4` bars synced to BPM and record/overdub real mic or audio-interface loops with layer mute and undo.
-- **Chord-Change Sight Trainer:** Pick a chord pack, enable **Auto-Ramp (+3 BPM)**, and drill fast chord changes against a live beat countdown.
+- **Ghost Metronome:** Mute 1 or 2 bars out of every 4 (`3+1` or `2+2`) and drill Quarter, Eighth, Triplet, or 16th subdivisions.
+- **Chord-Change Sight Trainer & 12-Key Mastery:** Drill chord transitions with Auto-Ramp (+3 BPM), check off mastered keys, and follow structured Blues / Shred / Neo-Soul / Songwriter routines.
+
+---
+
+## 9. Multitrack Scrolling TAB Studio (`TAB Studio` Room)
+
+- Switch to **`TAB Studio`** to compose 16-step or 32-step riffs across any instrument string count using the **Fret Brush (`0–22`)** and **Technique Brush** (`h` hammer, `p` pull, `/` slide, `b` bend, `~` vibrato, `x` palm mute).
+- Click **Generate Riff** to seed a scale-accurate riff, click **Play TAB** with **Loop**, or export clean ASCII TAB (`.txt`).
+
+---
+
+## 10. Trading 4s, Reharm, WebMIDI & Share Links
+
+- **Trading 4s (`Fretboard & Jam`):** Enable `Trade 4s` to alternate between AI-improvised phrases and open bars for your solo answer.
+- **One-Click Reharm:** Transform progressions in `Fretboard & Jam` or `Song Maker` into **Jazz**, **Neo-Soul**, or **Rock/Grunge** harmony instantly.
+- **WebMIDI & Shareable Links:** Plug in a MIDI controller/guitar to trigger notes live, or click **Share** in the top bar to copy a `#jam=...` URL encoding your current key, scale, tuning, BPM, and progression.

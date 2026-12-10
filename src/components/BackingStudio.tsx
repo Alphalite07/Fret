@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookmarkPlus,
+  Download,
   Drum,
   Lightbulb,
+  MessageSquare,
   Pause,
   Play,
   Plus,
@@ -15,17 +17,21 @@ import {
 import type {
   ProgressionBar,
   ProgressionPreset,
+  ReharmStyle,
   ScaleDefinition,
 } from '../engine/theory';
 import {
   PROGRESSION_PRESETS,
   analyzeProgressionForScales,
+  generateLickInWindow,
   getRomanForChord,
   mod12,
   parseChordSymbol,
+  reharmonizeProgression,
 } from '../engine/theory';
 import { DRUM_GROOVES, audioEngine } from '../engine/audioEngine';
 import type { DrumGroove } from '../engine/audioEngine';
+import { renderSongToWavBlob } from '../engine/wavExport';
 
 interface BackingStudioProps {
   bars: ProgressionBar[];
@@ -39,6 +45,7 @@ interface BackingStudioProps {
   onSelectScaleAndRoot: (rootPc: number, scaleId: string) => void;
   currentScale: ScaleDefinition;
   currentRootPc: number;
+  stringsMidi: number[];
   onAdvanceCagedIfEnabled: () => void;
 }
 
@@ -54,6 +61,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   onSelectScaleAndRoot,
   currentScale,
   currentRootPc,
+  stringsMidi,
   onAdvanceCagedIfEnabled,
 }) => {
   const [selectedPresetId, setSelectedPresetId] = useState<string>('black-pj');
@@ -77,7 +85,11 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   const [countInEnabled, setCountInEnabled] = useState(false);
   const [countInBeat, setCountInBeat] = useState<number | null>(null);
   const [speedTrainer, setSpeedTrainer] = useState(false);
-  const [timeSigBeats, setTimeSigBeats] = useState<4 | 3 | 6>(4);
+  const [timeSigBeats, setTimeSigBeats] = useState<number>(4);
+  const [swingPct, setSwingPct] = useState<number>(0);
+  const [tradingMode, setTradingMode] = useState<boolean>(false);
+  const [tradingTurn, setTradingTurn] = useState<'listen' | 'solo'>('listen');
+  const [renderingWav, setRenderingWav] = useState<boolean>(false);
 
   const [currentStep, setCurrentStep] = useState(0);
   const [currentBeat, setCurrentBeat] = useState(0);
@@ -106,6 +118,11 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
     muteComp,
     speedTrainer,
     timeSigBeats,
+    swingPct,
+    tradingMode,
+    currentRootPc,
+    currentScale,
+    stringsMidi,
   });
   const barIdxRef = useRef(activeBarIndex);
   const onAdvanceCagedRef = useRef(onAdvanceCagedIfEnabled);
@@ -125,6 +142,11 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
       muteComp,
       speedTrainer,
       timeSigBeats,
+      swingPct,
+      tradingMode,
+      currentRootPc,
+      currentScale,
+      stringsMidi,
     };
   }, [
     bars,
@@ -139,6 +161,11 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
     muteComp,
     speedTrainer,
     timeSigBeats,
+    swingPct,
+    tradingMode,
+    currentRootPc,
+    currentScale,
+    stringsMidi,
   ]);
 
   useEffect(() => {
@@ -231,6 +258,11 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
         muteComp: mC,
         speedTrainer: sTrainer,
         timeSigBeats: sigBeats,
+        swingPct: swPct,
+        tradingMode: tMode,
+        currentRootPc: cRoot,
+        currentScale: cScale,
+        stringsMidi: curStr,
       } = stateRef.current;
 
       if (curBars.length === 0) return;
@@ -243,13 +275,15 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
         const effectiveBeats = sigBeats === 4 ? activeBar.beats : sigBeats;
         const totalStepsInBar = Math.max(1, Math.round(effectiveBeats * stepsPerBeat));
         const gIdx = stepIndex % groove.stepsPerBar;
+        const swingDelay = stepIndex % 2 === 1 ? stepDurationSec * (swPct / 100) * 0.6 : 0;
+        const hitTime = nextNoteTime + swingDelay;
 
         if (!mD && dVol > 0) {
-          if (groove.kick[gIdx] > 0) audioEngine.playDrumHit('kick', groove.kick[gIdx], dVol, nextNoteTime);
-          if (groove.snare[gIdx] > 0) audioEngine.playDrumHit('snare', groove.snare[gIdx], dVol, nextNoteTime);
-          if (groove.hat[gIdx] > 0) audioEngine.playDrumHit('hat', groove.hat[gIdx], dVol, nextNoteTime);
+          if (groove.kick[gIdx] > 0) audioEngine.playDrumHit('kick', groove.kick[gIdx], dVol, hitTime);
+          if (groove.snare[gIdx] > 0) audioEngine.playDrumHit('snare', groove.snare[gIdx], dVol, hitTime);
+          if (groove.hat[gIdx] > 0) audioEngine.playDrumHit('hat', groove.hat[gIdx], dVol, hitTime);
           if (groove.openHat && groove.openHat[gIdx] > 0) {
-            audioEngine.playDrumHit('openhat', groove.openHat[gIdx], dVol, nextNoteTime);
+            audioEngine.playDrumHit('openhat', groove.openHat[gIdx], dVol, hitTime);
           }
         }
 
@@ -273,6 +307,29 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
           }
         }
 
+        // Trading 4s (Call & Response AI solo on even 2-bar windows)
+        const isAiTurn = Math.floor(localBarIndex / 2) % 2 === 0;
+        if (tMode && stepIndex === 0 && isAiTurn) {
+          const parsedCh = parseChordSymbol(activeBar.chord);
+          const phrase = generateLickInWindow(
+            cRoot,
+            cScale,
+            curStr,
+            4,
+            9,
+            'pentatonic-run',
+            parsedCh,
+            localBarIndex
+          );
+          const eighthDur = 60 / curBpm / 2;
+          phrase.slice(0, Math.min(6, effectiveBeats * 2)).forEach((st, pIdx) => {
+            const hit = st.hits[0];
+            if (hit) {
+              audioEngine.playGuitarNote(hit.midi, eighthDur * 1.4, 0.32, nextNoteTime + pIdx * eighthDur);
+            }
+          });
+        }
+
         if (!mB && bVol > 0) {
           const bToken = groove.bassPattern[gIdx % groove.bassPattern.length];
           if (bToken !== '-') {
@@ -283,7 +340,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
               if (bToken === '5') offset = 7;
               else if (bToken === '8') offset = 12;
               else if (bToken === '3') offset = parsed.intervals.includes(3) ? 3 : 4;
-              audioEngine.playBassNote(bassRoot + offset, stepDurationSec * 1.4, bVol, nextNoteTime);
+              audioEngine.playBassNote(bassRoot + offset, stepDurationSec * 1.4, bVol, hitTime);
             }
           }
         }
@@ -299,6 +356,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
           onChangeActiveBarIndex(uiBar);
           setCurrentStep(uiStep);
           setCurrentBeat(uiBeat);
+          if (tMode && isNewBar) setTradingTurn(isAiTurn ? 'listen' : 'solo');
           if (isNewBar) onAdvanceCagedRef.current();
           if (completedLoop) {
             onChangeBpmRef.current(Math.min(200, stateRef.current.bpm + 2));
@@ -423,14 +481,36 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
 
             <select
               value={timeSigBeats}
-              onChange={(e) => setTimeSigBeats(Number(e.target.value) as 4 | 3 | 6)}
+              onChange={(e) => setTimeSigBeats(Number(e.target.value))}
               title="Time Signature"
               className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 font-mono text-xs text-zinc-300 focus:outline-none"
             >
               <option value={4}>4/4</option>
               <option value={3}>3/4</option>
+              <option value={5}>5/4</option>
               <option value={6}>6/8</option>
+              <option value={7}>7/8</option>
+              <option value={12}>12/8</option>
             </select>
+
+            <button
+              onClick={() => setTradingMode((v) => !v)}
+              title="Trading 4s Call & Response solo partner"
+              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] transition cursor-pointer ${
+                tradingMode
+                  ? 'border-sky-400/50 bg-sky-500/15 text-sky-300'
+                  : 'border-white/[0.06] text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              <MessageSquare className="h-3 w-3" />
+              {tradingMode
+                ? isPlaying
+                  ? tradingTurn === 'listen'
+                    ? 'AI Call'
+                    : 'Your Turn'
+                  : 'Trade 4s'
+                : 'Trade 4s'}
+            </button>
 
             <button
               onClick={() => setCountInEnabled((v) => !v)}
@@ -496,6 +576,51 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
             >
               <BookmarkPlus className="h-3.5 w-3.5 text-amber-400" />
             </button>
+            <button
+              disabled={renderingWav}
+              onClick={async () => {
+                setRenderingWav(true);
+                try {
+                  const blob = await renderSongToWavBlob(
+                    {
+                      id: 'jam-wav',
+                      title: 'FretLab Jam',
+                      keyRootPc: currentRootPc,
+                      isMinorKey: currentScale.isMinorFeel,
+                      bpm,
+                      grooveId: selectedGrooveId,
+                      sections: [
+                        {
+                          id: 'j1',
+                          type: 'Verse',
+                          label: 'Jam',
+                          chords: bars.map((b) => b.chord),
+                          beatsPerChord: timeSigBeats === 6 || timeSigBeats === 12 ? 4 : timeSigBeats,
+                          repeats: 2,
+                          energy: 'medium',
+                          strumPatternId: 'pop-rock',
+                          lyrics: '',
+                        },
+                      ],
+                    },
+                    stringsMidi
+                  );
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `fretlab-jam-${bpm}bpm.wav`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                } finally {
+                  setRenderingWav(false);
+                }
+              }}
+              title="Render Backing Track to .WAV audio file"
+              className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1.5 text-xs text-emerald-300 hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {renderingWav ? '...' : 'WAV'}
+            </button>
           </div>
         </div>
 
@@ -512,6 +637,34 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
               >
                 {showRoman ? 'Hide Roman' : 'Show Roman'}
               </button>
+              <select
+                value=""
+                onChange={(e) => {
+                  const style = e.target.value as ReharmStyle;
+                  if (!style) return;
+                  const nextChords = reharmonizeProgression(
+                    bars.map((b) => b.chord),
+                    style,
+                    currentRootPc,
+                    currentScale.isMinorFeel
+                  );
+                  onChangeBars(
+                    nextChords.map((chord, idx) => ({
+                      id: `reh-${idx}-${Date.now()}`,
+                      chord,
+                      beats: bars[idx % bars.length]?.beats ?? 4,
+                    }))
+                  );
+                }}
+                className="rounded-md border border-white/[0.08] bg-zinc-950 px-2 py-0.5 text-[11px] text-amber-300 cursor-pointer"
+              >
+                <option value="" disabled>
+                  Reharm ▾
+                </option>
+                <option value="jazz">Jazz Reharm (7ths/9ths/Sub)</option>
+                <option value="neosoul">Neo-Soul Reharm (m9/dim7)</option>
+                <option value="rock">Rock / Grunge Reharm (bVII/Slash)</option>
+              </select>
             </div>
             <div className="flex items-center gap-1.5">
               <input
@@ -768,6 +921,22 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
             />
             <span className="w-8 text-right font-mono text-[10px] text-zinc-500">
               {metroVol === 0 ? 'OFF' : `${Math.round(metroVol * 100)}`}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <span className="w-14 shrink-0 text-[11px] text-zinc-500">Swing</span>
+            <input
+              type="range"
+              min={0}
+              max={60}
+              step={5}
+              value={swingPct}
+              onChange={(e) => setSwingPct(Number(e.target.value))}
+              className="flex-1 accent-sky-400"
+            />
+            <span className="w-8 text-right font-mono text-[10px] text-zinc-500">
+              {swingPct}%
             </span>
           </div>
         </div>

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
+  Check,
   Clock,
   Disc3,
   FileMusic,
   Guitar,
   HelpCircle,
   Layers,
+  Music4,
   Radio,
   Search,
+  Share2,
   Sparkles,
   Volume2,
 } from 'lucide-react';
@@ -42,8 +45,9 @@ import { GuidePanel } from './components/GuidePanel';
 import { ScaleFinderMachine } from './components/ScaleFinderMachine';
 import { SongMaker } from './components/SongMaker';
 import { PracticeLooper } from './components/PracticeLooper';
+import { TabStudio } from './components/TabStudio';
 
-type StudioRoom = 'jam' | 'song' | 'finder' | 'looper' | 'theory' | 'tuner' | 'guide';
+type StudioRoom = 'jam' | 'song' | 'tab' | 'finder' | 'looper' | 'theory' | 'tuner' | 'guide';
 
 const STUDIO_NAV: {
   id: StudioRoom;
@@ -52,24 +56,50 @@ const STUDIO_NAV: {
   icon: typeof Layers;
 }[] = [
   { id: 'jam', label: 'Fretboard & Jam', subtitle: 'Interactive neck, CAGED switcher, licks & backing studio', icon: Layers },
-  { id: 'song', label: 'Song Maker', subtitle: 'Multi-section arranger, smart harmony, riffs, lyrics & MIDI', icon: FileMusic },
+  { id: 'song', label: 'Song Maker', subtitle: 'Multi-section arranger, smart harmony, riffs, lyrics, .MID & .WAV', icon: FileMusic },
+  { id: 'tab', label: 'TAB Studio', subtitle: 'Multitrack scrolling guitar TAB editor & player', icon: Music4 },
   { id: 'finder', label: 'Scale & Key Finder', subtitle: 'Reverse neck finder, hum-to-key mic, Note & Arpeggio machines', icon: Search },
-  { id: 'looper', label: 'Looper & Practice', subtitle: 'Pedalboard FX, quantized audio looper & chord-change drill', icon: Disc3 },
-  { id: 'theory', label: 'Theory & Modes', subtitle: 'Diatonic chords, Circle of Fifths, modes drone, piano & quiz', icon: BookOpen },
+  { id: 'looper', label: 'Looper & Practice', subtitle: 'Live amp sim, pedalboard FX, looper, ghost click & mastery', icon: Disc3 },
+  { id: 'theory', label: 'Theory & Modes', subtitle: 'Drop-2/Shell chords, Circle of Fifths, modes drone, piano & quiz', icon: BookOpen },
   { id: 'tuner', label: 'Tuner & Rig', subtitle: 'Chromatic mic tuner, bass/ukulele/8-string & custom tunings', icon: Radio },
   { id: 'guide', label: 'Field Manual', subtitle: 'Complete workflow guide, CAGED switching & shortcuts', icon: HelpCircle },
 ];
 
+function parseInitialShareHash(): {
+  r?: number;
+  s?: string;
+  t?: string;
+  b?: number;
+  c?: string[];
+} {
+  try {
+    const hash = window.location.hash;
+    if (hash.startsWith('#jam=')) {
+      const json = decodeURIComponent(atob(hash.slice(5)));
+      return JSON.parse(json) as { r?: number; s?: string; t?: string; b?: number; c?: string[] };
+    }
+  } catch {
+    // ignore malformed URL hashes
+  }
+  return {};
+}
+
 export function App() {
+  const [initialShare] = useState(parseInitialShareHash);
   const [room, setRoom] = useState<StudioRoom>('jam');
 
   // Scale & Root State
-  const [rootPc, setRootPc] = useState<number>(4); // E
-  const [scaleId, setScaleId] = useState<string>('minor-pentatonic');
+  const [rootPc, setRootPc] = useState<number>(() =>
+    typeof initialShare.r === 'number' ? mod12(initialShare.r) : 4
+  );
+  const [scaleId, setScaleId] = useState<string>(() => initialShare.s ?? 'minor-pentatonic');
 
   // Tuning & Capo State
-  const [selectedTuningId, setSelectedTuningId] = useState<string>('standard');
-  const [stringsMidi, setStringsMidi] = useState<number[]>(TUNING_PRESETS[0].stringsMidi);
+  const initialTuning = initialShare.t
+    ? TUNING_PRESETS.find((p) => p.id === initialShare.t) ?? TUNING_PRESETS[0]
+    : TUNING_PRESETS[0];
+  const [selectedTuningId, setSelectedTuningId] = useState<string>(initialTuning.id);
+  const [stringsMidi, setStringsMidi] = useState<number[]>([...initialTuning.stringsMidi]);
   const [capo, setCapo] = useState<number>(0);
 
   // Fretboard CAGED & View State
@@ -82,21 +112,27 @@ export function App() {
   // Backing Track & Audio State
   const defaultPreset = PROGRESSION_PRESETS[0];
   const [bars, setBars] = useState<ProgressionBar[]>(() =>
-    defaultPreset.bars.map((b, idx) => ({
-      id: `init-${idx}`,
-      chord: b.chord,
-      beats: b.beats,
-    }))
+    Array.isArray(initialShare.c) && initialShare.c.length > 0
+      ? initialShare.c.map((ch, idx) => ({ id: `url-${idx}`, chord: ch, beats: 4 }))
+      : defaultPreset.bars.map((b, idx) => ({
+          id: `init-${idx}`,
+          chord: b.chord,
+          beats: b.beats,
+        }))
   );
   const [activeBarIndex, setActiveBarIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [bpm, setBpm] = useState<number>(defaultPreset.bpm);
+  const [bpm, setBpm] = useState<number>(() =>
+    typeof initialShare.b === 'number' ? initialShare.b : defaultPreset.bpm
+  );
   const [masterVol, setMasterVol] = useState<number>(0.8);
   const [guitarTone, setGuitarTone] = useState<GuitarTone>('clean');
   const [droneActive, setDroneActive] = useState<boolean>(false);
 
-  // Practice Timer
+  // Practice Timer & Hardware MIDI / Share state
   const [practiceSeconds, setPracticeSeconds] = useState<number>(0);
+  const [midiNoteLabel, setMidiNoteLabel] = useState<string | null>(null);
+  const [copiedShare, setCopiedShare] = useState<boolean>(false);
 
   // Live Chord Override when Song Maker plays
   const [songLiveState, setSongLiveState] = useState<{
@@ -104,6 +140,40 @@ export function App() {
     nextChord: string | null;
     barIdx: number;
   }>({ chord: null, nextChord: null, barIdx: 0 });
+
+  // WebMIDI hardware input listener
+  useEffect(() => {
+    const nav = navigator as unknown as {
+      requestMIDIAccess?: () => Promise<{
+        inputs: Map<string, { onmidimessage: ((ev: { data: Uint8Array }) => void) | null }>;
+      }>;
+    };
+    if (!nav.requestMIDIAccess) return;
+    let active = true;
+    nav
+      .requestMIDIAccess()
+      .then((access) => {
+        if (!active) return;
+        const bindInputs = () => {
+          access.inputs.forEach((input) => {
+            input.onmidimessage = (ev) => {
+              const [status, note, velocity] = ev.data;
+              if ((status & 0xf0) === 0x90 && velocity > 0) {
+                audioEngine.playGuitarNote(note, 0.9, Math.min(0.6, velocity / 127));
+                setMidiNoteLabel(noteName(mod12(note)));
+              }
+            };
+          });
+        };
+        bindInputs();
+      })
+      .catch(() => {
+        // WebMIDI unavailable or permission declined
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -341,6 +411,38 @@ export function App() {
               {selectedTuningId === 'custom' && <option value="custom">Custom Tuning</option>}
             </select>
 
+            {midiNoteLabel && (
+              <span className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 font-mono text-[11px] font-bold text-emerald-300">
+                MIDI: {midiNoteLabel}
+              </span>
+            )}
+
+            <button
+              onClick={() => {
+                const payload = btoa(
+                  encodeURIComponent(
+                    JSON.stringify({
+                      r: rootPc,
+                      s: scaleId,
+                      t: selectedTuningId,
+                      b: bpm,
+                      c: bars.map((x) => x.chord),
+                    })
+                  )
+                );
+                const nextUrl = `${window.location.origin}${window.location.pathname}#jam=${payload}`;
+                window.history.replaceState(null, '', `#jam=${payload}`);
+                void navigator.clipboard?.writeText(nextUrl);
+                setCopiedShare(true);
+                window.setTimeout(() => setCopiedShare(false), 1600);
+              }}
+              title="Copy shareable preset URL"
+              className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+            >
+              {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{copiedShare ? 'Copied' : 'Share'}</span>
+            </button>
+
             <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5">
               <Volume2 className="h-3.5 w-3.5 text-zinc-400" />
               <input
@@ -486,7 +588,18 @@ export function App() {
               onSelectScaleAndRoot={handleSelectScaleAndRoot}
               currentScale={currentScale}
               currentRootPc={rootPc}
+              stringsMidi={stringsMidi}
               onAdvanceCagedIfEnabled={handleAdvanceCagedIfEnabled}
+            />
+          )}
+
+          {room === 'tab' && (
+            <TabStudio
+              stringsMidi={stringsMidi}
+              rootPc={rootPc}
+              scale={currentScale}
+              bpm={bpm}
+              onChangeBpm={setBpm}
             />
           )}
 

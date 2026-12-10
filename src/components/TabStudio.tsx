@@ -27,6 +27,7 @@ interface TabStudioProps {
   scale: ScaleDefinition;
   bpm: number;
   onChangeBpm: (bpm: number) => void;
+  initialRiff?: { id: number; cells: { stringIndex: number; fret: number }[] } | null;
 }
 
 const ARTICULATIONS: { id: Articulation; label: string }[] = [
@@ -45,10 +46,19 @@ export const TabStudio: React.FC<TabStudioProps> = ({
   scale,
   bpm,
   onChangeBpm,
+  initialRiff,
 }) => {
-  const [stepsCount, setStepsCount] = useState<16 | 32>(16);
+  const [stepsCount, setStepsCount] = useState<16 | 32>(() =>
+    initialRiff && initialRiff.cells.length > 16 ? 32 : 16
+  );
   const [grid, setGrid] = useState<Map<string, TabCell>>(() => {
     const m = new Map<string, TabCell>();
+    if (initialRiff && initialRiff.cells.length > 0) {
+      initialRiff.cells.slice(0, 32).forEach((cell, stepIdx) => {
+        m.set(`${cell.stringIndex}-${stepIdx}`, { fret: cell.fret, art: '' });
+      });
+      return m;
+    }
     // Starter classic rock pentatonic riff
     m.set('0-0', { fret: 0, art: '' });
     m.set('2-2', { fret: 2, art: 'h' });

@@ -109,7 +109,17 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 
 ---
 
-## 10. Trading 4s, Reharm, WebMIDI & Share Links
+## 10. Live Sound AI (`Live Sound AI` Room)
+
+- **Live Note & Chord Detector:** Click **Start Sound Detection** to hear guitar, voice, or acoustic sound in real time with `Raw Instrument DSP` (noise suppression disabled for sustain). Choose `Auto Note/Chord`, `Chord Focus`, or `Single Note` — watch the **12-Bin Chromagram**, **Oscilloscope**, and **Live Neck Map** highlight every played tone.
+- **Sound-to-Progression Auto-Capturer:** Sustain each strummed chord for ~0.5s to lock a progression strip (`Am → F → C → G`), then click **Load into Jam & Backing** or **Open in Scale Finder**.
+- **Sound / Hum → TAB:** Open the `Sound / Hum → TAB` sub-tab, play or hum steady pitches to transcribe guitar TAB, preview with **Play TAB**, or click **Send to TAB Studio**.
+- **Clap / Tap → BPM:** Clap hands or tap your guitar body in `Clap / Tap → BPM` to measure tempo transients and click **Sync Studio BPM**.
+- **Harmony Echo & Pitch Match:** Enable **Call & Harmony Echo** for diatonic harmonic replies (`+Octave`, `3rd`, `5th`, `Triad`), or test accuracy on the **Hit the Target Pitch** challenge.
+
+---
+
+## 11. Trading 4s, Reharm, WebMIDI & Share Links
 
 - **Trading 4s (`Fretboard & Jam`):** Enable `Trade 4s` to alternate between AI-improvised phrases and open bars for your solo answer.
 - **One-Click Reharm:** Transform progressions in `Fretboard & Jam` or `Song Maker` into **Jazz**, **Neo-Soul**, or **Rock/Grunge** harmony instantly.

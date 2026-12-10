@@ -9,6 +9,7 @@ import {
   Guitar,
   HelpCircle,
   Layers,
+  Mic,
   Music4,
   Printer,
   QrCode,
@@ -51,8 +52,9 @@ import { ScaleFinderMachine } from './components/ScaleFinderMachine';
 import { SongMaker } from './components/SongMaker';
 import { PracticeLooper } from './components/PracticeLooper';
 import { TabStudio } from './components/TabStudio';
+import { LiveAudioLab } from './components/LiveAudioLab';
 
-type StudioRoom = 'jam' | 'song' | 'tab' | 'finder' | 'looper' | 'theory' | 'tuner' | 'guide';
+type StudioRoom = 'jam' | 'live' | 'song' | 'tab' | 'finder' | 'looper' | 'theory' | 'tuner' | 'guide';
 
 const STUDIO_NAV: {
   id: StudioRoom;
@@ -61,6 +63,7 @@ const STUDIO_NAV: {
   icon: typeof Layers;
 }[] = [
   { id: 'jam', label: 'Fretboard & Jam', subtitle: 'Interactive neck, CAGED switcher, licks & backing studio', icon: Layers },
+  { id: 'live', label: 'Live Sound AI', subtitle: 'Detect live chords, notes, TABs & BPM from sound/mic', icon: Mic },
   { id: 'song', label: 'Song Maker', subtitle: 'Multi-section arranger, smart harmony, riffs, lyrics, .MID & .WAV', icon: FileMusic },
   { id: 'tab', label: 'TAB Studio', subtitle: 'Multitrack scrolling guitar TAB editor & player', icon: Music4 },
   { id: 'finder', label: 'Scale & Key Finder', subtitle: 'Reverse neck finder, hum-to-key mic, Note & Arpeggio machines', icon: Search },
@@ -139,6 +142,11 @@ export function App() {
   const [midiNoteLabel, setMidiNoteLabel] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState<boolean>(false);
   const [shareModalUrl, setShareModalUrl] = useState<string | null>(null);
+  const [finderImport, setFinderImport] = useState<{ id: number; query: string } | null>(null);
+  const [tabImport, setTabImport] = useState<{
+    id: number;
+    cells: { stringIndex: number; fret: number }[];
+  } | null>(null);
 
   // Live Chord Override when Song Maker plays
   const [songLiveState, setSongLiveState] = useState<{
@@ -609,13 +617,45 @@ export function App() {
             />
           )}
 
-          {room === 'tab' && (
-            <TabStudio
+          {room === 'live' && (
+            <LiveAudioLab
               stringsMidi={stringsMidi}
               rootPc={rootPc}
               scale={currentScale}
               bpm={bpm}
               onChangeBpm={setBpm}
+              onSendChordsToJam={(chords, nextRoot, nextScaleId) => {
+                setBars(
+                  chords.map((c, idx) => ({
+                    id: `live-${Date.now()}-${idx}`,
+                    chord: c,
+                    beats: 4,
+                  }))
+                );
+                setActiveBarIndex(0);
+                handleSelectScaleAndRoot(nextRoot, nextScaleId);
+                setRoom('jam');
+              }}
+              onSendChordsToFinder={(query) => {
+                setFinderImport({ id: Date.now(), query });
+                setRoom('finder');
+              }}
+              onSendRiffToTabStudio={(cells) => {
+                setTabImport({ id: Date.now(), cells });
+                setRoom('tab');
+              }}
+            />
+          )}
+
+          {room === 'tab' && (
+            <TabStudio
+              key={tabImport ? `tab-${tabImport.id}` : 'tab-default'}
+              stringsMidi={stringsMidi}
+              rootPc={rootPc}
+              scale={currentScale}
+              bpm={bpm}
+              onChangeBpm={setBpm}
+              initialRiff={tabImport}
             />
           )}
 
@@ -639,8 +679,10 @@ export function App() {
 
           {room === 'finder' && (
             <ScaleFinderMachine
+              key={finderImport ? `finder-${finderImport.id}` : 'finder-default'}
               stringsMidi={stringsMidi}
               rootPc={rootPc}
+              initialChordQuery={finderImport?.query}
               onApplyScale={(r, sId) => {
                 handleSelectScaleAndRoot(r, sId);
                 setRoom('jam');

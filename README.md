@@ -56,26 +56,33 @@ Includes **New Variation**, **Pick & Fingers (`↓` / `↑` / `H` / `P` / `T` + 
 - **Smart Next-Chord Suggester & Lyrics Tools:** Diatonic, Borrowed, Secondary Dominant, and Slash Bass suggestions + live per-line syllable counter, inline `[Am]` chord badge preview, and offline Rhyme Finder.
 - **Export Everything:** Transpose an entire song (`-1`/`+1`), save locally, export `.txt` song sheets, export multi-track **`.MID`** files, render offline **`.WAV`** audio stems via `OfflineAudioContext`, or print **Clean PDF Sheets** (`@media print`).
 
-### 5. Multitrack Scrolling TAB Studio (`TAB Studio` Room)
+### 5. Live Sound AI Room (`Live Sound AI`)
+- **Real-Time Dual Note & Chord Detector:** Play a note, hum, or strum a chord into your mic — McLeod NSDF pitch detection identifies exact notes/octaves/cents while an `8192`-point FFT Chromagram identifies **14 chord qualities + slash bass chords** (`D/F#`) and illuminates matching frets live across your neck.
+- **Auto-Capture Chord Progressions:** Strum chord changes steadily and lock them into a progression (`Em → C → G → D`) with 1-click export to **Jam & Backing** or **Scale Finder**.
+- **Sound / Hum → Live Guitar TAB:** Sing, whistle, or play single notes to quantize riffs directly into multi-string guitar TAB and send straight into **TAB Studio**.
+- **Clap / Body-Tap → Studio BPM:** Clap or tap rhythms to detect tempo with live stability scoring and sync your entire studio BPM.
+- **Call & Harmony Echo + Pitch Match Trainer:** Play a note and hear harmonized diatonic `3rd / 5th / Triad` echoes, or drill intonated pitch accuracy (`±20¢`).
+
+### 6. Multitrack Scrolling TAB Studio (`TAB Studio` Room)
 - Interactive 16/32-step guitar TAB editor across all strings (`4`–`8` strings) with fret brush (`0–22`), articulation techniques (`h`, `p`, `/`, `b`, `~`, `x`), scale riff generator, live playhead, loop, and ASCII `.TXT` export.
 
-### 6. Scale & Key Finder (`Scale & Key Finder` Room)
+### 7. Scale & Key Finder (`Scale & Key Finder` Room)
 - **Reverse Scale & Chord Finder:** Click any frets on the interactive neck or note pills to reverse-identify exact chords and matching scales/keys with 1-click loading.
 - **Hum-to-Key / Melody Mic Transcriber:** Sing, hum, or play single notes into your mic to capture the melody, detect the matching key/scale, and suggest underlying guitar chords.
 - **Audio Transcriber & FFT Chord Detector:** Load MP3/WAV practice tracks with pitch-preserved **`0.5x–1.25x`** slowdown, waveform seek, **`A–B` looping**, and live **12-bin Chromagram Chord Recognition** from uploaded audio or microphone.
 - **Note Machine & Arpeggio Machine:** Drill fretboard note locations from memory or toggle custom intervals (`1`–`7`) across the Circle of Fifths.
 
-### 7. Looper, Live Amp Sim & Practice Drills (`Looper & Practice` Room)
+### 8. Looper, Live Amp Sim & Practice Drills (`Looper & Practice` Room)
 - **Live Guitar Amp Sim & Pedalboard FX:** Route live guitar/mic input through a 3-Band EQ (`Bass / Mid / Treble`), Cabinet Speaker Sim (`Clean Twin 2x12`, `Vintage 4x12`, `Acoustic`), Overdrive, Analog Chorus, Stereo Delay, and Hall Reverb.
 - **Quantized Live Audio Loop Station:** Record & overdub real mic/guitar layers (`1 / 2 / 4` bars synced to BPM) with layer mute, undo, and click.
 - **Ghost Metronome & Subdivision Trainer:** Practice internal timing with silent ghost bars (`3+1`, `2+2`) and subdivisions (`1/4`, `1/8`, `Triplets`, `1/16`).
 - **Chord-Change Sight Trainer, 12-Key Mastery Tracker & Routine Generator:** Drill chord switches with Auto-Ramp, track mastered keys, and follow structured Blues / Shred / Neo-Soul / Songwriter routines.
 
-### 8. Theory Lab, Circle of Fifths & Modes (`Theory & Modes` Room)
+### 9. Theory Lab, Circle of Fifths & Modes (`Theory & Modes` Room)
 - **Voicing Matrix with Fingerings:** Open, Barre, **Drop-2**, **Shell (`1-3-7`)**, and Upper Triad diagrams with suggested left-hand finger numbers (`1–4`).
 - **Interactive Circle of Fifths, Modes Brightness Spectrum + Drone, CAGED Atlas, 2-Octave Piano Sync, Treble-Clef Sight Reading Trainer (8vb staff ↔ 12-fret guitar neck) & Ear/Neck Quizzes.**
 
-### 9. Chromatic Tuner & Multi-Instrument Rig (`Tuner & Rig` Room)
+### 10. Chromatic Tuner & Multi-Instrument Rig (`Tuner & Rig` Room)
 - Real-time microphone autocorrelation pitch detector with cents needle & `A4` calibration (`432 / 440 / 444 Hz`).
 - 20+ tunings across **6/7/8-String Guitar**, **Baritone**, **4/5-String Bass**, **Ukulele**, and **Mandolin** + custom per-string pegs.
 

@@ -31,6 +31,7 @@ interface ScaleFinderMachineProps {
   stringsMidi: number[];
   rootPc: number;
   onApplyScale: (rootPc: number, scaleId: string) => void;
+  initialChordQuery?: string;
 }
 
 type MachineTab = 'reverse' | 'transcriber' | 'hum-melody' | 'note-machine' | 'arpeggio-machine';
@@ -39,6 +40,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
   stringsMidi,
   rootPc,
   onApplyScale,
+  initialChordQuery,
 }) => {
   const [tab, setTab] = useState<MachineTab>('reverse');
 
@@ -52,7 +54,9 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
     m.set('3-0', mod12(stringsMidi[3] ?? 55));
     return m;
   });
-  const [chordQueryText, setChordQueryText] = useState('E - A - C - D - Em');
+  const [chordQueryText, setChordQueryText] = useState(
+    () => initialChordQuery ?? 'E - A - C - D - Em'
+  );
 
   // 2. Note Machine State
   const [targetNotePc, setTargetNotePc] = useState<number>(4); // E

@@ -123,4 +123,4 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 
 - **Trading 4s (`Fretboard & Jam`):** Enable `Trade 4s` to alternate between AI-improvised phrases and open bars for your solo answer.
 - **One-Click Reharm:** Transform progressions in `Fretboard & Jam` or `Song Maker` into **Jazz**, **Neo-Soul**, or **Rock/Grunge** harmony instantly.
-- **WebMIDI & Shareable Links:** Plug in a MIDI controller/guitar to trigger notes live, or click **Share** in the top bar to copy a `#jam=...` URL encoding your current key, scale, tuning, BPM, and progression.
+- **WebMIDI, Offline QR & Print PDF:** Plug in a MIDI controller/guitar to trigger notes live, click **Share / QR** in the top bar for a scannable offline QR code + `#jam=...` URL encoding your key, scale, tuning, BPM, and progression, or click **Print** / **PDF** for clean white-paper chord & song sheets.

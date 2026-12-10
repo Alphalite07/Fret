@@ -1,6 +1,6 @@
 # FretLab Ultimate
 
-**An all-in-one minimalist guitar workstation** combining an interactive fretboard, chord-aware CAGED auto-switcher, 12-style lick & TAB generator, Web Audio drum/bass/chord backing studio, Hooktheory-style progression analyzer, Circle of Fifths, Modes drone trainer, Piano sync, and multi-tuning chromatic tuner.
+**An all-in-one minimalist guitar workstation** combining an interactive 24-fret CAGED fretboard & auto-switcher, **Live Sound AI** (real-time note/chord/progression/TAB/BPM mic detector), 12-style Lick & TAB generator (`↓/↑/H/P/T` & fingerings), Full **Song Maker** (reharm, lyrics/rhymes, `.MID` & `.WAV` export), **TAB Studio**, **Audio Transcriber**, **Live Amp Sim & Audio Looper**, **Scale & Key Finder**, **Treble-Clef Sight Reading**, Circle of Fifths, Modes drone, Piano sync, Offline QR share, Print PDF, and multi-instrument chromatic tuner.
 
 Available as:
 - **Web App & Standalone Offline HTML** (`release/FretLab-Standalone.html`)
@@ -133,5 +133,5 @@ cd android
 
 ## Tech Stack
 - **Frontend:** React 19, TypeScript, Tailwind CSS v4, Lucide Icons
-- **Audio & DSP:** Native Web Audio API synthesizer (drums, bass, chord comping, amp waveshaper, modal drone, autocorrelation pitch detection)
+- **Audio & DSP:** Native Web Audio API synthesizer (drums, bass, selectable backing voices, amp/cabinet waveshaper, modal drone), McLeod NSDF pitch detector, and `8192`-pt FFT Chromagram chord analyzer
 - **Packaging:** Vite + `vite-plugin-singlefile` (HTML), Electron + `electron-builder` (Windows `.exe`), Capacitor 9 (Android `.apk`)

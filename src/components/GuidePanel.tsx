@@ -55,7 +55,7 @@ export const GuidePanel: React.FC = () => {
 
         <div className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-4 space-y-2">
           <div className="font-display text-sm font-bold text-violet-400 flex items-center gap-1.5">
-            <Compass className="h-4 w-4" /> 4. Live Amp, Looper &amp; Ghost Click
+            <Compass className="h-4 w-4" /> 4. Live Sound AI, Looper &amp; Sight Reading
           </div>
           <p className="text-zinc-400 leading-relaxed">
             Use <strong>Live Sound AI</strong> to detect live notes, chords, progressions, riffs (<strong>Sound → TAB</strong>), <strong>Clap → BPM</strong>, and <strong>Harmony Echo</strong>; use <strong>Looper &amp; Practice</strong> for Live Amp Sim + Audio Looper; and open <strong>Theory &amp; Modes</strong> for <strong>Treble-Clef Sight Reading</strong>.

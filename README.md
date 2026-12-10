@@ -1,127 +1,193 @@
-# FretLab Ultimate
+<div align="center">
 
-**An all-in-one minimalist guitar workstation** combining an interactive 24-fret CAGED fretboard & auto-switcher, **Live Sound AI** (real-time note/chord/progression/TAB/BPM mic detector), 12-style Lick & TAB generator (`↓/↑/H/P/T` & fingerings), Full **Song Maker** (reharm, lyrics/rhymes, `.MID` & `.WAV` export), **TAB Studio**, **Audio Transcriber**, **Live Amp Sim & Audio Looper**, **Scale & Key Finder**, **Treble-Clef Sight Reading**, Circle of Fifths, Modes drone, Piano sync, Offline QR share, Print PDF, and multi-instrument chromatic tuner.
+# 🎸 FretLab Ultimate
 
-Available as:
-- **Web App & Standalone Offline HTML** (`release/FretLab-Standalone.html`)
-- **Windows Desktop App** (`release/FretLab-Ultimate-Portable.exe` via Electron)
-- **Android APK Project** (`android/` via Capacitor + GitHub Actions CI `.apk` builds)
+**An all-in-one minimalist guitar workstation, CAGED soloist, Live Sound AI, Song Maker & Web Audio backing studio.**
+
+[![React 19](https://img.shields.io/badge/React-19-09090b?style=flat-square&logo=react&logoColor=61dafb)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-Strict-09090b?style=flat-square&logo=typescript&logoColor=3178c6)](https://www.typescriptlang.org/)
+[![Web Audio DSP](https://img.shields.io/badge/Audio-Web%20Audio%20%2B%20FFT%20DSP-09090b?style=flat-square&logo=webaudio&logoColor=fbbf24)](#2-live-sound-ai--dsp-pipeline)
+[![Standalone HTML](https://img.shields.io/badge/Build-Offline%20HTML-09090b?style=flat-square&colorA=09090b&colorB=f59e0b)](#building--running-all-targets)
+[![Windows Portable EXE](https://img.shields.io/badge/Desktop-Windows%20.exe-09090b?style=flat-square&logo=electron&logoColor=34d399)](#building--running-all-targets)
+[![Android Capacitor](https://img.shields.io/badge/Mobile-Android%20APK-09090b?style=flat-square&logo=android&logoColor=3ddc84)](#building--running-all-targets)
+
+[Visual Gallery](#visual-studio-tour) · [Studio Architecture](#studio-architecture--signal-flow) · [CAGED Map](#caged-system--neck-legend) · [All 10 Rooms](#10-studio-rooms-at-a-glance) · [User Guide](docs/USER_GUIDE.md) · [Build Targets](#building--running-all-targets)
+
+<br />
+
+<img src="docs/screenshots/fretboard-jam.png" alt="FretLab Ultimate — Interactive CAGED Fretboard, Lick Generator & Backing Studio" width="100%" />
+
+</div>
 
 ---
 
-## Core Features
+## Visual Studio Tour
 
-### 1. Interactive Fretboard & CAGED System
-- **5 View Modes:** `Full Neck`, `CAGED`, `Bridge` (shows two adjacent shapes + shared overlap frets), `3NPS` (3-Notes-Per-String), and `Range` (custom fret bounds).
-- **6 Chord-Aware CAGED Auto-Switch Modes:**
-  - `Chord Voice-Lead (Nearest)`: Automatically moves to the CAGED shape of the *currently playing chord* closest to your hand position (minimal hand movement).
-  - `Chord Bridge (Curr → Next)`: Shows the active chord's CAGED shape **and** the upcoming chord's CAGED shape simultaneously with bridge overlap frets.
-  - `Chord Follow (Lock Shape)`: Tracks every chord across the neck using your chosen barre family (`C`, `A`, `G`, `E`, or `D`).
-  - `Chord Climb Neck`: Steps one shape higher on every chord change.
-  - `Cycle Scale C-A-G-E-D / Bar`: Cycles through all 5 scale positions bar by bar.
-  - `Off (Manual)`: Lock onto any chosen CAGED box.
-- **Tonic Minor vs Relative Major CAGED** toggle for minor keys.
-- **Capo (Frets 0–11) & Note Focus (`Neck Tools ▾`):** Renders a physical capo bar, filters by `Chord Arpeggio` or `Triads 1-2-3 / 2-3-4 / 3-4-5`, overlays a second comparison scale, flips strings, or cycles `15 / 22 / 24` frets.
-- **Chord Shape Overlay:** Highlights the underlying CAGED triad/chord shape inside each scale box.
-- **Amp Tone Engine:** Choose `Clean`, `Warm Jazz`, `Crunch`, or `Lead OD` for fretboard & lick playback.
-- **Built-in Fretboard Recorder (`Neck Tools ▾ → Record Riff`):** Record clicked fretboard notes into a custom phrase and play them back.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/live-sound-ai.png" alt="Live Sound AI Room" width="100%" />
+      <p align="center"><strong>Live Sound AI</strong><br /><sub>Dual McLeod NSDF pitch + 8192-pt FFT chord detector, live neck highlights, Sound-to-TAB &amp; Clap-to-BPM</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/song-maker.png" alt="Song Maker Room" width="100%" />
+      <p align="center"><strong>Complete Song Maker</strong><br /><sub>Multi-section arrangement, smart harmonic suggester, P-I-M-A strumming, lyrics &amp; MIDI/WAV export</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/sight-reading.png" alt="Treble-Clef Sight Reading Trainer" width="100%" />
+      <p align="center"><strong>Treble-Clef Sight Reading (8vb)</strong><br /><sub>Interactive 5-line notation with ledger lines mapped live to your 12-fret guitar neck</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/fretboard-jam.png" alt="Chord-Aware CAGED Soloist & Licks" width="100%" />
+      <p align="center"><strong>Chord-Aware CAGED Soloist</strong><br /><sub>Real-time voice-led boxes, borrowed chord-tone alerts, 12 lick styles, Pick &amp; Fingers TAB</sub></p>
+    </td>
+  </tr>
+</table>
 
-### 2. 12-Style Lick & TAB Generator
-Generate playable guitar TAB directly inside your active CAGED box or Bridge zone:
-1. **Pentatonic Box Run** (Rock / Blues)
-2. **CAGED Position Slide** (Bridge shift)
-3. **Sweep Arpeggio** (`1-3-5-7` chord outline)
-4. **Blues Bend & Resolve** (expressive tension → root)
-5. **Pedal-Tone Shred** (Neoclassical)
-6. **Legato 3NPS Sequence** (`h` / `p` phrasing)
-7. **String-Skipping Arpeggio** (Modern / Fusion)
-8. **Hendrix Double-Stops** (R&B / Soul)
-9. **Bebop Enclosure** (Jazz chromatic approach)
-10. **Hybrid Chicken-Pickin** (Country)
-11. **Two-Hand Tapping** (80s / Prog)
-12. **Wes Jazz Octaves** (Melodic octave dyads)
+---
 
-Includes **New Variation**, **Pick & Fingers (`↓` / `↑` / `H` / `P` / `T` + frets `0–4`)**, **Speed (`0.5x–1.25x`)**, **Loop**, and **Copy ASCII TAB**.
+## Studio Architecture & Signal Flow
 
-### 3. Backing Track, Drum Machine & Solo Coach (`Fretboard & Jam` Room)
-- **Hooktheory-Style Chord Timeline:** Click bars to audition chords and dynamically highlight that chord's target tones (`1-3-5-7`) on the fretboard as it plays. Toggle **Roman Numerals** (`I`, `IV`, `bVI`, `bVII`, etc.) or transform chords in 1 click with **Reharm** (`Jazz`, `Neo-Soul`, `Rock`).
-- **Auto-Detected Soloing Scales (Improvis.io Analyzer):** Paste or build any chord progression (e.g., `Am F C G`) and see ranked matching scales & modes with 1-click neck mapping.
-- **Trading 4s (Call & Response):** Toggle `Trade 4s` to alternate between AI-improvised solo phrases and open solo bars so you learn phrasing by ear.
-- **Built-in Web Audio Engine & `.WAV` Render:** 7 studio drum grooves, editable step sequencer, selectable **Backing Voices** (`Clean Guitar`, `Acoustic Steel`, `Rhodes EP`, `Rock Power 5ths`; `Fingered / Picked / Synth Sub` Bass), Swing % slider, Time Signatures (`4/4`, `3/4`, `5/4`, `6/8`, `7/8`, `12/8`), **4-Beat Count-In**, **Speed Ramp**, **Local Jam Saving**, **Offline QR Code + URL Sharing**, **Print / Save PDF**, **WebMIDI** input, and offline **`.WAV` Audio Export**.
+### 1. Cross-Room Ecosystem
+Every tool in FretLab shares a unified tuning, key, scale, chord timeline, and BPM clock—so ideas flow seamlessly from **hearing a sound** to **improvising**, **arranging**, and **exporting**.
 
-### 4. Full Song Maker & Arrangement Studio (`Song Maker` Room)
-- **Multi-Section Song Arranger:** Build complete songs with `Intro`, `Verse`, `Pre-Chorus`, `Chorus`, `Bridge`, `Guitar Solo`, and `Outro` sections, custom repeats (`×1/×2/×4`), energy levels, and section Reharmonization.
-- **Interactive Strum & Pick Audio Engine:** Each section's strumming/picking pattern (`D - D U - U D U`, `Ballad P-I-M-A`, `Funk Chuck`, `Reggae Skank`, `Boom-Chick`) drives realistic Web Audio downstrokes, upstrokes, muted chucks, and fingerpicked arpeggios.
-- **Per-Section Guitar Riff / TAB Sequencer:** Attach an 8-step clickable melody/riff track to each section (with `Auto-Fill Riff` in the section's top scale) that plays alongside your song and exports to MIDI & WAV.
-- **Smart Next-Chord Suggester & Lyrics Tools:** Diatonic, Borrowed, Secondary Dominant, and Slash Bass suggestions + live per-line syllable counter, inline `[Am]` chord badge preview, and offline Rhyme Finder.
-- **Export Everything:** Transpose an entire song (`-1`/`+1`), save locally, export `.txt` song sheets, export multi-track **`.MID`** files, render offline **`.WAV`** audio stems via `OfflineAudioContext`, or print **Clean PDF Sheets** (`@media print`).
+```mermaid
+flowchart LR
+    MIC["Live Sound AI<br/>(Chords / Riffs / Clap BPM)"] -->|Chords & Scale| JAM["Fretboard & Jam<br/>(CAGED + Licks + Backing)"]
+    MIC -->|Captured Riff| TAB["TAB Studio<br/>(16/32-Step Editor)"]
+    MIC -->|Chord Query| FIND["Scale & Key Finder<br/>(Reverse Neck + Transcriber)"]
+    MIC -->|Sync Tempo| CLK(["Global Studio BPM & Rig"])
+    FIND -->|Best Solo Scale| JAM
+    JAM <-->|Send Section / Sync Live Bar| SONG["Song Maker<br/>(Arranger, Lyrics, .MID/.WAV)"]
+    THEORY["Theory & Modes<br/>(Drop-2, Circle of 5ths, Sight Reading)"] <-->|Jump CAGED Box| JAM
+    LOOP["Looper & Practice<br/>(Live Amp Sim, Overdubs, Ghost Click)"] <--> CLK
+    TUNER["Tuner & Rig<br/>(20+ Tunings, Bass/Uke/7-8 Str)"] --> CLK
+```
 
-### 5. Live Sound AI Room (`Live Sound AI`)
-- **Real-Time Dual Note & Chord Detector:** Play a note, hum, or strum a chord into your mic — McLeod NSDF pitch detection identifies exact notes/octaves/cents while an `8192`-point FFT Chromagram identifies **14 chord qualities + slash bass chords** (`D/F#`) and illuminates matching frets live across your neck.
-- **Auto-Capture Chord Progressions:** Strum chord changes steadily and lock them into a progression (`Em → C → G → D`) with 1-click export to **Jam & Backing** or **Scale Finder**.
-- **Sound / Hum → Live Guitar TAB:** Sing, whistle, or play single notes to quantize riffs directly into multi-string guitar TAB and send straight into **TAB Studio**.
-- **Clap / Body-Tap → Studio BPM:** Clap or tap rhythms to detect tempo with live stability scoring and sync your entire studio BPM.
-- **Call & Harmony Echo + Pitch Match Trainer:** Play a note and hear harmonized diatonic `3rd / 5th / Triad` echoes, or drill intonated pitch accuracy (`±20¢`).
+### 2. Live Sound AI & DSP Pipeline
+Runs 100% locally in Web Audio with **zero cloud dependency** or external audio servers (`Raw Instrument DSP` bypasses browser AGC & noise gates to preserve natural acoustic guitar sustain).
 
-### 6. Multitrack Scrolling TAB Studio (`TAB Studio` Room)
-- Interactive 16/32-step guitar TAB editor across all strings (`4`–`8` strings) with fret brush (`0–22`), articulation techniques (`h`, `p`, `/`, `b`, `~`, `x`), scale riff generator, live playhead, loop, and ASCII `.TXT` export.
+```mermaid
+flowchart TD
+    IN["Mic / Audio Interface Input"] --> GATE["RMS Noise Gate + Level Meter"]
+    GATE --> NSDF["McLeod NSDF Pitch Detector<br/>(Sub-Sample Parabolic Interpolation)"]
+    GATE --> FFT["8192-pt FFT Chromagram<br/>(Weighted Bass + Harmonic Bins)"]
+    GATE --> FLUX["Percussive Energy Flux<br/>(Transient Onset Peaks)"]
 
-### 7. Scale & Key Finder (`Scale & Key Finder` Room)
-- **Reverse Scale & Chord Finder:** Click any frets on the interactive neck or note pills to reverse-identify exact chords and matching scales/keys with 1-click loading.
-- **Hum-to-Key / Melody Mic Transcriber:** Sing, hum, or play single notes into your mic to capture the melody, detect the matching key/scale, and suggest underlying guitar chords.
-- **Audio Transcriber & FFT Chord Detector:** Load MP3/WAV practice tracks with pitch-preserved **`0.5x–1.25x`** slowdown, waveform seek, **`A–B` looping**, and live **12-bin Chromagram Chord Recognition** from uploaded audio or microphone.
-- **Note Machine & Arpeggio Machine:** Drill fretboard note locations from memory or toggle custom intervals (`1`–`7`) across the Circle of Fifths.
+    NSDF --> NOTE["Single Note + Octaves + ±¢ Cents"]
+    NSDF --> QT["Quantized Guitar TAB Mapper"]
+    NSDF --> ECHO["Scale-Locked Harmony Echo<br/>(+Octave / 3rd / 5th / Triad)"]
+    FFT --> CHORD["14 Chord Qualities + Slash Bass<br/>(Sustained Chord Progression Capturer)"]
+    FLUX --> BPM["Median Clap / Tap BPM Engine"]
+```
 
-### 8. Looper, Live Amp Sim & Practice Drills (`Looper & Practice` Room)
-- **Live Guitar Amp Sim & Pedalboard FX:** Route live guitar/mic input through a 3-Band EQ (`Bass / Mid / Treble`), Cabinet Speaker Sim (`Clean Twin 2x12`, `Vintage 4x12`, `Acoustic`), Overdrive, Analog Chorus, Stereo Delay, and Hall Reverb.
-- **Quantized Live Audio Loop Station:** Record & overdub real mic/guitar layers (`1 / 2 / 4` bars synced to BPM) with layer mute, undo, and click.
-- **Ghost Metronome & Subdivision Trainer:** Practice internal timing with silent ghost bars (`3+1`, `2+2`) and subdivisions (`1/4`, `1/8`, `Triplets`, `1/16`).
-- **Chord-Change Sight Trainer, 12-Key Mastery Tracker & Routine Generator:** Drill chord switches with Auto-Ramp, track mastered keys, and follow structured Blues / Shred / Neo-Soul / Songwriter routines.
+---
 
-### 9. Theory Lab, Circle of Fifths & Modes (`Theory & Modes` Room)
-- **Voicing Matrix with Fingerings:** Open, Barre, **Drop-2**, **Shell (`1-3-7`)**, and Upper Triad diagrams with suggested left-hand finger numbers (`1–4`).
-- **Interactive Circle of Fifths, Modes Brightness Spectrum + Drone, CAGED Atlas, 2-Octave Piano Sync, Treble-Clef Sight Reading Trainer (8vb staff ↔ 12-fret guitar neck) & Ear/Neck Quizzes.**
+## 10 Studio Rooms at a Glance
 
-### 10. Chromatic Tuner & Multi-Instrument Rig (`Tuner & Rig` Room)
-- Real-time microphone autocorrelation pitch detector with cents needle & `A4` calibration (`432 / 440 / 444 Hz`).
-- 20+ tunings across **6/7/8-String Guitar**, **Baritone**, **4/5-String Bass**, **Ukulele**, and **Mandolin** + custom per-string pegs.
+| Room | Focus | Key Capabilities & Outputs |
+| :--- | :--- | :--- |
+| **1. Fretboard & Jam** | Soloing & Grooves | Interactive 24-fret neck, 6 CAGED auto-switch modes, 12 lick generators (`Pick & Fingers`), Hooktheory chord timeline, Improvis.io scale analyzer, `Trade 4s`, 7 drum grooves, selectable band voices, offline `.WAV` export |
+| **2. Live Sound AI** | Real-Time Listening | Live dual Note/Chord detector, 16-fret live highlight map, Auto Progression Capturer, `Sound / Hum → TAB`, `Clap / Tap → BPM`, Call & Harmony Echo, Target Pitch Match trainer |
+| **3. Song Maker** | Full Composition | `Intro / Verse / Pre-Chorus / Chorus / Bridge / Solo / Outro` blocks, Smart Next-Chord Suggester, Reharm (`Jazz / Neo-Soul / Rock`), interactive Strum & Pick patterns, per-section 8-step Riff Sequencer, Lyrics & Rhyme Finder, `.TXT`, `.MID`, `.WAV`, clean **Print PDF** |
+| **4. TAB Studio** | Riff Authoring | 16/32-step multitrack guitar TAB across `4–8` strings, Fret brush (`0–22`), techniques (`h p / b ~ x`), scale riff generator, live loop playback, ASCII export |
+| **5. Scale & Key Finder** | Discovery & Audio Study | Reverse fret-click chord & scale ID, Hum-to-Key mic recorder, **Audio Track Transcriber** (`0.5x–1.25x` pitch-preserved slowdown, waveform seek, `A–B` loop, FFT chords), Note Memory Drill, Arpeggio Machine |
+| **6. Looper & Practice** | Tone, Loops & Timing | **Live Guitar Amp Sim** (`3-Band EQ` + `Clean Twin / Vintage 4x12 / Acoustic` Cab + OD/Chorus/Delay/Reverb), `1/2/4`-bar quantized Audio Looper, Ghost Metronome (`3+1` / `2+2`), Chord-Change Sight Trainer, 12-Key Mastery tracker |
+| **7. Theory & Modes** | Harmony & Reading | Open / Barre / **Drop-2** / **Shell (`1-3-7`)** / Triad chord fingerings, interactive Circle of Fifths, Modes Brightness Spectrum + Modal Drone, CAGED Atlas, 2-Octave Piano Sync, **Treble-Clef Sight Reading (`8vb`)**, Ear & Neck Quizzes |
+| **8. Tuner & Rig** | Intonation & Setup | Real-time autocorrelation tuner (`±5¢` zone), `A4` calibration (`432 / 440 / 444 Hz`), `20+` presets (`6/7/8-string Guitar`, `Baritone`, `4/5-string Bass`, `Ukulele`, `Mandolin`) & per-string peg customization |
+| **9. Global Studio Bar** | Session & Sharing | Amp tone character (`Clean / Warm / Crunch / Lead OD`), Root+5th Modal Drone, Capo (`0–11`), WebMIDI hardware monitor, **Offline SVG QR Code** preset sharing (`#jam=...`), **Print / Save PDF** |
+| **10. Field Manual** | Built-in Docs | In-app quick reference card deck inside the workspace |
+
+---
+
+## CAGED System & Neck Legend
+
+Every scale and chord tiles infinitely up the fretboard through **five interlocking shapes** (`C → A → G → E → D → repeat +12 frets`):
+
+```text
+Fret:   0    1    2    3    4    5    6    7    8    9   10   11   12   13   14
+        ├────┼────┼────┼────┼────┼────┼────┼────┼────┼────┼────┼────┼────┼────┤
+E Key:  [=== E-Shape ===]
+             [=== D-Shape ===]
+                       [=== C-Shape ===]
+                                 [=== A-Shape ===]
+                                           [=== G-Shape ===]
+                                                     [=== E-Shape (+12fr) ===]
+```
+
+| Marker Color | Musical Role | When It Appears |
+| :---: | :--- | :--- |
+| 🟡 **Amber** | **Scale / Chord Root (`1`)** | Always anchors your tonal center & live pitch match |
+| 🟢 **Emerald** | **Active Chord Tones (`3, 5, 7`)** | Dynamically shifts on every chord change during backing playback |
+| 🔵 **Cyan** | **Borrowed Tone Alert** | Lights up chord tones *outside* the main scale (e.g., `G#` over `E` in an `Em` rock progression) |
+| 🟣 **Violet** | **Modal Color Tone** | Highlights signature scale notes (`#4` Lydian, `nat6` Dorian, `b7` Mixolydian, `b2` Phrygian) |
+| ⚫ **Dim Zinc** | **Diatonic Scale Tones** | Connecting passing notes inside your active CAGED, Bridge, or 3NPS box |
+
+---
+
+## Core Feature Breakdown
+
+### Interactive Fretboard, Auto-CAGED & 12 Lick Generators
+- **5 Neck Modes:** `Full Neck`, `CAGED`, `Bridge` *(adjacent boxes + overlap transition zone)*, `3NPS`, and custom `Range` (`15 / 22 / 24` frets, optional string flip & string-set triad isolation `1-2-3`, `2-3-4`, `3-4-5`).
+- **6 Chord-Aware Auto-Switch Modes:** `Chord Voice-Lead (Nearest)`, `Chord Bridge (Curr → Next)`, `Chord Follow (Lock Shape)`, `Chord Climb Neck`, `Cycle Scale C-A-G-E-D / Bar`, and manual lock.
+- **Licks & TAB Engine:** Generates playable TAB inside your active window with **`Pick & Fingers`** (`↓` / `↑` / `H` / `P` / `T` + fret fingers `0–4`), speed control (`0.5x–1.25x`), loop playback, and instant ASCII TAB copy.
+
+<details>
+<summary><strong>View all 12 Lick Generator Styles</strong></summary>
+
+| # | Style | Musical Focus | Feel / Badge |
+| :---: | :--- | :--- | :--- |
+| 1 | **Pentatonic Box Run** | Fluid ascending & descending box phrasing | `Rock / Blues` |
+| 2 | **CAGED Position Slide** | Diagonal middle-string slide across overlap frets | `Bridge` |
+| 3 | **Sweep Arpeggio** | Tight `1-3-5-7` chord outline across adjacent strings | `1-3-5-7` |
+| 4 | **Blues Bend & Resolve** | Expressive `b3 / b5` tension bend resolving to root | `Expressive` |
+| 5 | **Pedal-Tone Shred** | High pedal note alternating with descending scale tones | `Neoclassical` |
+| 6 | **Legato 3NPS Sequence** | Three-notes-per-string hammer-on & pull-off flow | `Hammer / Pull` |
+| 7 | **String-Skipping Arpeggio** | Wide-interval leaps skipping middle strings | `Modern / Fusion` |
+| 8 | **Hendrix Double-Stops** | Harmonized `3rds` & `4ths` played two strings together | `R&B / Soul` |
+| 9 | **Bebop Enclosure** | Chromatic half-step surround resolving to chord tones | `Jazz` |
+| 10 | **Hybrid Chicken-Pickin** | Snappy `6th` intervals & `b3 → 3` country twang | `Country` |
+| 11 | **Two-Hand Tapping** | Right-hand `5th` / octave tap pulling off to triad | `80s / Prog` |
+| 12 | **Wes Jazz Octaves** | Melodic octave dyads voiced across string pairs | `Octaves` |
+
+</details>
+
+### Backing Band, Song Maker & Offline Exports
+- **Selectable Band Voices:** Swap comping instruments (`Clean Guitar`, `Acoustic Steel`, `Rhodes EP`, `Rock Power 5ths`) and bass (`Fingered`, `Picked`, `Synth Sub`) across `4/4`, `3/4`, `5/4`, `6/8`, `7/8`, and `12/8` grooves with Swing %, Count-In, and Auto Speed Ramp.
+- **Song Maker Studio:** Chain `Intro → Verse → Pre-Chorus → Chorus → Bridge → Solo → Outro`, get **Diatonic / Borrowed / Secondary Dominant / Slash Bass** next-chord suggestions, write lyrics with live syllable counters & offline **Rhyme Finder**, and export `.TXT`, multi-track **`.MID`**, offline **`OfflineAudioContext` `.WAV`**, or **Print-Ready PDF Sheets**.
+- **Offline QR Sharing:** Generates Reed-Solomon SVG QR codes right in the browser (`src/engine/qrCode.ts`) encoding your exact key, scale, tuning, BPM, and chords via `#jam=...`.
 
 ---
 
 ## Keyboard Shortcuts
 
-| Key | Action |
-| --- | --- |
-| `Space` | Play / Stop backing track |
-| `[` / `]` | Previous / Next CAGED shape |
-| `←` / `→` | Jump Previous / Next chord bar |
+| Shortcut | Action |
+| :---: | :--- |
+| <kbd>Space</kbd> | Play / Stop backing track |
+| <kbd>[</kbd> / <kbd>]</kbd> | Step Previous / Next CAGED shape |
+| <kbd>←</kbd> / <kbd>→</kbd> | Jump Previous / Next chord bar |
 
 ---
 
 ## Building & Running All Targets
 
-See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for a complete walkthrough of guitar practice workflows.
+See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for step-by-step practice workflows across every room.
 
-### Development Server
-```bash
-npm install
-npm run dev
-```
+| Target | Command | Output |
+| :--- | :--- | :--- |
+| **Local Dev Server** | `npm install && npm run dev` | Hot-reloading web app (`localhost:5173`) |
+| **Single-File Offline HTML** | `npm run build:html` | `release/FretLab-Standalone.html` (double-click to run offline) |
+| **Windows Portable Desktop** | `npm run build:exe` | `release/FretLab-Ultimate-Portable.exe` (Electron portable build) |
+| **Android APK (Capacitor)** | `npm run cap:sync` | Syncs `android/` project (`./gradlew assembleDebug` or GitHub Actions CI) |
 
-### 1. Standalone Single-File HTML (No Server Required)
-Produces a single self-contained `release/FretLab-Standalone.html` that runs offline by double-clicking in any browser:
-```bash
-npm run build:html
-```
+<details>
+<summary><strong>Automated GitHub Actions CI & Android Local Build Commands</strong></summary>
 
-### 2. Windows Desktop Executable (`.exe`)
-Produces a portable Windows executable `release/FretLab-Ultimate-Portable.exe`:
-```bash
-npm run build:exe
-```
+Pushing to `main` automatically runs [`.github/workflows/build-targets.yml`](.github/workflows/build-targets.yml), which builds and uploads downloadable **HTML**, **Windows `.exe`**, and **Android `.apk`** artifacts.
 
-### 3. Android APK (`android/` Capacitor Project)
-Requires **JDK 17/21** and **Android SDK** locally (or use the included GitHub Actions workflow `.github/workflows/build-targets.yml`, which builds `.apk`, `.exe`, and `.html` automatically in the cloud on every push):
+To build the APK locally (requires **JDK 17/21** & **Android SDK**):
 ```bash
 npm run cap:sync
 cd android
@@ -129,9 +195,12 @@ cd android
 # Output: android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
+</details>
+
 ---
 
 ## Tech Stack
-- **Frontend:** React 19, TypeScript, Tailwind CSS v4, Lucide Icons
-- **Audio & DSP:** Native Web Audio API synthesizer (drums, bass, selectable backing voices, amp/cabinet waveshaper, modal drone), McLeod NSDF pitch detector, and `8192`-pt FFT Chromagram chord analyzer
-- **Packaging:** Vite + `vite-plugin-singlefile` (HTML), Electron + `electron-builder` (Windows `.exe`), Capacitor 9 (Android `.apk`)
+
+- **UI & Visualization:** React 19, TypeScript, Tailwind CSS v4, Lucide Icons, custom Vector SVG Fretboard / Treble Staff / QR Matrix
+- **Audio Synthesis & DSP:** Native Web Audio API synthesizer (`AudioEngine`), `OfflineAudioContext` `.WAV` renderer, standard `.MID` encoder, McLeod NSDF Pitch Detector, `8192`-pt FFT Chromagram & Onset BPM Detector
+- **Cross-Platform Packaging:** Vite (`vite-plugin-singlefile`), Electron + `electron-builder`, Capacitor 9 Android

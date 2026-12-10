@@ -82,6 +82,7 @@ export const TranscriberDeck: React.FC = () => {
   const micCtxRef = useRef<AudioContext | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
 
   const stopMicChroma = () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -100,10 +101,15 @@ export const TranscriberDeck: React.FC = () => {
   useEffect(() => {
     return () => {
       stopMicChroma();
-      if (audioUrl) URL.revokeObjectURL(audioUrl);
-      if (elemCtxRef.current) void elemCtxRef.current.close();
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
+      if (elemCtxRef.current && elemCtxRef.current.state !== 'closed') {
+        void elemCtxRef.current.close();
+      }
     };
-  }, [audioUrl]);
+  }, []);
 
   const computeChromaFromAnalyser = (analyser: AnalyserNode, sampleRate: number) => {
     const bins = new Uint8Array(analyser.frequencyBinCount);
@@ -197,14 +203,16 @@ export const TranscriberDeck: React.FC = () => {
   }, [peaks, currentTime, duration, loopA, loopB]);
 
   const handleFileUpload = async (file: File) => {
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
     const url = URL.createObjectURL(file);
+    blobUrlRef.current = url;
     setAudioUrl(url);
     setFileName(file.name);
     setLoopA(null);
     setLoopB(null);
     setAbLoopActive(false);
     setIsPlaying(false);
+    setCurrentTime(0);
 
     try {
       const arr = await file.arrayBuffer();
@@ -343,7 +351,11 @@ export const TranscriberDeck: React.FC = () => {
             ref={audioElRef}
             src={audioUrl}
             onEnded={() => setIsPlaying(false)}
-            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+            onLoadedMetadata={(e) => {
+              setDuration(e.currentTarget.duration);
+              e.currentTarget.playbackRate = speed;
+              (e.currentTarget as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
+            }}
           />
         )}
 

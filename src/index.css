@@ -107,7 +107,6 @@
     font-weight: 700 !important;
   }
 
-  button,
   select,
   input[type="range"] {
     display: none !important;

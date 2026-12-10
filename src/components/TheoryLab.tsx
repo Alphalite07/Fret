@@ -236,7 +236,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
     if (ok) {
       setSightFeedback({
         ok: true,
-        msg: `Exact pitch! Written ${midiToNoteName(sightTargetMidi + 12, preferFlats)} (sounds ${midiToNoteName(sightTargetMidi, preferFlats)}) — String ${sIdx + 1}, Fret ${fret}.`,
+        msg: `Exact pitch! Written ${midiToNoteName(sightTargetMidi + 12, preferFlats)} (sounds ${midiToNoteName(sightTargetMidi, preferFlats)}) — String ${stringsMidi.length - sIdx}, Fret ${fret}.`,
       });
     } else {
       const dir = clickedMidi < sightTargetMidi ? 'higher pitch' : 'lower pitch';
@@ -1017,7 +1017,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                           style={{ gridTemplateColumns: '76px repeat(13, minmax(0, 1fr))' }}
                         >
                           <div className="font-mono text-[11px] font-bold text-zinc-400 px-1">
-                            {sIdx + 1} ({noteName(openMidi, preferFlats)})
+                            {stringsMidi.length - sIdx} ({noteName(openMidi, preferFlats)})
                           </div>
                           {Array.from({ length: 13 }, (_, fret) => {
                             const midi = openMidi + fret;

@@ -644,11 +644,11 @@ class GuitarAudioEngine {
         filter.type = 'lowpass';
         filter.frequency.value = this.chordVoice === 'rhodes-ep' ? 2400 : 1400;
 
+        const safeEnd = t + Math.max(0.12, durationSec);
         const gain = ctx.createGain();
         gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(volume * 0.18, t + 0.03);
-        gain.gain.setTargetAtTime(volume * 0.11, t + 0.2, 0.25);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + durationSec);
+        gain.gain.linearRampToValueAtTime(volume * 0.18, t + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, safeEnd);
 
         osc.connect(filter);
         tine.connect(tineGain);
@@ -657,27 +657,29 @@ class GuitarAudioEngine {
         gain.connect(this.masterGain!);
         osc.start(t);
         tine.start(t);
-        osc.stop(t + durationSec + 0.05);
+        osc.stop(safeEnd + 0.04);
         tine.stop(t + 0.22);
       });
     } else if (this.chordVoice === 'acoustic-steel') {
       voicing.forEach((midi, i) => {
+        const startAt = t + i * 0.02;
+        const endAt = t + Math.max(i * 0.02 + 0.08, Math.min(1.6, durationSec));
         const osc = ctx.createOscillator();
         osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(midiToFreq(midi), t + i * 0.02);
+        osc.frequency.setValueAtTime(midiToFreq(midi), startAt);
         const hp = ctx.createBiquadFilter();
         hp.type = 'bandpass';
         hp.frequency.value = 1800;
         hp.Q.value = 0.7;
         const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, t + i * 0.02);
-        g.gain.linearRampToValueAtTime(volume * 0.2, t + i * 0.02 + 0.006);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(1.6, durationSec));
+        g.gain.setValueAtTime(0.0001, startAt);
+        g.gain.linearRampToValueAtTime(volume * 0.2, startAt + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, endAt);
         osc.connect(hp);
         hp.connect(g);
         g.connect(this.masterGain!);
-        osc.start(t + i * 0.02);
-        osc.stop(t + durationSec + 0.05);
+        osc.start(startAt);
+        osc.stop(endAt + 0.04);
       });
     } else if (style === 'arpeggio') {
       const step = Math.min(0.22, durationSec / Math.max(4, voicing.length));

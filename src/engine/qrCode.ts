@@ -50,26 +50,38 @@ function rsEncode(data: number[], ecLen: number): number[] {
   return res.slice(data.length);
 }
 
-// Single-block EC Level L capacities for Versions 1..10 (up to 271 bytes)
+// EC Level L capacities for Versions 1..13 (up to 425 UTF-8 bytes)
 const VERSION_SPECS: {
   ver: number;
   size: number;
+  dataCodewords: number;
   dataCap: number;
   ecPerBlock: number;
   blocks: number;
   align: number[];
 }[] = [
-  { ver: 1, size: 21, dataCap: 17, ecPerBlock: 7, blocks: 1, align: [] },
-  { ver: 2, size: 25, dataCap: 32, ecPerBlock: 10, blocks: 1, align: [6, 18] },
-  { ver: 3, size: 29, dataCap: 53, ecPerBlock: 15, blocks: 1, align: [6, 22] },
-  { ver: 4, size: 33, dataCap: 78, ecPerBlock: 20, blocks: 1, align: [6, 26] },
-  { ver: 5, size: 37, dataCap: 106, ecPerBlock: 26, blocks: 1, align: [6, 30] },
-  { ver: 6, size: 41, dataCap: 134, ecPerBlock: 18, blocks: 2, align: [6, 34] },
-  { ver: 7, size: 45, dataCap: 154, ecPerBlock: 20, blocks: 2, align: [6, 22, 38] },
-  { ver: 8, size: 49, dataCap: 192, ecPerBlock: 24, blocks: 2, align: [6, 24, 42] },
-  { ver: 9, size: 53, dataCap: 230, ecPerBlock: 30, blocks: 2, align: [6, 26, 46] },
-  { ver: 10, size: 57, dataCap: 271, ecPerBlock: 18, blocks: 4, align: [6, 28, 50] },
+  { ver: 1, size: 21, dataCodewords: 19, dataCap: 17, ecPerBlock: 7, blocks: 1, align: [] },
+  { ver: 2, size: 25, dataCodewords: 34, dataCap: 32, ecPerBlock: 10, blocks: 1, align: [6, 18] },
+  { ver: 3, size: 29, dataCodewords: 55, dataCap: 53, ecPerBlock: 15, blocks: 1, align: [6, 22] },
+  { ver: 4, size: 33, dataCodewords: 80, dataCap: 78, ecPerBlock: 20, blocks: 1, align: [6, 26] },
+  { ver: 5, size: 37, dataCodewords: 108, dataCap: 106, ecPerBlock: 26, blocks: 1, align: [6, 30] },
+  { ver: 6, size: 41, dataCodewords: 136, dataCap: 134, ecPerBlock: 18, blocks: 2, align: [6, 34] },
+  { ver: 7, size: 45, dataCodewords: 156, dataCap: 154, ecPerBlock: 20, blocks: 2, align: [6, 22, 38] },
+  { ver: 8, size: 49, dataCodewords: 194, dataCap: 192, ecPerBlock: 24, blocks: 2, align: [6, 24, 42] },
+  { ver: 9, size: 53, dataCodewords: 232, dataCap: 230, ecPerBlock: 30, blocks: 2, align: [6, 26, 46] },
+  { ver: 10, size: 57, dataCodewords: 274, dataCap: 271, ecPerBlock: 18, blocks: 4, align: [6, 28, 50] },
+  { ver: 11, size: 61, dataCodewords: 324, dataCap: 321, ecPerBlock: 20, blocks: 4, align: [6, 30, 54] },
+  { ver: 12, size: 65, dataCodewords: 370, dataCap: 367, ecPerBlock: 24, blocks: 4, align: [6, 32, 58] },
+  { ver: 13, size: 69, dataCodewords: 428, dataCap: 425, ecPerBlock: 26, blocks: 4, align: [6, 34, 62] },
 ];
+
+function computeVersionInfoBch(ver: number): number {
+  let d = ver << 12;
+  for (let i = 17; i >= 12; i--) {
+    if ((d >> i) & 1) d ^= 0x1f25 << (i - 12);
+  }
+  return (ver << 12) | d;
+}
 
 export function generateQrMatrix(text: string): boolean[][] {
   const utf8 = Array.from(new TextEncoder().encode(text));
@@ -88,23 +100,8 @@ export function generateQrMatrix(text: string): boolean[][] {
   pushBits(payload.length, spec.ver >= 10 ? 16 : 8);
   payload.forEach((b) => pushBits(b, 8));
 
-  const totalDataBits = (spec.ver >= 10 ? spec.dataCap + 3 : spec.dataCap + 2) * 8;
-  // Exact total data codewords per version (Level L)
-  const exactDataCodewords: Record<number, number> = {
-    1: 19,
-    2: 34,
-    3: 55,
-    4: 80,
-    5: 108,
-    6: 136,
-    7: 156,
-    8: 194,
-    9: 232,
-    10: 274,
-  };
-  const targetBytes = exactDataCodewords[spec.ver];
+  const targetBytes = spec.dataCodewords;
   const targetBits = targetBytes * 8;
-  void totalDataBits;
 
   for (let i = 0; i < 4 && bits.length < targetBits; i++) bits.push(0);
   while (bits.length % 8 !== 0) bits.push(0);
@@ -244,8 +241,9 @@ export function generateQrMatrix(text: string): boolean[][] {
   // Write Format Info for EC Level L (01) + Mask 0 (000) -> 15-bit BCH: 111011111000100
   const fmt = 0b111011111000100;
   const fmtBits = Array.from({ length: 15 }, (_, i) => ((fmt >> (14 - i)) & 1) === 1);
-  const topLeftR = [0, 1, 2, 3, 4, 5, 7, 8, 8, 8, 8, 8, 8, 8, 8];
-  const topLeftC = [8, 8, 8, 8, 8, 8, 8, 8, 7, 5, 4, 3, 2, 1, 0];
+  // Top-left reads MSB (bit 14) from (8, 0) inward to (8, 8) then up to (0, 8)
+  const topLeftR = [8, 8, 8, 8, 8, 8, 8, 8, 7, 5, 4, 3, 2, 1, 0];
+  const topLeftC = [0, 1, 2, 3, 4, 5, 7, 8, 8, 8, 8, 8, 8, 8, 8];
   for (let i = 0; i < 15; i++) {
     mat[topLeftR[i]][topLeftC[i]] = fmtBits[i];
     if (i < 7) mat[n - 1 - i][8] = fmtBits[i];
@@ -253,13 +251,7 @@ export function generateQrMatrix(text: string): boolean[][] {
   }
 
   if (spec.ver >= 7) {
-    const versionBits: Record<number, number> = {
-      7: 0x07c94,
-      8: 0x085bc,
-      9: 0x09a99,
-      10: 0x0a4d3,
-    };
-    const vInfo = versionBits[spec.ver] ?? 0;
+    const vInfo = computeVersionInfoBch(spec.ver);
     for (let i = 0; i < 18; i++) {
       const dark = ((vInfo >> i) & 1) === 1;
       const r = Math.floor(i / 3);

@@ -510,7 +510,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="no-print flex flex-wrap items-center gap-1.5">
           <select
             value=""
             onChange={(e) => {

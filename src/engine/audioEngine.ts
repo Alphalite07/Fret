@@ -96,6 +96,8 @@ export const DRUM_GROOVES: DrumGroove[] = [
 ];
 
 export type GuitarTone = 'clean' | 'warm' | 'crunch' | 'lead';
+export type ChordVoice = 'clean-elec' | 'acoustic-steel' | 'rhodes-ep' | 'rock-power';
+export type BassVoice = 'finger' | 'picked' | 'synth-sub';
 
 export interface PedalboardState {
   drive: number;     // 0..1
@@ -125,6 +127,8 @@ class GuitarAudioEngine {
   private fxReverbWet: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private guitarTone: GuitarTone = 'clean';
+  private chordVoice: ChordVoice = 'clean-elec';
+  private bassVoice: BassVoice = 'finger';
   private liveAmpNodes: {
     stream: MediaStream;
     source: MediaStreamAudioSourceNode;
@@ -349,6 +353,14 @@ class GuitarAudioEngine {
 
   public setGuitarTone(tone: GuitarTone) {
     this.guitarTone = tone;
+  }
+
+  public setChordVoice(voice: ChordVoice) {
+    this.chordVoice = voice;
+  }
+
+  public setBassVoice(voice: BassVoice) {
+    this.bassVoice = voice;
   }
 
   private makeDriveCurve(amount: number): Float32Array<ArrayBuffer> {
@@ -605,32 +617,66 @@ class GuitarAudioEngine {
 
     // Build voicing around C3 (48) .. C5 (72)
     const rootMidi = 48 + mod12(parsed.rootPc);
-    const voicing = parsed.intervals.map((iv, idx) => {
+    let voicing = parsed.intervals.map((iv, idx) => {
       let m = rootMidi + iv;
       if (idx > 0 && m < rootMidi + 3) m += 12;
       return m;
     });
 
-    if (style === 'pad') {
+    if (this.chordVoice === 'rock-power') {
+      voicing = [rootMidi - 12, rootMidi - 5, rootMidi];
+    }
+
+    if (style === 'pad' || this.chordVoice === 'rhodes-ep') {
       voicing.forEach((midi) => {
         const osc = ctx.createOscillator();
-        osc.type = 'triangle';
+        osc.type = this.chordVoice === 'rhodes-ep' ? 'sine' : 'triangle';
         osc.frequency.setValueAtTime(midiToFreq(midi), t);
+
+        const tine = ctx.createOscillator();
+        tine.type = 'triangle';
+        tine.frequency.setValueAtTime(midiToFreq(midi) * 2, t);
+        const tineGain = ctx.createGain();
+        tineGain.gain.setValueAtTime(this.chordVoice === 'rhodes-ep' ? volume * 0.14 : 0.0001, t);
+        tineGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
 
         const filter = ctx.createBiquadFilter();
         filter.type = 'lowpass';
-        filter.frequency.value = 1400;
+        filter.frequency.value = this.chordVoice === 'rhodes-ep' ? 2400 : 1400;
 
         const gain = ctx.createGain();
         gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(volume * 0.16, t + 0.06);
+        gain.gain.linearRampToValueAtTime(volume * 0.18, t + 0.03);
         gain.gain.setTargetAtTime(volume * 0.11, t + 0.2, 0.25);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + durationSec);
 
         osc.connect(filter);
+        tine.connect(tineGain);
+        tineGain.connect(filter);
         filter.connect(gain);
         gain.connect(this.masterGain!);
         osc.start(t);
+        tine.start(t);
+        osc.stop(t + durationSec + 0.05);
+        tine.stop(t + 0.22);
+      });
+    } else if (this.chordVoice === 'acoustic-steel') {
+      voicing.forEach((midi, i) => {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(midiToFreq(midi), t + i * 0.02);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'bandpass';
+        hp.frequency.value = 1800;
+        hp.Q.value = 0.7;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t + i * 0.02);
+        g.gain.linearRampToValueAtTime(volume * 0.2, t + i * 0.02 + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(1.6, durationSec));
+        osc.connect(hp);
+        hp.connect(g);
+        g.connect(this.masterGain!);
+        osc.start(t + i * 0.02);
         osc.stop(t + durationSec + 0.05);
       });
     } else if (style === 'arpeggio') {
@@ -652,7 +698,7 @@ class GuitarAudioEngine {
     const freq = midiToFreq(midi);
 
     const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
+    osc.type = this.bassVoice === 'synth-sub' ? 'triangle' : 'sawtooth';
     osc.frequency.setValueAtTime(freq, t);
 
     const sub = ctx.createOscillator();
@@ -661,12 +707,13 @@ class GuitarAudioEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(650, t);
-    filter.frequency.exponentialRampToValueAtTime(180, t + Math.min(0.25, durationSec));
+    const startCut = this.bassVoice === 'picked' ? 1450 : this.bassVoice === 'synth-sub' ? 380 : 650;
+    filter.frequency.setValueAtTime(startCut, t);
+    filter.frequency.exponentialRampToValueAtTime(160, t + Math.min(0.25, durationSec));
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(volume * 0.42, t + 0.01);
+    gain.gain.linearRampToValueAtTime(volume * 0.44, t + (this.bassVoice === 'picked' ? 0.004 : 0.012));
     gain.gain.exponentialRampToValueAtTime(0.0001, t + durationSec);
 
     osc.connect(filter);

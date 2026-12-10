@@ -6,6 +6,7 @@ import {
   Compass,
   Ear,
   Grid,
+  Music,
   Sparkles,
   Volume2,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import {
   findChordVoicings,
   getCagedWindows,
   getDiatonicChords,
+  midiToNoteName,
   mod12,
   noteName,
   shouldUseFlats,
@@ -147,7 +149,17 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
   droneActive,
   onToggleDrone,
 }) => {
-  const [subTab, setSubTab] = useState<'chords' | 'circle' | 'modes' | 'caged' | 'piano' | 'trainer'>('chords');
+  const [subTab, setSubTab] = useState<
+    'chords' | 'circle' | 'modes' | 'caged' | 'piano' | 'sight' | 'trainer'
+  >('chords');
+  const [sightTargetMidi, setSightTargetMidi] = useState<number>(52);
+  const [sightAccidentals, setSightAccidentals] = useState<boolean>(false);
+  const [sightShowLabels, setSightShowLabels] = useState<boolean>(false);
+  const [sightStreak, setSightStreak] = useState<{ hit: number; total: number }>({
+    hit: 0,
+    total: 0,
+  });
+  const [sightFeedback, setSightFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [customChordQuery, setCustomChordQuery] = useState('');
   const [selectedChordIdx, setSelectedChordIdx] = useState(0);
 
@@ -196,6 +208,45 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
     playEarPrompt(next);
   };
 
+  const nextSightQuestion = () => {
+    const lowMidi = Math.min(...stringsMidi);
+    const highMidi = Math.max(...stringsMidi) + 12;
+    const diatonicPcs = new Set([0, 2, 4, 5, 7, 9, 11]);
+    const candidates: number[] = [];
+    for (let m = lowMidi; m <= highMidi; m++) {
+      if (sightAccidentals || diatonicPcs.has(mod12(m))) {
+        candidates.push(m);
+      }
+    }
+    const pool = candidates.length > 0 ? candidates : [52];
+    let picked = pool[Math.floor(Math.random() * pool.length)];
+    if (pool.length > 1 && picked === sightTargetMidi) {
+      picked = pool[(pool.indexOf(picked) + 1) % pool.length];
+    }
+    setSightTargetMidi(picked);
+    setSightFeedback(null);
+    audioEngine.playGuitarNote(picked, 1.0, 0.36);
+  };
+
+  const handleSightFretClick = (sIdx: number, fret: number) => {
+    const clickedMidi = stringsMidi[sIdx] + fret;
+    audioEngine.playGuitarNote(clickedMidi, 0.9, 0.42);
+    const ok = clickedMidi === sightTargetMidi;
+    setSightStreak((prev) => ({ hit: prev.hit + (ok ? 1 : 0), total: prev.total + 1 }));
+    if (ok) {
+      setSightFeedback({
+        ok: true,
+        msg: `Exact pitch! Written ${midiToNoteName(sightTargetMidi + 12, preferFlats)} (sounds ${midiToNoteName(sightTargetMidi, preferFlats)}) — String ${sIdx + 1}, Fret ${fret}.`,
+      });
+    } else {
+      const dir = clickedMidi < sightTargetMidi ? 'higher pitch' : 'lower pitch';
+      setSightFeedback({
+        ok: false,
+        msg: `Clicked ${midiToNoteName(clickedMidi, preferFlats)} (written ${midiToNoteName(clickedMidi + 12, preferFlats)}). Target is ${dir}.`,
+      });
+    }
+  };
+
   const nextFretQuestion = () => {
     const sIdx = Math.floor(Math.random() * stringsMidi.length);
     const fret = Math.floor(Math.random() * 13);
@@ -220,6 +271,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
               { id: 'modes', label: 'Modes Spectrum', icon: Sparkles },
               { id: 'caged', label: 'CAGED Atlas', icon: BookOpen },
               { id: 'piano', label: 'Piano Sync', icon: Grid },
+              { id: 'sight', label: 'Sight Reading', icon: Music },
               { id: 'trainer', label: 'Ear & Neck Quiz', icon: Ear },
             ] as const
           ).map((tab) => {
@@ -738,6 +790,262 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
             </div>
           </div>
         )}
+
+        {/* TAB 6: TREBLE-CLEF SIGHT-READING TRAINER */}
+        {subTab === 'sight' && (() => {
+          const writtenMidi = sightTargetMidi + 12;
+          const oct = Math.floor(writtenMidi / 12) - 1;
+          const pc = mod12(writtenMidi);
+          const sharpMap: Record<number, [number, string | null]> = {
+            0: [0, null], 1: [0, '#'], 2: [1, null], 3: [1, '#'], 4: [2, null], 5: [3, null],
+            6: [3, '#'], 7: [4, null], 8: [4, '#'], 9: [5, null], 10: [5, '#'], 11: [6, null],
+          };
+          const flatMap: Record<number, [number, string | null]> = {
+            0: [0, null], 1: [1, 'b'], 2: [1, null], 3: [2, 'b'], 4: [2, null], 5: [3, null],
+            6: [4, 'b'], 7: [4, null], 8: [5, 'b'], 9: [5, null], 10: [6, 'b'], 11: [6, null],
+          };
+          const [letterIdx, accidental] = (preferFlats ? flatMap : sharpMap)[pc];
+          const absStep = oct * 7 + letterIdx;
+          // E4 (octave 4, E=2 -> 30) sits on bottom staff line (y = 100)
+          const stepPx = 6;
+          const yE4 = 100;
+          const noteY = yE4 - (absStep - 30) * stepPx;
+          const ledgerLines: number[] = [];
+          for (let s = 28; s >= absStep; s -= 2) {
+            ledgerLines.push(yE4 - (s - 30) * stepPx);
+          }
+          for (let s = 40; s <= absStep; s += 2) {
+            ledgerLines.push(yE4 - (s - 30) * stepPx);
+          }
+          const stemUp = absStep < 34;
+
+          return (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
+                      <Music className="h-4 w-4 text-amber-400" />
+                      Treble-Clef Sight Reading (8vb Guitar Notation)
+                    </h3>
+                    <p className="text-xs text-zinc-400">
+                      Read the staff note and click the matching exact pitch on the 12-fret guitar neck. Guitar notation is written one octave higher than it sounds.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => setSightAccidentals((v) => !v)}
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer transition ${
+                        sightAccidentals
+                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
+                          : 'border-white/[0.08] bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {sightAccidentals ? 'Chromatic (# / b)' : 'Natural Notes Only'}
+                    </button>
+                    <button
+                      onClick={() => setSightShowLabels((v) => !v)}
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer transition ${
+                        sightShowLabels
+                          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                          : 'border-white/[0.08] bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {sightShowLabels ? 'Hints: On' : 'Hints: Off'}
+                    </button>
+                    <button
+                      onClick={() => audioEngine.playGuitarNote(sightTargetMidi, 1.0, 0.4)}
+                      className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                    >
+                      <Volume2 className="h-3.5 w-3.5 text-emerald-400" /> Hear
+                    </button>
+                    <button
+                      onClick={nextSightQuestion}
+                      className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-300 cursor-pointer"
+                    >
+                      Next Note
+                    </button>
+                    <div className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 font-mono text-xs text-amber-300">
+                      {sightStreak.hit}/{sightStreak.total}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Grand-clean SVG Treble Staff + Notehead */}
+                <div className="rounded-xl border border-white/[0.07] bg-zinc-950/90 p-4 flex flex-col sm:flex-row items-center gap-5">
+                  <svg viewBox="0 0 360 156" className="w-full max-w-[380px] h-40 shrink-0">
+                    {/* 5 treble staff lines: F5(48), D5(60), B4(72), G4(84), E4(96..100) -> use yE4=100 */}
+                    {[0, 1, 2, 3, 4].map((lineIdx) => {
+                      const ly = yE4 - lineIdx * (stepPx * 2);
+                      return (
+                        <line
+                          key={lineIdx}
+                          x1="20"
+                          y1={ly}
+                          x2="340"
+                          y2={ly}
+                          stroke="rgba(255,255,255,0.22)"
+                          strokeWidth="1.2"
+                        />
+                      );
+                    })}
+
+                    {/* Vector Treble Clef (G clef curling on G4 line y = 88) */}
+                    <g fill="none" stroke="#a1a1aa" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M 56 112 C 62 118, 70 112, 68 104 L 60 44 C 58 30, 68 24, 72 34 C 76 44, 52 62, 48 80 C 45 94, 58 102, 70 96 C 78 92, 78 80, 68 78 C 59 76, 56 85, 62 90" />
+                    </g>
+                    <text x="58" y="128" fill="#71717a" fontSize="9" fontFamily="monospace" fontWeight="bold">
+                      8vb
+                    </text>
+
+                    {/* Ledger lines when outside staff */}
+                    {ledgerLines.map((ly, idx) => (
+                      <line
+                        key={idx}
+                        x1="168"
+                        y1={ly}
+                        x2="212"
+                        y2={ly}
+                        stroke="#e4e4e7"
+                        strokeWidth="1.4"
+                      />
+                    ))}
+
+                    {/* Accidental */}
+                    {accidental && (
+                      <text
+                        x="164"
+                        y={noteY + 5}
+                        fill="#fbbf24"
+                        fontSize="16"
+                        fontFamily="serif"
+                        fontWeight="bold"
+                      >
+                        {accidental === '#' ? '♯' : '♭'}
+                      </text>
+                    )}
+
+                    {/* Note stem & oval head */}
+                    <ellipse
+                      cx="190"
+                      cy={noteY}
+                      rx="7.5"
+                      ry="5.2"
+                      transform={`rotate(-18 190 ${noteY})`}
+                      fill="#f59e0b"
+                      stroke="#fef3c7"
+                      strokeWidth="0.9"
+                    />
+                    <line
+                      x1={stemUp ? 196.5 : 183.5}
+                      y1={noteY}
+                      x2={stemUp ? 196.5 : 183.5}
+                      y2={stemUp ? noteY - 34 : noteY + 34}
+                      stroke="#fbbf24"
+                      strokeWidth="1.8"
+                    />
+
+                    {/* Guide label when hints enabled or answered */}
+                    {(sightShowLabels || sightFeedback?.ok) && (
+                      <text
+                        x="232"
+                        y={noteY + 4}
+                        fill="#34d399"
+                        fontSize="12"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                      >
+                        Written {midiToNoteName(writtenMidi, preferFlats)} (Sounds {midiToNoteName(sightTargetMidi, preferFlats)})
+                      </text>
+                    )}
+                  </svg>
+
+                  <div className="flex-1 space-y-2 w-full">
+                    <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+                      Staff Reference
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-lg border border-white/[0.06] bg-[#111115] px-3 py-2">
+                        <div className="text-zinc-500 text-[10px]">Lines (Bottom → Top)</div>
+                        <div className="font-mono font-semibold text-zinc-200">E4 · G4 · B4 · D5 · F5</div>
+                      </div>
+                      <div className="rounded-lg border border-white/[0.06] bg-[#111115] px-3 py-2">
+                        <div className="text-zinc-500 text-[10px]">Spaces (Bottom → Top)</div>
+                        <div className="font-mono font-semibold text-zinc-200">F4 · A4 · C5 · E5</div>
+                      </div>
+                    </div>
+                    {sightFeedback && (
+                      <div
+                        className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                          sightFeedback.ok
+                            ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                            : 'border-rose-400/40 bg-rose-500/15 text-rose-300'
+                        }`}
+                      >
+                        {sightFeedback.msg}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Clickable 12-Fret Guitar Neck */}
+                <div className="overflow-x-auto rounded-xl border border-white/[0.07] bg-zinc-950 p-3">
+                  <div className="min-w-[640px] space-y-1">
+                    <div
+                      className="grid gap-1 pb-1 border-b border-white/[0.06]"
+                      style={{ gridTemplateColumns: '76px repeat(13, minmax(0, 1fr))' }}
+                    >
+                      <div className="text-[10px] font-mono text-zinc-500 px-1">Str</div>
+                      {Array.from({ length: 13 }, (_, fret) => (
+                        <div
+                          key={fret}
+                          className={`text-center font-mono text-[10px] ${
+                            [0, 3, 5, 7, 9, 12].includes(fret) ? 'text-amber-300 font-bold' : 'text-zinc-500'
+                          }`}
+                        >
+                          {fret}
+                        </div>
+                      ))}
+                    </div>
+                    {stringsMidi
+                      .map((openMidi, sIdx) => ({ openMidi, sIdx }))
+                      .reverse()
+                      .map(({ openMidi, sIdx }) => (
+                        <div
+                          key={sIdx}
+                          className="grid gap-1 items-center"
+                          style={{ gridTemplateColumns: '76px repeat(13, minmax(0, 1fr))' }}
+                        >
+                          <div className="font-mono text-[11px] font-bold text-zinc-400 px-1">
+                            {sIdx + 1} ({noteName(openMidi, preferFlats)})
+                          </div>
+                          {Array.from({ length: 13 }, (_, fret) => {
+                            const midi = openMidi + fret;
+                            const isTarget = midi === sightTargetMidi;
+                            return (
+                              <button
+                                key={fret}
+                                onClick={() => handleSightFretClick(sIdx, fret)}
+                                className={`h-7 rounded border font-mono text-[10px] transition cursor-pointer ${
+                                  sightFeedback?.ok && isTarget
+                                    ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200 font-bold'
+                                    : fret === 0
+                                      ? 'border-white/[0.12] bg-zinc-900 text-zinc-300 hover:border-amber-400/60'
+                                      : 'border-white/[0.06] bg-[#111115] text-zinc-400 hover:border-amber-400/60 hover:text-amber-200'
+                                }`}
+                              >
+                                {sightShowLabels ? midiToNoteName(midi, preferFlats) : '•'}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

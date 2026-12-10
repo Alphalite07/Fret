@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  AudioLines,
   Compass,
   Crosshair,
   Mic,
@@ -11,6 +12,7 @@ import {
   Sparkles,
   Volume2,
 } from 'lucide-react';
+import { TranscriberDeck } from './TranscriberDeck';
 import {
   INTERVAL_NAMES,
   NOTES_SHARP,
@@ -31,7 +33,7 @@ interface ScaleFinderMachineProps {
   onApplyScale: (rootPc: number, scaleId: string) => void;
 }
 
-type MachineTab = 'reverse' | 'hum-melody' | 'note-machine' | 'arpeggio-machine';
+type MachineTab = 'reverse' | 'transcriber' | 'hum-melody' | 'note-machine' | 'arpeggio-machine';
 
 export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
   stringsMidi,
@@ -250,6 +252,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
           {(
             [
               { id: 'reverse', label: 'Scale & Chord Finder', icon: Search },
+              { id: 'transcriber', label: 'Audio Transcriber', icon: AudioLines },
               { id: 'hum-melody', label: 'Hum-to-Key (Mic)', icon: Mic },
               { id: 'note-machine', label: 'Note Machine', icon: Crosshair },
               { id: 'arpeggio-machine', label: 'Arpeggio Machine', icon: Compass },
@@ -804,6 +807,9 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
             </div>
           </div>
         )}
+
+        {/* 5. AUDIO TRANSCRIBER & FFT CHORD LISTENER */}
+        {tab === 'transcriber' && <TranscriberDeck />}
       </div>
     </div>
   );

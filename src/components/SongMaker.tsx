@@ -11,6 +11,7 @@ import {
   Pause,
   Play,
   Plus,
+  Printer,
   Sparkles,
   Trash2,
   Volume2,
@@ -579,6 +580,14 @@ export const SongMaker: React.FC<SongMakerProps> = ({
             className="flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" /> {renderingWav ? 'Rendering...' : '.WAV'}
+          </button>
+
+          <button
+            onClick={() => window.print()}
+            title="Print clean Song Sheet or Save as PDF"
+            className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+          >
+            <Printer className="h-3.5 w-3.5 text-zinc-300" /> PDF
           </button>
         </div>
       </div>

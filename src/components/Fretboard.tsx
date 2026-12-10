@@ -105,6 +105,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
   const [lickSpeed, setLickSpeed] = useState<0.5 | 0.75 | 1 | 1.25>(1);
   const [loopLick, setLoopLick] = useState(false);
   const [copiedTab, setCopiedTab] = useState(false);
+  const [showPickAndFingers, setShowPickAndFingers] = useState(true);
 
   // Custom Fretboard Phrase Recorder
   const [isRecording, setIsRecording] = useState(false);
@@ -1042,6 +1043,17 @@ export const Fretboard: React.FC<FretboardProps> = ({
               </button>
 
               <button
+                onClick={() => setShowPickAndFingers((v) => !v)}
+                className={`rounded-md border px-2.5 py-1 text-[11px] cursor-pointer ${
+                  showPickAndFingers
+                    ? 'border-sky-400/50 bg-sky-500/15 text-sky-300'
+                    : 'border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Pick &amp; Fingers
+              </button>
+
+              <button
                 onClick={() => setLoopLick((v) => !v)}
                 className={`flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] cursor-pointer ${
                   loopLick
@@ -1107,6 +1119,45 @@ export const Fretboard: React.FC<FretboardProps> = ({
                 </div>
               );
             })}
+
+            {showPickAndFingers && generatedLick.length > 0 && (
+              <>
+                <div className="flex items-center leading-4 text-sky-400/90 mt-1 pt-1 border-t border-white/[0.05]">
+                  <span className="text-zinc-500 mr-2">Pk|</span>
+                  {generatedLick.map((step, idx) => {
+                    const sym =
+                      step.technique === 'hammer'
+                        ? 'H'
+                        : step.technique === 'pull'
+                          ? 'P'
+                          : step.technique === 'tap'
+                            ? 'T'
+                            : idx % 2 === 0
+                              ? '↓'
+                              : '↑';
+                    return (
+                      <span key={idx} className="inline-block w-[24.2px] text-center font-semibold">
+                        {sym}
+                      </span>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center leading-4 text-amber-300/80">
+                  <span className="text-zinc-500 mr-2">Fg|</span>
+                  {generatedLick.map((step, idx) => {
+                    const hit = step.hits[0];
+                    const fret = hit?.fret ?? 0;
+                    const finger =
+                      fret === 0 ? '0' : String(Math.min(4, Math.max(1, fret - activeBounds[0] + 1)));
+                    return (
+                      <span key={idx} className="inline-block w-[24.2px] text-center">
+                        {finger}
+                      </span>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

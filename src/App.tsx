@@ -3,17 +3,21 @@ import {
   BookOpen,
   Check,
   Clock,
+  Copy,
   Disc3,
   FileMusic,
   Guitar,
   HelpCircle,
   Layers,
   Music4,
+  Printer,
+  QrCode,
   Radio,
   Search,
   Share2,
   Sparkles,
   Volume2,
+  X,
 } from 'lucide-react';
 import type {
   CagedAutoMode,
@@ -36,6 +40,7 @@ import {
 } from './engine/theory';
 import { audioEngine } from './engine/audioEngine';
 import type { GuitarTone } from './engine/audioEngine';
+import { generateQrMatrix } from './engine/qrCode';
 import { Fretboard } from './components/Fretboard';
 import type { FretboardViewMode } from './components/Fretboard';
 import { BackingStudio } from './components/BackingStudio';
@@ -133,6 +138,7 @@ export function App() {
   const [practiceSeconds, setPracticeSeconds] = useState<number>(0);
   const [midiNoteLabel, setMidiNoteLabel] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState<boolean>(false);
+  const [shareModalUrl, setShareModalUrl] = useState<string | null>(null);
 
   // Live Chord Override when Song Maker plays
   const [songLiveState, setSongLiveState] = useState<{
@@ -435,12 +441,22 @@ export function App() {
                 void navigator.clipboard?.writeText(nextUrl);
                 setCopiedShare(true);
                 window.setTimeout(() => setCopiedShare(false), 1600);
+                setShareModalUrl(nextUrl);
               }}
-              title="Copy shareable preset URL"
+              title="Share QR Code & URL Preset"
               className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
             >
               {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{copiedShare ? 'Copied' : 'Share'}</span>
+              <span className="hidden sm:inline">{copiedShare ? 'Copied' : 'Share / QR'}</span>
+            </button>
+
+            <button
+              onClick={() => window.print()}
+              title="Print current view or Save as PDF Sheet"
+              className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5 text-zinc-400" />
+              <span className="hidden md:inline">Print</span>
             </button>
 
             <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5">
@@ -664,6 +680,98 @@ export function App() {
           {room === 'guide' && <GuidePanel />}
         </main>
       </div>
+
+      {/* Offline Share & QR Code Modal */}
+      {shareModalUrl && (() => {
+        const matrix = generateQrMatrix(shareModalUrl);
+        const dim = matrix.length;
+        return (
+          <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <div className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#0f1014] p-5 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <QrCode className="h-4 w-4 text-amber-400" />
+                  <h3 className="font-display text-sm font-bold text-white">
+                    Share Jam Session & Offline QR
+                  </h3>
+                </div>
+                <button
+                  onClick={() => setShareModalUrl(null)}
+                  className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <p className="text-xs text-zinc-400">
+                Scan this offline-generated QR code with any phone or bandmate device to open your exact Key, Scale, Tuning, BPM, and Chord Progression.
+              </p>
+
+              <div className="flex justify-center">
+                <div className="rounded-xl bg-white p-3.5 shadow-inner">
+                  <svg
+                    viewBox={`-2 -2 ${dim + 4} ${dim + 4}`}
+                    className="w-48 h-48"
+                    shapeRendering="crispEdges"
+                  >
+                    <rect x="-2" y="-2" width={dim + 4} height={dim + 4} fill="#ffffff" />
+                    {matrix.map((row, rIdx) =>
+                      row.map((dark, cIdx) =>
+                        dark ? (
+                          <rect
+                            key={`${rIdx}-${cIdx}`}
+                            x={cIdx}
+                            y={rIdx}
+                            width="1"
+                            height="1"
+                            fill="#09090b"
+                          />
+                        ) : null
+                      )
+                    )}
+                  </svg>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={shareModalUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="flex-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-2 font-mono text-[11px] text-zinc-300 focus:outline-none"
+                />
+                <button
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(shareModalUrl);
+                    setCopiedShare(true);
+                    window.setTimeout(() => setCopiedShare(false), 1600);
+                  }}
+                  className="flex items-center gap-1 rounded-lg bg-amber-400 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300 cursor-pointer shrink-0"
+                >
+                  {copiedShare ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedShare ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
+                <span className="font-mono text-[11px] text-zinc-500">
+                  {noteName(rootPc, preferFlats)} {currentScale.name} • {bpm} BPM
+                </span>
+                <button
+                  onClick={() => {
+                    setShareModalUrl(null);
+                    window.setTimeout(() => window.print(), 80);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5 text-sky-400" /> Print / Save PDF
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

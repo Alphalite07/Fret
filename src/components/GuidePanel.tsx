@@ -39,7 +39,7 @@ export const GuidePanel: React.FC = () => {
           </p>
           <ul className="space-y-1 text-zinc-300 list-disc pl-4">
             <li>Includes Pentatonic Runs, CAGED Slides, Sweep Arpeggios, Blues Bends, Pedal Shred, 3NPS Legato, String-Skipping, Hendrix Double-Stops, Bebop Enclosures, Chicken-Pickin, Two-Hand Tapping &amp; Wes Octaves.</li>
-            <li>Adjust playback speed (<strong>0.5x–1.25x</strong>), loop seamlessly, or copy ASCII TAB.</li>
+            <li>Open <strong>Licks &amp; TAB</strong> with <strong>Pick &amp; Fingers</strong> (<code>↓/↑/H/P/T</code> &amp; <code>0–4</code>), adjust speed (<strong>0.5x–1.25x</strong>), loop seamlessly, or copy ASCII TAB.</li>
             <li>Open <strong>Neck Tools ▾ → Record Riff</strong> to capture notes you click on the neck into your own riff.</li>
           </ul>
         </div>
@@ -49,7 +49,7 @@ export const GuidePanel: React.FC = () => {
             <Drum className="h-4 w-4" /> 3. Song Maker, TAB Studio &amp; Exports
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            Arrange full songs in <strong>Song Maker</strong> with <strong>Reharm</strong>, live strumming, lyrics/rhymes, <strong>.MID</strong> &amp; offline <strong>.WAV</strong> renders—or compose multi-bar riffs in <strong>TAB Studio</strong> and jam with <strong>Trade 4s</strong>.
+            Arrange full songs in <strong>Song Maker</strong> with <strong>Reharm</strong>, selectable band voices, <strong>.MID</strong> / offline <strong>.WAV</strong> renders, and <strong>Print / PDF</strong> sheets—or share presets instantly via offline <strong>Share / QR</strong>.
           </p>
         </div>
 
@@ -58,7 +58,7 @@ export const GuidePanel: React.FC = () => {
             <Compass className="h-4 w-4" /> 4. Live Amp, Looper &amp; Ghost Click
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            Use <strong>Looper &amp; Practice</strong> for Live Amp Sim + 3-Band EQ, Pedalboard FX, Audio Looper, Ghost Metronome, and 12-Key Mastery—or open <strong>Scale &amp; Key Finder</strong> for <strong>Hum-to-Key</strong>.
+            Use <strong>Looper &amp; Practice</strong> for Live Amp Sim + Audio Looper, <strong>Scale &amp; Key Finder</strong> for <strong>Audio Transcriber + FFT Chords</strong> &amp; Hum-to-Key, and <strong>Theory &amp; Modes</strong> for <strong>Treble-Clef Sight Reading</strong>.
           </p>
         </div>
 

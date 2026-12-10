@@ -45,3 +45,78 @@
     radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.03) 0%, transparent 72%),
     linear-gradient(180deg, #16161b 0%, #111115 52%, #15151a 100%);
 }
+
+/* Print-ready PDF sheet styling for Chord Charts, Song Sheets, and Theory Reference */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  :root {
+    color-scheme: light !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+
+  main,
+  .min-h-screen {
+    background: #ffffff !important;
+    color: #111827 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .rounded-2xl,
+  .rounded-xl,
+  .rounded-lg {
+    background: #ffffff !important;
+    border-color: #d4d4d8 !important;
+    color: #111827 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  .text-white,
+  .text-zinc-100,
+  .text-zinc-200,
+  .text-zinc-300 {
+    color: #111827 !important;
+  }
+
+  .text-zinc-400,
+  .text-zinc-500 {
+    color: #4b5563 !important;
+  }
+
+  .text-amber-300,
+  .text-amber-400,
+  .text-emerald-300,
+  .text-emerald-400,
+  .text-sky-300,
+  .text-sky-400 {
+    color: #111827 !important;
+    font-weight: 700 !important;
+  }
+
+  button,
+  select,
+  input[type="range"] {
+    display: none !important;
+  }
+
+  textarea,
+  input[type="text"] {
+    background: transparent !important;
+    border-color: #e4e4e7 !important;
+    color: #111827 !important;
+  }
+}

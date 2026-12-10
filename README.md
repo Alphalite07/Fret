@@ -41,20 +41,20 @@ Generate playable guitar TAB directly inside your active CAGED box or Bridge zon
 11. **Two-Hand Tapping** (80s / Prog)
 12. **Wes Jazz Octaves** (Melodic octave dyads)
 
-Includes **New Variation**, **Speed (`0.5x–1.25x`)**, **Loop**, and **Copy ASCII TAB**.
+Includes **New Variation**, **Pick & Fingers (`↓` / `↑` / `H` / `P` / `T` + frets `0–4`)**, **Speed (`0.5x–1.25x`)**, **Loop**, and **Copy ASCII TAB**.
 
 ### 3. Backing Track, Drum Machine & Solo Coach (`Fretboard & Jam` Room)
 - **Hooktheory-Style Chord Timeline:** Click bars to audition chords and dynamically highlight that chord's target tones (`1-3-5-7`) on the fretboard as it plays. Toggle **Roman Numerals** (`I`, `IV`, `bVI`, `bVII`, etc.) or transform chords in 1 click with **Reharm** (`Jazz`, `Neo-Soul`, `Rock`).
 - **Auto-Detected Soloing Scales (Improvis.io Analyzer):** Paste or build any chord progression (e.g., `Am F C G`) and see ranked matching scales & modes with 1-click neck mapping.
 - **Trading 4s (Call & Response):** Toggle `Trade 4s` to alternate between AI-improvised solo phrases and open solo bars so you learn phrasing by ear.
-- **Built-in Web Audio Engine & `.WAV` Render:** 7 studio drum grooves, editable step sequencer, auto Bassline & Chords, Swing % slider, Time Signatures (`4/4`, `3/4`, `5/4`, `6/8`, `7/8`, `12/8`), **4-Beat Count-In**, **Speed Ramp**, **Local Jam Saving**, **Shareable URL Links**, **WebMIDI** input, and offline **`.WAV` Audio Export**.
+- **Built-in Web Audio Engine & `.WAV` Render:** 7 studio drum grooves, editable step sequencer, selectable **Backing Voices** (`Clean Guitar`, `Acoustic Steel`, `Rhodes EP`, `Rock Power 5ths`; `Fingered / Picked / Synth Sub` Bass), Swing % slider, Time Signatures (`4/4`, `3/4`, `5/4`, `6/8`, `7/8`, `12/8`), **4-Beat Count-In**, **Speed Ramp**, **Local Jam Saving**, **Offline QR Code + URL Sharing**, **Print / Save PDF**, **WebMIDI** input, and offline **`.WAV` Audio Export**.
 
 ### 4. Full Song Maker & Arrangement Studio (`Song Maker` Room)
 - **Multi-Section Song Arranger:** Build complete songs with `Intro`, `Verse`, `Pre-Chorus`, `Chorus`, `Bridge`, `Guitar Solo`, and `Outro` sections, custom repeats (`×1/×2/×4`), energy levels, and section Reharmonization.
 - **Interactive Strum & Pick Audio Engine:** Each section's strumming/picking pattern (`D - D U - U D U`, `Ballad P-I-M-A`, `Funk Chuck`, `Reggae Skank`, `Boom-Chick`) drives realistic Web Audio downstrokes, upstrokes, muted chucks, and fingerpicked arpeggios.
 - **Per-Section Guitar Riff / TAB Sequencer:** Attach an 8-step clickable melody/riff track to each section (with `Auto-Fill Riff` in the section's top scale) that plays alongside your song and exports to MIDI & WAV.
 - **Smart Next-Chord Suggester & Lyrics Tools:** Diatonic, Borrowed, Secondary Dominant, and Slash Bass suggestions + live per-line syllable counter, inline `[Am]` chord badge preview, and offline Rhyme Finder.
-- **Export Everything:** Transpose an entire song (`-1`/`+1`), save locally, export `.txt` song sheets, export multi-track **`.MID`** files, or render offline **`.WAV`** audio stems via `OfflineAudioContext`.
+- **Export Everything:** Transpose an entire song (`-1`/`+1`), save locally, export `.txt` song sheets, export multi-track **`.MID`** files, render offline **`.WAV`** audio stems via `OfflineAudioContext`, or print **Clean PDF Sheets** (`@media print`).
 
 ### 5. Multitrack Scrolling TAB Studio (`TAB Studio` Room)
 - Interactive 16/32-step guitar TAB editor across all strings (`4`–`8` strings) with fret brush (`0–22`), articulation techniques (`h`, `p`, `/`, `b`, `~`, `x`), scale riff generator, live playhead, loop, and ASCII `.TXT` export.
@@ -62,6 +62,7 @@ Includes **New Variation**, **Speed (`0.5x–1.25x`)**, **Loop**, and **Copy ASC
 ### 6. Scale & Key Finder (`Scale & Key Finder` Room)
 - **Reverse Scale & Chord Finder:** Click any frets on the interactive neck or note pills to reverse-identify exact chords and matching scales/keys with 1-click loading.
 - **Hum-to-Key / Melody Mic Transcriber:** Sing, hum, or play single notes into your mic to capture the melody, detect the matching key/scale, and suggest underlying guitar chords.
+- **Audio Transcriber & FFT Chord Detector:** Load MP3/WAV practice tracks with pitch-preserved **`0.5x–1.25x`** slowdown, waveform seek, **`A–B` looping**, and live **12-bin Chromagram Chord Recognition** from uploaded audio or microphone.
 - **Note Machine & Arpeggio Machine:** Drill fretboard note locations from memory or toggle custom intervals (`1`–`7`) across the Circle of Fifths.
 
 ### 7. Looper, Live Amp Sim & Practice Drills (`Looper & Practice` Room)
@@ -72,7 +73,7 @@ Includes **New Variation**, **Speed (`0.5x–1.25x`)**, **Loop**, and **Copy ASC
 
 ### 8. Theory Lab, Circle of Fifths & Modes (`Theory & Modes` Room)
 - **Voicing Matrix with Fingerings:** Open, Barre, **Drop-2**, **Shell (`1-3-7`)**, and Upper Triad diagrams with suggested left-hand finger numbers (`1–4`).
-- **Interactive Circle of Fifths, Modes Brightness Spectrum + Drone, CAGED Atlas, 2-Octave Piano Sync & Ear/Neck Quizzes.**
+- **Interactive Circle of Fifths, Modes Brightness Spectrum + Drone, CAGED Atlas, 2-Octave Piano Sync, Treble-Clef Sight Reading Trainer (8vb staff ↔ 12-fret guitar neck) & Ear/Neck Quizzes.**
 
 ### 9. Chromatic Tuner & Multi-Instrument Rig (`Tuner & Rig` Room)
 - Real-time microphone autocorrelation pitch detector with cents needle & `A4` calibration (`432 / 440 / 444 Hz`).

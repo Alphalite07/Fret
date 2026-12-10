@@ -49,7 +49,7 @@ Click **`Licks & TAB`** in the fretboard toolbar to expand the Lick & Solo Gener
    - *Harmony / Jazz:* `Sweep Arpeggio`, `Bebop Enclosure`, `Wes Jazz Octaves`, `Hendrix Double-Stops`
    - *Technical / Modern:* `Pedal-Tone Shred`, `Legato 3NPS Sequence`, `String-Skipping Arpeggio`, `Two-Hand Tapping`, `Hybrid Chicken-Pickin`
 2. Click **`New Variation`** to explore alternate note groupings in your current CAGED box or Bridge.
-3. Slow down tough phrases using **`0.5x`** or **`0.75x`**, toggle **`Loop`**, and watch the dots light up on the fretboard in sync with the TAB (`/` slide, `b` bend, `h` hammer-on, `p` pull-off, `T` tap).
+3. Slow down tough phrases using **`0.5x`** or **`0.75x`**, toggle **`Pick & Fingers`** to view picking strokes (`↓` / `↑` / `H` / `P` / `T`) and left-hand finger numbers (`0–4`), toggle **`Loop`**, and watch dots light up on the fretboard in sync with the TAB (`/` slide, `b` bend, `h` hammer-on, `p` pull-off, `T` tap).
 4. Click **`Copy TAB`** to paste the ASCII tablature into your notes.
 
 ---
@@ -60,7 +60,7 @@ Open the **`Theory & Modes`** room:
 - **Chords & Voicings:** View all 7 diatonic chords (`I ii iii IV V vi vii°`) for your active key, click to strum them, or type any complex chord (e.g. `F#m7b5`, `Cmaj9`, `D/F#`) to generate playable fret diagrams adapted to your current tuning.
 - **Circle of Fifths:** Click any outer Major key or inner Minor key to transpose immediately. Neighboring slices show your `IV` (counter-clockwise) and `V` (clockwise) chords.
 - **Modes Spectrum & Drone:** Click **Start Modal Drone** (sustains a Root + 5th pad) and click across `Lydian → Ionian → Mixolydian → Dorian → Aeolian → Phrygian → Locrian` while plucking notes on the fretboard to internalize each mode's color note (`#4`, `b7`, `nat6`, `b6`, `b2`).
-- **Piano Sync:** See the active scale laid out linearly across 2 octaves of piano keys.
+- **Piano Sync & Sight Reading:** View the scale across a 2-octave keyboard, or switch to **Sight Reading** to drill reading standard **Treble Clef (8vb)** staff notation (including ledger lines & accidentals) directly onto the interactive 12-fret neck.
 - **Ear & Neck Quiz:** Drill interval recognition by ear and random fretboard note identification.
 
 ---
@@ -78,6 +78,7 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 
 - **Scale & Chord Finder:** Click any frets on the interactive 15-fret neck (or note pills `C`–`B`) to reverse-identify exact chords (e.g. `Em7`, `G6/E`) and matching scales/keys, or type chords into **What Key Fits My Chords?** to map the top-matching solo scale onto the main fretboard in one click.
 - **Hum-to-Key (Mic):** Sing, hum, or play single notes into your mic to capture your melody and automatically discover the key, matching scales, and recommended chords.
+- **Audio Transcriber & Chord Detector:** Load MP3/WAV tracks in the **`Audio Transcriber`** tab to slow audio (`0.5x–1.25x` pitch-preserved), set **`A–B` loops**, scrub the waveform, and run real-time **12-bin FFT Chromagram Chord Detection** from tracks or live mic input.
 - **Note Machine:** View every position of any note across the fretboard, or click **Start Memory Drill** to practice locating every instance from memory.
 - **Arpeggio Machine:** Toggle individual intervals (`1` through `7`) and step around the **Circle of Fifths** (`← Prev 5th` / `Next 5th →`).
 
@@ -88,7 +89,7 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 1. **Start from a Blueprint or Blank:** Load a full multi-section template (*90s Grunge Ballad*, *Modern Anthem*, *Full Blues-Rock Song*, *Neo-Soul*) or add sections (`Intro`, `Verse`, `Pre-Chorus`, `Chorus`, `Bridge`, `Guitar Solo`, `Outro`).
 2. **Use the Smart Next-Chord Suggester:** Filter by **Diatonic**, **Borrowed / Spice** (`bVI`, `bVII`, `iv`), **Secondary Dom** (`V7/vi`), or **Bass Voice-Lead** (`D/F#`, `G/B`)—click to audition or `+ Add` to your active section.
 3. **Section Riff Sequencer, Strumming & Lyrics:** Click **Auto-Fill Riff** to attach an 8-step melody track, pick an authentic strumming/picking pattern (`D-DU-UDU`, `P-I-M-A`, `Funk Chuck`), write lyrics with inline `[Am]` chords, check line syllable counts, and use **Rhyme Finder**.
-4. **Play Full Song & Export:** Press **Play Full Song** to hear drums, bass, strumming, and section riffs synced live to the Fretboard, or export `.txt` song sheets, multi-track **`.mid` MIDI files**, and offline **`.wav` audio renders**.
+4. **Play Full Song, Share QR & Export:** Press **Play Full Song** to hear drums, bass, strumming, and section riffs synced live to the Fretboard, click **Share / QR** in the top bar for an offline QR preset link, click **PDF** to print a clean white-paper chord sheet, or export `.txt`, multi-track **`.mid` MIDI**, and offline **`.wav` audio renders**.
 
 ---
 

@@ -30,7 +30,7 @@ import {
   reharmonizeProgression,
 } from '../engine/theory';
 import { DRUM_GROOVES, audioEngine } from '../engine/audioEngine';
-import type { DrumGroove } from '../engine/audioEngine';
+import type { BassVoice, ChordVoice, DrumGroove } from '../engine/audioEngine';
 import { renderSongToWavBlob } from '../engine/wavExport';
 
 interface BackingStudioProps {
@@ -90,6 +90,8 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   const [tradingMode, setTradingMode] = useState<boolean>(false);
   const [tradingTurn, setTradingTurn] = useState<'listen' | 'solo'>('listen');
   const [renderingWav, setRenderingWav] = useState<boolean>(false);
+  const [chordVoice, setChordVoice] = useState<ChordVoice>('clean-elec');
+  const [bassVoice, setBassVoice] = useState<BassVoice>('finger');
 
   const [currentStep, setCurrentStep] = useState(0);
   const [currentBeat, setCurrentBeat] = useState(0);
@@ -938,6 +940,36 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
             <span className="w-8 text-right font-mono text-[10px] text-zinc-500">
               {swingPct}%
             </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.05]">
+            <select
+              value={chordVoice}
+              onChange={(e) => {
+                const v = e.target.value as ChordVoice;
+                setChordVoice(v);
+                audioEngine.setChordVoice(v);
+              }}
+              className="rounded-md border border-white/[0.08] bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300"
+            >
+              <option value="clean-elec">Chords: Clean Guitar</option>
+              <option value="acoustic-steel">Chords: Acoustic Steel</option>
+              <option value="rhodes-ep">Chords: Rhodes EP</option>
+              <option value="rock-power">Chords: Power 5ths</option>
+            </select>
+            <select
+              value={bassVoice}
+              onChange={(e) => {
+                const v = e.target.value as BassVoice;
+                setBassVoice(v);
+                audioEngine.setBassVoice(v);
+              }}
+              className="rounded-md border border-white/[0.08] bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300"
+            >
+              <option value="finger">Bass: Fingered</option>
+              <option value="picked">Bass: Picked</option>
+              <option value="synth-sub">Bass: Synth Sub</option>
+            </select>
           </div>
         </div>
       </div>

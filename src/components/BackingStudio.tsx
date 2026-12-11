@@ -32,6 +32,8 @@ import {
 import { DRUM_GROOVES, audioEngine } from '../engine/audioEngine';
 import type { BassVoice, ChordVoice, DrumGroove } from '../engine/audioEngine';
 import { renderSongToWavBlob } from '../engine/wavExport';
+import { isRecordValue, readStoredArray, writeStoredArray } from '../engine/storage';
+import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 
 interface BackingStudioProps {
   bars: ProgressionBar[];
@@ -97,14 +99,13 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   const [currentBeat, setCurrentBeat] = useState(0);
   const [newChordInput, setNewChordInput] = useState('Am7');
   const [quickProgressText, setQuickProgressText] = useState('');
-  const [savedJams, setSavedJams] = useState<ProgressionPreset[]>(() => {
-    try {
-      const raw = localStorage.getItem('fretlab_saved_jams');
-      return raw ? (JSON.parse(raw) as ProgressionPreset[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [savedJams, setSavedJams] = useState<ProgressionPreset[]>(() =>
+    readStoredArray('fretlab_saved_jams', (value): value is ProgressionPreset =>
+      isRecordValue(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
+      typeof value.bpm === 'number' && Array.isArray(value.bars) &&
+      value.bars.every((bar) => isRecordValue(bar) && typeof bar.chord === 'string' && typeof bar.beats === 'number')
+    )
+  );
   const tapTimesRef = useRef<number[]>([]);
 
   const stateRef = useRef({
@@ -221,12 +222,13 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
     if (countInEnabled) {
       const beatMs = (60 / bpm) * 1000;
       setCountInBeat(1);
-      audioEngine.playMetronomeClick(true, 0.75);
+      const startAt = audioEngine.ensureContext().currentTime + 0.03;
+      audioEngine.playMetronomeClick(true, 0.75, startAt);
       for (let b = 2; b <= 4; b++) {
         window.setTimeout(() => {
           setCountInBeat(b);
-          audioEngine.playMetronomeClick(false, 0.55);
         }, (b - 1) * beatMs);
+        audioEngine.playMetronomeClick(false, 0.55, startAt + (b - 1) * beatMs / 1000);
       }
       window.setTimeout(() => {
         setCountInBeat(null);
@@ -246,7 +248,8 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
     let localBarIndex = barIdxRef.current % Math.max(1, stateRef.current.bars.length);
     let nextNoteTime = ctx.currentTime + 0.05;
 
-    const timer = window.setInterval(() => {
+    const pendingVisuals: { at: number; bar: number; step: number; beat: number; ai: boolean; newBar: boolean; completedLoop: boolean }[] = [];
+    const stopScheduler = startLookaheadScheduler(ctx, (horizon) => {
       const {
         bars: curBars,
         bpm: curBpm,
@@ -272,7 +275,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
       const stepsPerBeat = groove.stepsPerBar / 4;
       const stepDurationSec = 60 / curBpm / stepsPerBeat;
 
-      while (nextNoteTime < ctx.currentTime + 0.14) {
+      while (nextNoteTime < horizon) {
         const activeBar = curBars[localBarIndex % curBars.length];
         const effectiveBeats = sigBeats === 4 ? activeBar.beats : sigBeats;
         const totalStepsInBar = Math.max(1, Math.round(effectiveBeats * stepsPerBeat));
@@ -350,20 +353,9 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
         const uiBar = localBarIndex % curBars.length;
         const uiStep = gIdx;
         const uiBeat = Math.floor(stepIndex / stepsPerBeat);
-        const delayMs = Math.max(0, (nextNoteTime - ctx.currentTime) * 1000);
         const isNewBar = stepIndex === 0;
         const completedLoop = isNewBar && localBarIndex === 0 && sTrainer;
-
-        window.setTimeout(() => {
-          onChangeActiveBarIndex(uiBar);
-          setCurrentStep(uiStep);
-          setCurrentBeat(uiBeat);
-          if (tMode && isNewBar) setTradingTurn(isAiTurn ? 'listen' : 'solo');
-          if (isNewBar) onAdvanceCagedRef.current();
-          if (completedLoop) {
-            onChangeBpmRef.current(Math.min(200, stateRef.current.bpm + 2));
-          }
-        }, delayMs);
+        pendingVisuals.push({ at: nextNoteTime, bar: uiBar, step: uiStep, beat: uiBeat, ai: isAiTurn, newBar: isNewBar, completedLoop });
 
         nextNoteTime += stepDurationSec;
         stepIndex++;
@@ -372,9 +364,19 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
           localBarIndex = (localBarIndex + 1) % curBars.length;
         }
       }
-    }, 25);
+    }, (audioTime) => {
+      while (pendingVisuals.length && pendingVisuals[0].at <= audioTime + 0.015) {
+        const visual = pendingVisuals.shift()!;
+        onChangeActiveBarIndex(visual.bar);
+        setCurrentStep(visual.step);
+        setCurrentBeat(visual.beat);
+        if (stateRef.current.tradingMode && visual.newBar) setTradingTurn(visual.ai ? 'listen' : 'solo');
+        if (visual.newBar) onAdvanceCagedRef.current();
+        if (visual.completedLoop) onChangeBpmRef.current(Math.min(200, stateRef.current.bpm + 2));
+      }
+    });
 
-    return () => window.clearInterval(timer);
+    return stopScheduler;
   }, [isPlaying, onChangeActiveBarIndex]);
 
   const handleTapTempo = () => {
@@ -412,7 +414,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
     setSavedJams(nextList);
     setSelectedPresetId(nextPreset.id);
     try {
-      localStorage.setItem('fretlab_saved_jams', JSON.stringify(nextList));
+      writeStoredArray('fretlab_saved_jams', nextList);
     } catch {
       // ignore quota errors
     }

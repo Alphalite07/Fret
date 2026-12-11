@@ -35,10 +35,18 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
+  const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const micGenerationRef = useRef(0);
 
-  const stopMic = () => {
+  const stopMic = (updateState = true) => {
+    micGenerationRef.current += 1;
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
+    sourceRef.current?.disconnect();
+    sourceRef.current = null;
+    analyserRef.current?.disconnect();
+    analyserRef.current = null;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -47,15 +55,17 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
       void ctxRef.current.close();
       ctxRef.current = null;
     }
-    setMicActive(false);
+    if (updateState) setMicActive(false);
   };
 
   useEffect(() => {
-    return () => stopMic();
+    return () => stopMic(false);
   }, []);
 
   const startMic = async () => {
     setMicError(null);
+    stopMic();
+    const generation = micGenerationRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -64,13 +74,19 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
           noiseSuppression: false,
         },
       });
+      if (generation !== micGenerationRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new AudioCtx();
       ctxRef.current = ctx;
 
       const source = ctx.createMediaStreamSource(stream);
+      sourceRef.current = source;
       const analyser = ctx.createAnalyser();
+      analyserRef.current = analyser;
       analyser.fftSize = 4096;
       source.connect(analyser);
 
@@ -78,6 +94,7 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
       setMicActive(true);
 
       const update = () => {
+        if (generation !== micGenerationRef.current) return;
         analyser.getFloatTimeDomainData(buffer);
         const freq = detectPitchAutocorrelation(buffer, ctx.sampleRate);
         if (freq > 0) {
@@ -92,12 +109,14 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
       };
       rafRef.current = requestAnimationFrame(update);
     } catch (err) {
-      setMicError(
-        err instanceof Error
-          ? `Microphone unavailable (${err.message}). Use the Reference Pitch pegs on the right.`
-          : 'Microphone permission denied. Use Reference Pitch pegs on the right.'
-      );
-      stopMic();
+      if (generation === micGenerationRef.current) {
+        setMicError(
+          err instanceof Error
+            ? `Microphone unavailable (${err.message}). Use the Reference Pitch pegs on the right.`
+            : 'Microphone permission denied. Use Reference Pitch pegs on the right.'
+        );
+        stopMic();
+      }
     }
   };
 

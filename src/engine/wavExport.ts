@@ -2,7 +2,23 @@ import type { SongProject } from './theory';
 import { STRUM_PATTERNS, midiToFreq, mod12, parseChordSymbol } from './theory';
 import { DRUM_GROOVES } from './audioEngine';
 
-function encodeWavFromAudioBuffer(buffer: AudioBuffer): Blob {
+export function normalizeAudioBufferInPlace(buffer: Pick<AudioBuffer, 'numberOfChannels' | 'getChannelData'>): number {
+  let peak = 0;
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    for (const sample of buffer.getChannelData(channel)) {
+      if (Number.isFinite(sample)) peak = Math.max(peak, Math.abs(sample));
+    }
+  }
+  if (peak === 0) return 0;
+  const gain = Math.pow(10, -1 / 20) / peak;
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const data = buffer.getChannelData(channel);
+    for (let i = 0; i < data.length; i++) data[i] = Number.isFinite(data[i]) ? data[i] * gain : 0;
+  }
+  return gain;
+}
+
+export function encodeWavFromAudioBuffer(buffer: AudioBuffer): Blob {
   const numChannels = buffer.numberOfChannels;
   const sampleRate = buffer.sampleRate;
   const numSamples = buffer.length;
@@ -39,7 +55,8 @@ function encodeWavFromAudioBuffer(buffer: AudioBuffer): Blob {
   }
   for (let i = 0; i < numSamples; i++) {
     for (let c = 0; c < numChannels; c++) {
-      const sample = Math.max(-1, Math.min(1, channels[c][i]));
+      const rawSample = channels[c][i];
+      const sample = Number.isFinite(rawSample) ? Math.max(-1, Math.min(1, rawSample)) : 0;
       view.setInt16(pos, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
       pos += 2;
     }
@@ -55,7 +72,8 @@ function scheduleOfflineNote(
   t: number,
   dur: number,
   vol: number,
-  isBass = false
+  isBass = false,
+  reverbSend?: AudioNode
 ) {
   const freq = midiToFreq(midi);
   const osc = ctx.createOscillator();
@@ -69,12 +87,13 @@ function scheduleOfflineNote(
 
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(vol, t + 0.008);
+  g.gain.linearRampToValueAtTime(vol, t + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
   osc.connect(filter);
   filter.connect(g);
   g.connect(dest);
+  if (reverbSend) g.connect(reverbSend);
   osc.start(t);
   osc.stop(t + dur + 0.04);
 }
@@ -85,7 +104,8 @@ function scheduleOfflineDrum(
   noiseBuf: AudioBuffer,
   type: 'kick' | 'snare' | 'hat',
   t: number,
-  vel: number
+  vel: number,
+  reverbSend?: AudioNode
 ) {
   if (type === 'kick') {
     const osc = ctx.createOscillator();
@@ -93,10 +113,12 @@ function scheduleOfflineDrum(
     osc.type = 'sine';
     osc.frequency.setValueAtTime(140, t);
     osc.frequency.exponentialRampToValueAtTime(46, t + 0.11);
-    g.gain.setValueAtTime(vel * 0.65, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vel * 0.65, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
     osc.connect(g);
     g.connect(dest);
+    if (reverbSend) g.connect(reverbSend);
     osc.start(t);
     osc.stop(t + 0.27);
   } else if (type === 'snare') {
@@ -106,11 +128,13 @@ function scheduleOfflineDrum(
     hp.type = 'highpass';
     hp.frequency.value = 1100;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(vel * 0.35, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vel * 0.35, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
     src.connect(hp);
     hp.connect(g);
     g.connect(dest);
+    if (reverbSend) g.connect(reverbSend);
     src.start(t);
     src.stop(t + 0.18);
   } else {
@@ -120,11 +144,13 @@ function scheduleOfflineDrum(
     hp.type = 'highpass';
     hp.frequency.value = 7000;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(vel * 0.18, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vel * 0.18, t + 0.003);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
     src.connect(hp);
     hp.connect(g);
     g.connect(dest);
+    if (reverbSend) g.connect(reverbSend);
     src.start(t);
     src.stop(t + 0.06);
   }
@@ -135,17 +161,45 @@ function scheduleOfflineDrum(
  */
 export async function renderSongToWavBlob(song: SongProject, stringsMidi: number[]): Promise<Blob> {
   const sampleRate = 44100;
-  const secPerBeat = 60 / Math.max(40, song.bpm);
+  const bpm = Number.isFinite(song.bpm) ? Math.max(40, Math.min(300, song.bpm)) : 120;
+  const secPerBeat = 60 / bpm;
 
   let totalBeats = 0;
   for (const sec of song.sections) {
-    totalBeats += sec.chords.length * sec.beatsPerChord * Math.max(1, sec.repeats);
+    const beatsPerChord = Number.isFinite(sec.beatsPerChord) ? Math.max(1, sec.beatsPerChord) : 4;
+    const repeats = Number.isFinite(sec.repeats) ? Math.max(1, Math.floor(sec.repeats)) : 1;
+    totalBeats += sec.chords.length * beatsPerChord * repeats;
   }
-  const totalSec = Math.max(1, totalBeats * secPerBeat + 1.5);
+  const totalSec = Math.max(1, totalBeats * secPerBeat + 5.5);
+  if (!Number.isFinite(totalSec) || totalSec > 600) {
+    throw new RangeError('Song WAV export is limited to 10 minutes. Shorten the arrangement and try again.');
+  }
   const ctx = new OfflineAudioContext(2, Math.ceil(totalSec * sampleRate), sampleRate);
 
   const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -6;
+  comp.knee.value = 3;
+  comp.ratio.value = 12;
+  comp.attack.value = 0.003;
+  comp.release.value = 0.12;
   comp.connect(ctx.destination);
+  const master = ctx.createGain();
+  master.gain.value = 0.8;
+  master.connect(comp);
+  const impulseLength = sampleRate * 3;
+  const impulse = ctx.createBuffer(2, impulseLength, sampleRate);
+  for (let channel = 0; channel < impulse.numberOfChannels; channel++) {
+    const data = impulse.getChannelData(channel);
+    for (let i = 0; i < data.length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3.2);
+    }
+  }
+  const convolver = ctx.createConvolver();
+  convolver.buffer = impulse;
+  const reverbWet = ctx.createGain();
+  reverbWet.gain.value = 0.075;
+  convolver.connect(reverbWet);
+  reverbWet.connect(comp);
 
   const noiseBuf = ctx.createBuffer(1, sampleRate, sampleRate);
   const nData = noiseBuf.getChannelData(0);
@@ -155,14 +209,16 @@ export async function renderSongToWavBlob(song: SongProject, stringsMidi: number
   let cursorTime = 0.05;
 
   for (const sec of song.sections) {
+    const beatsPerChord = Number.isFinite(sec.beatsPerChord) ? Math.max(1, sec.beatsPerChord) : 4;
+    const repeats = Number.isFinite(sec.repeats) ? Math.max(1, Math.floor(sec.repeats)) : 1;
     const strumPat = STRUM_PATTERNS.find((p) => p.id === sec.strumPatternId) ?? STRUM_PATTERNS[0];
     const energyGain = sec.energy === 'low' ? 0.5 : sec.energy === 'medium' ? 0.75 : 0.95;
 
-    for (let rep = 0; rep < Math.max(1, sec.repeats); rep++) {
+    for (let rep = 0; rep < repeats; rep++) {
       const secStartTime = cursorTime;
 
       for (const ch of sec.chords) {
-        const barDur = sec.beatsPerChord * secPerBeat;
+        const barDur = beatsPerChord * secPerBeat;
         const parsed = parseChordSymbol(ch);
 
         // Strummed guitar hits
@@ -178,10 +234,10 @@ export async function renderSongToWavBlob(song: SongProject, stringsMidi: number
             if (hit === '-') return;
             const ht = cursorTime + hIdx * eighthDur;
             if (hit === 'B' || hit === 'P') {
-              scheduleOfflineNote(ctx, comp, voicing[0], ht, eighthDur * 1.4, 0.25 * energyGain);
+              scheduleOfflineNote(ctx, master, voicing[0], ht, eighthDur * 1.4, 0.25 * energyGain, false, convolver);
             } else {
               voicing.forEach((m, vIdx) => {
-                scheduleOfflineNote(ctx, comp, m, ht + vIdx * 0.015, eighthDur * 1.2, 0.16 * energyGain);
+                scheduleOfflineNote(ctx, master, m, ht + vIdx * 0.015, eighthDur * 1.2, 0.16 * energyGain, false, convolver);
               });
             }
           });
@@ -192,16 +248,16 @@ export async function renderSongToWavBlob(song: SongProject, stringsMidi: number
         for (let s = 0; s < groove.stepsPerBar; s++) {
           const st = cursorTime + s * stepDur;
           if (sec.energy !== 'low') {
-            if (groove.kick[s] > 0) scheduleOfflineDrum(ctx, comp, noiseBuf, 'kick', st, groove.kick[s] * energyGain);
-            if (groove.snare[s] > 0) scheduleOfflineDrum(ctx, comp, noiseBuf, 'snare', st, groove.snare[s] * energyGain);
+            if (groove.kick[s] > 0) scheduleOfflineDrum(ctx, master, noiseBuf, 'kick', st, groove.kick[s] * energyGain, convolver);
+            if (groove.snare[s] > 0) scheduleOfflineDrum(ctx, master, noiseBuf, 'snare', st, groove.snare[s] * energyGain, convolver);
             const bTok = groove.bassPattern[s % groove.bassPattern.length];
             if (bTok !== '-' && parsed) {
               const bRoot = 36 + mod12(parsed.bassPc);
               const off = bTok === '5' ? 7 : bTok === '8' ? 12 : bTok === '3' ? 4 : 0;
-              scheduleOfflineNote(ctx, comp, bRoot + off, st, stepDur * 1.4, 0.26 * energyGain, true);
+              scheduleOfflineNote(ctx, master, bRoot + off, st, stepDur * 1.4, 0.26 * energyGain, true, convolver);
             }
           }
-          if (groove.hat[s] > 0) scheduleOfflineDrum(ctx, comp, noiseBuf, 'hat', st, groove.hat[s] * energyGain);
+          if (groove.hat[s] > 0) scheduleOfflineDrum(ctx, master, noiseBuf, 'hat', st, groove.hat[s] * energyGain, convolver);
         }
 
         cursorTime += barDur;
@@ -209,17 +265,20 @@ export async function renderSongToWavBlob(song: SongProject, stringsMidi: number
 
       // Section Riff
       if (sec.riffSteps && sec.riffSteps.some(Boolean)) {
-        const secDur = sec.chords.length * sec.beatsPerChord * secPerBeat;
+        const secDur = sec.chords.length * beatsPerChord * secPerBeat;
         const rStepDur = secDur / sec.riffSteps.length;
         sec.riffSteps.forEach((rs, idx) => {
           if (!rs) return;
-          const midi = (stringsMidi[rs.stringIndex] ?? 40) + rs.fret;
-          scheduleOfflineNote(ctx, comp, midi, secStartTime + idx * rStepDur, rStepDur * 1.2, 0.28);
+          if (!Number.isInteger(rs.stringIndex) || rs.stringIndex < 0 || rs.stringIndex >= stringsMidi.length ||
+              !Number.isFinite(rs.fret) || rs.fret < 0 || rs.fret > 36) return;
+          const midi = stringsMidi[rs.stringIndex] + rs.fret;
+          scheduleOfflineNote(ctx, master, midi, secStartTime + idx * rStepDur, rStepDur * 1.2, 0.28, false, convolver);
         });
       }
     }
   }
 
   const rendered = await ctx.startRendering();
+  normalizeAudioBufferInPlace(rendered);
   return encodeWavFromAudioBuffer(rendered);
 }

@@ -13,6 +13,7 @@
     "build:exe": "tsc -b && vite build && electron-builder --win portable",
     "cap:sync": "tsc -b && vite build && npx cap sync android",
     "lint": "oxlint",
+    "test": "node --experimental-strip-types --import \"data:text/javascript,import{register}from'node:module';import{pathToFileURL}from'node:url';register('./tests/ts-loader.mjs',pathToFileURL('./'))\" --test tests/*.test.mjs",
     "preview": "vite preview"
   },
   "build": {

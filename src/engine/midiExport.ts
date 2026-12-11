@@ -3,7 +3,8 @@ import { mod12, parseChordSymbol } from './theory';
 import { DRUM_GROOVES } from './audioEngine';
 
 function writeVarLen(value: number): number[] {
-  let v = Math.max(0, Math.floor(value));
+  let v = Math.max(0, Math.floor(Number.isFinite(value) ? value : 0));
+  if (v > 0x0fffffff) throw new RangeError('MIDI delta time exceeds the Standard MIDI File VLQ limit.');
   const bytes = [v & 0x7f];
   v >>= 7;
   while (v > 0) {
@@ -21,6 +22,11 @@ function uint16BE(n: number): number[] {
   return [(n >>> 8) & 0xff, n & 0xff];
 }
 
+function trackNameMeta(name: string): number[] {
+  const bytes = Array.from(new TextEncoder().encode(name));
+  return [0x00, 0xff, 0x03, ...writeVarLen(bytes.length), ...bytes];
+}
+
 interface MidiNoteEvent {
   tick: number;
   duration: number;
@@ -33,17 +39,20 @@ function encodeTrack(events: MidiNoteEvent[], metaHeaderBytes: number[] = []): n
   interface RawMsg {
     tick: number;
     data: number[];
+    priority: number;
   }
   const msgs: RawMsg[] = [];
 
   for (const ev of events) {
     const note = Math.max(0, Math.min(127, Math.round(ev.note)));
     const vel = Math.max(1, Math.min(127, Math.round(ev.velocity)));
-    msgs.push({ tick: ev.tick, data: [0x90 | (ev.channel & 0x0f), note, vel] });
-    msgs.push({ tick: ev.tick + Math.max(10, ev.duration), data: [0x80 | (ev.channel & 0x0f), note, 0] });
+    const tick = Math.max(0, Math.floor(Number.isFinite(ev.tick) ? ev.tick : 0));
+    const duration = Math.max(10, Math.floor(Number.isFinite(ev.duration) ? ev.duration : 10));
+    msgs.push({ tick, data: [0x90 | (ev.channel & 0x0f), note, vel], priority: 1 });
+    msgs.push({ tick: tick + duration, data: [0x80 | (ev.channel & 0x0f), note, 0], priority: 0 });
   }
 
-  msgs.sort((a, b) => a.tick - b.tick);
+  msgs.sort((a, b) => a.tick - b.tick || a.priority - b.priority);
 
   const trackBody: number[] = [...metaHeaderBytes];
   let prevTick = 0;
@@ -67,7 +76,8 @@ function encodeTrack(events: MidiNoteEvent[], metaHeaderBytes: number[] = []): n
  */
 export function buildSongMidiBlob(song: SongProject, stringsMidi: number[]): Blob {
   const PPQ = 480;
-  const microsecPerBeat = Math.round(60_000_000 / Math.max(30, song.bpm));
+  const bpm = Number.isFinite(song.bpm) ? Math.max(30, Math.min(300, song.bpm)) : 120;
+  const microsecPerBeat = Math.min(0xffffff, Math.round(60_000_000 / bpm));
 
   const chordEvents: MidiNoteEvent[] = [];
   const bassEvents: MidiNoteEvent[] = [];
@@ -78,9 +88,11 @@ export function buildSongMidiBlob(song: SongProject, stringsMidi: number[]): Blo
   let cursorTick = 0;
 
   for (const sec of song.sections) {
-    for (let rep = 0; rep < Math.max(1, sec.repeats); rep++) {
+    const repeats = Number.isFinite(sec.repeats) ? Math.max(1, Math.floor(sec.repeats)) : 1;
+    const beatsPerChord = Number.isFinite(sec.beatsPerChord) ? Math.max(1, sec.beatsPerChord) : 4;
+    for (let rep = 0; rep < repeats; rep++) {
       sec.chords.forEach((chordSym) => {
-        const barTicks = sec.beatsPerChord * PPQ;
+        const barTicks = Math.max(1, Math.round(beatsPerChord * PPQ));
         const parsed = parseChordSymbol(chordSym);
 
         if (parsed) {
@@ -151,12 +163,14 @@ export function buildSongMidiBlob(song: SongProject, stringsMidi: number[]): Blo
 
       // Section Riff Track (Channel 2) spread evenly across section length
       if (sec.riffSteps && sec.riffSteps.some(Boolean)) {
-        const secStart = cursorTick - sec.chords.length * sec.beatsPerChord * PPQ;
-        const totalSecTicks = sec.chords.length * sec.beatsPerChord * PPQ;
+        const secStart = cursorTick - sec.chords.length * beatsPerChord * PPQ;
+        const totalSecTicks = sec.chords.length * beatsPerChord * PPQ;
         const stepTicks = Math.round(totalSecTicks / sec.riffSteps.length);
         sec.riffSteps.forEach((step, idx) => {
           if (!step) return;
-          const midi = (stringsMidi[step.stringIndex] ?? 40) + step.fret;
+          if (!Number.isInteger(step.stringIndex) || step.stringIndex < 0 || step.stringIndex >= stringsMidi.length ||
+              !Number.isFinite(step.fret) || step.fret < 0 || step.fret > 36) return;
+          const midi = stringsMidi[step.stringIndex] + step.fret;
           riffEvents.push({
             tick: secStart + idx * stepTicks,
             duration: Math.max(120, Math.round(stepTicks * 0.9)),
@@ -171,10 +185,12 @@ export function buildSongMidiBlob(song: SongProject, stringsMidi: number[]): Blo
 
   // Tempo & Track Name meta track
   const tempoMeta = [
+    ...trackNameMeta('Conductor'),
     0x00, 0xff, 0x51, 0x03,
     (microsecPerBeat >> 16) & 0xff,
     (microsecPerBeat >> 8) & 0xff,
     microsecPerBeat & 0xff,
+    0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08,
   ];
 
   // Program changes for Track 1 (25=Steel Guitar), Track 2 (33=Finger Bass), Track 3 (27=Clean Electric)
@@ -184,10 +200,10 @@ export function buildSongMidiBlob(song: SongProject, stringsMidi: number[]): Blo
 
   const tracks = [
     encodeTrack([], tempoMeta),
-    encodeTrack(chordEvents, progCh0),
-    encodeTrack(bassEvents, progCh1),
-    encodeTrack(riffEvents, progCh2),
-    encodeTrack(drumEvents, []),
+    encodeTrack(chordEvents, [...trackNameMeta('Chords'), ...progCh0]),
+    encodeTrack(bassEvents, [...trackNameMeta('Bass'), ...progCh1]),
+    encodeTrack(riffEvents, [...trackNameMeta('Riff'), ...progCh2]),
+    encodeTrack(drumEvents, trackNameMeta('Drums - Channel 10')),
   ];
 
   const header = [

@@ -30,6 +30,8 @@ import {
   shouldUseFlats,
 } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
+import { requestAudioInput } from '../engine/media';
+import { ChordStabilityVoter, median, PitchStabilizer } from '../engine/audioDsp';
 
 export interface LiveAudioLabProps {
   stringsMidi: number[];
@@ -79,14 +81,19 @@ const CHORD_TEMPLATES: { suffix: string; ivs: number[]; bias: number }[] = [
 ];
 
 /** McLeod Pitch Method (Normalized Square Difference Function) for octave-accurate pitch detection */
-function detectPitchNsdf(
+// oxlint-disable-next-line react/only-export-components
+export function detectPitchNsdf(
   buffer: Float32Array,
   sampleRate: number,
   rmsThreshold: number
 ): { freq: number; clarity: number; rms: number } | null {
   const n = buffer.length;
+  if (n < 64 || !Number.isFinite(sampleRate) || sampleRate <= 0) return null;
   let sumSq = 0;
-  for (let i = 0; i < n; i++) sumSq += buffer[i] * buffer[i];
+  for (let i = 0; i < n; i++) {
+    if (!Number.isFinite(buffer[i])) return null;
+    sumSq += buffer[i] * buffer[i];
+  }
   const rms = Math.sqrt(sumSq / n);
   if (rms < rmsThreshold) return null;
 
@@ -164,7 +171,8 @@ function detectPitchNsdf(
 }
 
 /** Polyphonic FFT 12-Bin Chromagram + Chord + Slash-Bass estimator */
-function analyzeChromagram(
+// oxlint-disable-next-line react/only-export-components
+export function analyzeChromagram(
   bins: Uint8Array,
   sampleRate: number,
   fftSize: number,
@@ -263,7 +271,7 @@ function analyzeChromagram(
 function mapMidiToBestFret(
   midi: number,
   stringsMidi: number[],
-  preferredFret: number
+  preferred: { fret: number; stringIndex: number }
 ): CapturedRiffNote | null {
   let best: CapturedRiffNote | null = null;
   let bestCost = 9999;
@@ -272,7 +280,8 @@ function mapMidiToBestFret(
     const fret = midi - openMidi;
     if (fret >= 0 && fret <= 15) {
       const fretPenalty = fret > 12 ? 8 : 0;
-      const dist = Math.abs(fret - preferredFret) + fretPenalty;
+      const dist = Math.abs(fret - preferred.fret) * 1.8 +
+        Math.abs(sIdx - preferred.stringIndex) * 0.45 + fretPenalty;
       if (dist < bestCost) {
         bestCost = dist;
         best = { midi, stringIndex: sIdx, fret };
@@ -297,9 +306,11 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
   const [subTab, setSubTab] = useState<LiveSubTab>('detector');
   const [micActive, setMicActive] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
+  const [micNotice, setMicNotice] = useState<string | null>(null);
   const [rawInstrumentAudio, setRawInstrumentAudio] = useState(true);
   const [detectMode, setDetectMode] = useState<DetectMode>('auto');
   const [noiseGate, setNoiseGate] = useState(0.012);
+  const [calibratingNoiseGate, setCalibratingNoiseGate] = useState(false);
   const [inputLevelPct, setInputLevelPct] = useState(0);
 
   // Live Pitch & Chord state
@@ -348,6 +359,16 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
   const rafRef = useRef<number | null>(null);
   const scopeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const chromaSmoothRef = useRef<number[]>(new Array(12).fill(0));
+  const chordVoterRef = useRef(new ChordStabilityVoter<string>());
+  const pitchStabilizerRef = useRef(new PitchStabilizer());
+  const audioSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const micGenerationRef = useRef(0);
+  const calibrationRef = useRef<{ active: boolean; started: number; samples: number[] }>({
+    active: false,
+    started: 0,
+    samples: [],
+  });
 
   // Debounce & state trackers in RAF
   const subTabRef = useRef<LiveSubTab>(subTab);
@@ -370,7 +391,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
     count: 0,
     lastEmitAt: 0,
   });
-  const lastHandFretRef = useRef<number>(5);
+  const lastHandPositionRef = useRef<{ fret: number; stringIndex: number }>({ fret: 5, stringIndex: 2 });
   const prevOnsetEnergyRef = useRef<number>(0);
   const lastClapAtRef = useRef<number>(0);
   const tapTimesRef = useRef<number[]>([]);
@@ -407,7 +428,11 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
     preferFlats,
   ]);
 
-  const stopMic = () => {
+  const stopMic = (updateState = true) => {
+    micGenerationRef.current += 1;
+    calibrationRef.current.active = false;
+    pitchStabilizerRef.current.reset();
+    chordVoterRef.current.reset();
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -416,18 +441,28 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    audioSourceRef.current?.disconnect();
+    audioSourceRef.current = null;
+    analyserRef.current?.disconnect();
+    analyserRef.current = null;
     if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
       void audioCtxRef.current.close();
       audioCtxRef.current = null;
     }
-    setMicActive(false);
-    setInputLevelPct(0);
+    if (updateState) {
+      setMicActive(false);
+      setInputLevelPct(0);
+      setCalibratingNoiseGate(false);
+    }
   };
 
   useEffect(() => {
     return () => {
+      micGenerationRef.current += 1;
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
+      audioSourceRef.current?.disconnect();
+      analyserRef.current?.disconnect();
       if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
         void audioCtxRef.current.close();
       }
@@ -462,24 +497,23 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
       notesToPlay.push(scaleMidis[closestIdx + 2], scaleMidis[closestIdx + 4]);
     }
 
-    window.setTimeout(() => {
-      audioEngine.playGuitarChord(notesToPlay, 1.1, 0.28, 0.045);
-    }, 180);
+    const playAt = audioEngine.ensureContext().currentTime + 0.18;
+    audioEngine.playGuitarChord(notesToPlay, 1.1, 0.28, 0.045, playAt);
   };
 
   const startMic = async () => {
     setMicError(null);
     stopMic();
+    const generation = micGenerationRef.current;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: rawInstrumentAudio
-          ? {
-              echoCancellation: false,
-              noiseSuppression: false,
-              autoGainControl: false,
-            }
-          : true,
-      });
+      const { stream, rawConstraintsApplied } = await requestAudioInput(rawInstrumentAudio);
+      if (generation !== micGenerationRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      setMicNotice(rawInstrumentAudio && !rawConstraintsApplied
+        ? 'This device rejected raw input settings; using its standard microphone processing.'
+        : null);
       streamRef.current = stream;
 
       const AudioCtx =
@@ -489,16 +523,19 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
       audioCtxRef.current = ctx;
 
       const src = ctx.createMediaStreamSource(stream);
+      audioSourceRef.current = src;
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 8192;
       analyser.smoothingTimeConstant = 0.25;
       src.connect(analyser);
+      analyserRef.current = analyser;
 
       const timeBuf = new Float32Array(2048);
       const freqBins = new Uint8Array(analyser.frequencyBinCount);
       setMicActive(true);
 
       const tick = () => {
+        const now = performance.now();
         analyser.getFloatTimeDomainData(timeBuf);
         analyser.getByteFrequencyData(freqBins);
 
@@ -506,6 +543,16 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
         let sumSq = 0;
         for (let i = 0; i < timeBuf.length; i++) sumSq += timeBuf[i] * timeBuf[i];
         const rms = Math.sqrt(sumSq / timeBuf.length);
+        const calibration = calibrationRef.current;
+        if (calibration.active) {
+          calibration.samples.push(rms);
+          if (now - calibration.started >= 2000) {
+            const ambient = median(calibration.samples);
+            setNoiseGate(Math.max(0.004, Math.min(0.05, ambient * 3)));
+            calibration.active = false;
+            setCalibratingNoiseGate(false);
+          }
+        }
         const lvl = Math.min(100, Math.round((rms / 0.18) * 100));
         setInputLevelPct(lvl);
 
@@ -540,7 +587,6 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
           }
         }
 
-        const now = performance.now();
         const echoMuting = now < echoMuteUntilRef.current;
 
         // 1) Clap / Percussive Onset Detector for BPM tab or ambient onset
@@ -553,7 +599,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
           !echoMuting &&
           rms > clapThreshold &&
           energyJump > clapThreshold * 0.55 &&
-          now - lastClapAtRef.current > 210
+          now - lastClapAtRef.current > 280
         ) {
           lastClapAtRef.current = now;
           const nextTaps = [...tapTimesRef.current.filter((t) => now - t < 6000), now].slice(-10);
@@ -568,12 +614,13 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
               deltas.push(nextTaps[i] - nextTaps[i - 1]);
             }
             deltas.sort((a, b) => a - b);
-            const med = deltas[Math.floor(deltas.length / 2)];
+            const center = median(deltas);
+            const trimmed = deltas.filter((delta) => delta >= center * 0.7 && delta <= center * 1.3);
+            const med = median(trimmed);
             if (med > 200 && med < 1600) {
               const estBpm = Math.max(40, Math.min(240, Math.round(60000 / med)));
               setDetectedBpm(estBpm);
-              const avgDev =
-                deltas.reduce((acc, d) => acc + Math.abs(d - med), 0) / deltas.length;
+              const avgDev = trimmed.reduce((acc, d) => acc + Math.abs(d - med), 0) / Math.max(1, trimmed.length);
               setBpmStability(Math.max(15, Math.min(99, Math.round(100 - (avgDev / med) * 140))));
             }
           }
@@ -593,37 +640,44 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
           setPolyCount(pCount);
 
           if (match) {
-            setLiveChord(match);
-            if (match.confidence >= 48) {
+            const stableChord = chordVoterRef.current.push(match.chord);
+            const shownMatch = stableChord === match.chord ? match : null;
+            if (shownMatch) setLiveChord(shownMatch);
+            if (shownMatch && shownMatch.confidence >= 48) {
               setRecentHistory((prev) =>
-                prev[prev.length - 1] === match.chord ? prev : [...prev.slice(-7), match.chord]
+                prev[prev.length - 1] === shownMatch.chord ? prev : [...prev.slice(-7), shownMatch.chord]
               );
             }
 
             // Auto-capture chord progression when steady >= 450ms
-            if (autoCaptureRef.current && match.confidence >= 50) {
-              if (stableChordCandidateRef.current.sym === match.chord) {
+            if (autoCaptureRef.current && shownMatch && shownMatch.confidence >= 50) {
+              if (stableChordCandidateRef.current.sym === shownMatch.chord) {
                 if (
                   now - stableChordCandidateRef.current.since >= 450 &&
-                  lastCommittedChordRef.current !== match.chord
+                  lastCommittedChordRef.current !== shownMatch.chord
                 ) {
-                  lastCommittedChordRef.current = match.chord;
-                  setCapturedChords((prev) => [...prev.slice(-15), match.chord]);
+                  lastCommittedChordRef.current = shownMatch.chord;
+                  setCapturedChords((prev) => [...prev.slice(-15), shownMatch.chord]);
                 }
               } else {
-                stableChordCandidateRef.current = { sym: match.chord, since: now };
+                stableChordCandidateRef.current = { sym: shownMatch.chord, since: now };
               }
             }
+          } else {
+            chordVoterRef.current.reset();
           }
 
           // 3) Monophonic Pitch Detection (NSDF)
           const pitch = detectPitchNsdf(timeBuf, ctx.sampleRate, gateRef.current);
-          if (pitch && pitch.clarity >= 0.65) {
-            const floatMidi = 69 + 12 * Math.log2(pitch.freq / 440);
+          const smoothedFrequency = pitch && pitch.clarity >= 0.65
+            ? pitchStabilizerRef.current.push(pitch.freq)
+            : null;
+          if (pitch && smoothedFrequency && pitch.clarity >= 0.65) {
+            const floatMidi = 69 + 12 * Math.log2(smoothedFrequency / 440);
             const midi = Math.round(floatMidi);
             const cents = Math.round((floatMidi - midi) * 100);
             const name = midiToNoteName(midi, flatsRef.current);
-            setLiveNote({ midi, name, freq: pitch.freq, cents, clarity: pitch.clarity });
+            setLiveNote({ midi, name, freq: smoothedFrequency, cents, clarity: pitch.clarity });
 
             // Sound -> TAB capture when stable (~6 consecutive steady frames & >= 220ms cooldown)
             const prevNote = stableNoteCandidateRef.current;
@@ -636,9 +690,9 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                 now - prevNote.lastEmitAt > 240
               ) {
                 prevNote.lastEmitAt = now;
-                const mapped = mapMidiToBestFret(midi, stringsRef.current, lastHandFretRef.current);
+                const mapped = mapMidiToBestFret(midi, stringsRef.current, lastHandPositionRef.current);
                 if (mapped) {
-                  lastHandFretRef.current = mapped.fret;
+                  lastHandPositionRef.current = { fret: mapped.fret, stringIndex: mapped.stringIndex };
                   setCapturedRiff((prev) => [...prev.slice(-31), mapped]);
                 }
               }
@@ -679,10 +733,13 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
           } else {
             setLiveNote(null);
             stableNoteCandidateRef.current.count = 0;
+            pitchStabilizerRef.current.reset();
           }
         } else {
           // Decay slowly in silence
           setLiveNote(null);
+          pitchStabilizerRef.current.reset();
+          chordVoterRef.current.reset();
         }
 
         rafRef.current = requestAnimationFrame(tick);
@@ -818,6 +875,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
             </div>
 
             <button
+              disabled={micActive}
               onClick={() => setRawInstrumentAudio((v) => !v)}
               title="Disable browser noise suppression for full guitar sustain & harmonics"
               className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium cursor-pointer transition ${
@@ -864,6 +922,17 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
               <span className="font-mono text-[10px] text-zinc-400 w-10">
                 {Math.round(noiseGate * 1000)}m
               </span>
+              <button
+                type="button"
+                disabled={!micActive || calibratingNoiseGate}
+                onClick={() => {
+                  calibrationRef.current = { active: true, started: performance.now(), samples: [] };
+                  setCalibratingNoiseGate(true);
+                }}
+                className="rounded-md border border-white/[0.08] px-2 py-1 text-[10px] text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
+              >
+                {calibratingNoiseGate ? 'Listening…' : 'Auto-Calibrate Room Noise'}
+              </button>
             </div>
           </div>
 
@@ -899,6 +968,11 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
         {micError && (
           <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
             {micError}
+          </div>
+        )}
+        {micNotice && (
+          <div role="status" className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            {micNotice}
           </div>
         )}
       </div>

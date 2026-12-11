@@ -15,6 +15,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npx tsc -b --pretty false
+      - run: npm run lint
+      - run: npm test
       - run: npm run build:html
       - uses: actions/upload-artifact@v4
         with:

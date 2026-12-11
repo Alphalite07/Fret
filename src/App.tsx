@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -42,17 +42,20 @@ import {
 import { audioEngine } from './engine/audioEngine';
 import type { GuitarTone } from './engine/audioEngine';
 import { generateQrMatrix } from './engine/qrCode';
-import { Fretboard } from './components/Fretboard';
+import { RoomErrorBoundary } from './components/RoomErrorBoundary';
+import { readStoredObject, writeStoredObject } from './engine/storage';
 import type { FretboardViewMode } from './components/Fretboard';
-import { BackingStudio } from './components/BackingStudio';
-import { TheoryLab } from './components/TheoryLab';
-import { TunerPanel } from './components/TunerPanel';
-import { GuidePanel } from './components/GuidePanel';
-import { ScaleFinderMachine } from './components/ScaleFinderMachine';
-import { SongMaker } from './components/SongMaker';
-import { PracticeLooper } from './components/PracticeLooper';
-import { TabStudio } from './components/TabStudio';
-import { LiveAudioLab } from './components/LiveAudioLab';
+
+const Fretboard = lazy(() => import('./components/Fretboard').then((module) => ({ default: module.Fretboard })));
+const BackingStudio = lazy(() => import('./components/BackingStudio').then((module) => ({ default: module.BackingStudio })));
+const TheoryLab = lazy(() => import('./components/TheoryLab').then((module) => ({ default: module.TheoryLab })));
+const TunerPanel = lazy(() => import('./components/TunerPanel').then((module) => ({ default: module.TunerPanel })));
+const GuidePanel = lazy(() => import('./components/GuidePanel').then((module) => ({ default: module.GuidePanel })));
+const ScaleFinderMachine = lazy(() => import('./components/ScaleFinderMachine').then((module) => ({ default: module.ScaleFinderMachine })));
+const SongMaker = lazy(() => import('./components/SongMaker').then((module) => ({ default: module.SongMaker })));
+const PracticeLooper = lazy(() => import('./components/PracticeLooper').then((module) => ({ default: module.PracticeLooper })));
+const TabStudio = lazy(() => import('./components/TabStudio').then((module) => ({ default: module.TabStudio })));
+const LiveAudioLab = lazy(() => import('./components/LiveAudioLab').then((module) => ({ default: module.LiveAudioLab })));
 
 type StudioRoom = 'jam' | 'live' | 'song' | 'tab' | 'finder' | 'looper' | 'theory' | 'tuner' | 'guide';
 
@@ -94,47 +97,83 @@ function parseInitialShareHash(): {
 
 export function App() {
   const [initialShare] = useState(parseInitialShareHash);
+  const [savedWorkspace] = useState(() => readStoredObject('fretlab_workspace', {}));
   const [room, setRoom] = useState<StudioRoom>('jam');
 
   // Scale & Root State
   const [rootPc, setRootPc] = useState<number>(() =>
-    typeof initialShare.r === 'number' ? mod12(initialShare.r) : 4
+    typeof initialShare.r === 'number'
+      ? mod12(initialShare.r)
+      : typeof savedWorkspace.rootPc === 'number'
+        ? mod12(savedWorkspace.rootPc)
+        : 4
   );
-  const [scaleId, setScaleId] = useState<string>(() => initialShare.s ?? 'minor-pentatonic');
+  const [scaleId, setScaleId] = useState<string>(() =>
+    initialShare.s ?? (typeof savedWorkspace.scaleId === 'string' ? savedWorkspace.scaleId : 'minor-pentatonic')
+  );
 
   // Tuning & Capo State
   const initialTuning = initialShare.t
     ? TUNING_PRESETS.find((p) => p.id === initialShare.t) ?? TUNING_PRESETS[0]
-    : TUNING_PRESETS[0];
+    : typeof savedWorkspace.selectedTuningId === 'string'
+      ? TUNING_PRESETS.find((p) => p.id === savedWorkspace.selectedTuningId) ?? TUNING_PRESETS[0]
+      : TUNING_PRESETS[0];
   const [selectedTuningId, setSelectedTuningId] = useState<string>(initialTuning.id);
-  const [stringsMidi, setStringsMidi] = useState<number[]>([...initialTuning.stringsMidi]);
-  const [capo, setCapo] = useState<number>(0);
+  const [stringsMidi, setStringsMidi] = useState<number[]>(() =>
+    Array.isArray(savedWorkspace.stringsMidi) && savedWorkspace.stringsMidi.every((m) => typeof m === 'number')
+      ? [...(savedWorkspace.stringsMidi as number[])]
+      : [...initialTuning.stringsMidi]
+  );
+  const [capo, setCapo] = useState<number>(() =>
+    typeof savedWorkspace.capo === 'number' ? Math.max(0, Math.min(12, savedWorkspace.capo)) : 0
+  );
 
   // Fretboard CAGED & View State
-  const [viewMode, setViewMode] = useState<FretboardViewMode>('caged');
-  const [selectedCagedIndex, setSelectedCagedIndex] = useState<number>(1);
-  const [cagedAutoMode, setCagedAutoMode] = useState<CagedAutoMode>('chord-nearest');
-  const [preferredCagedShape, setPreferredCagedShape] = useState<CagedShapeName>('E');
-  const [showChordSkeleton, setShowChordSkeleton] = useState<boolean>(true);
+  const [viewMode, setViewMode] = useState<FretboardViewMode>(() =>
+    typeof savedWorkspace.viewMode === 'string' ? savedWorkspace.viewMode as FretboardViewMode : 'caged'
+  );
+  const [selectedCagedIndex, setSelectedCagedIndex] = useState<number>(() =>
+    typeof savedWorkspace.selectedCagedIndex === 'number' ? savedWorkspace.selectedCagedIndex : 1
+  );
+  const [cagedAutoMode, setCagedAutoMode] = useState<CagedAutoMode>(() =>
+    typeof savedWorkspace.cagedAutoMode === 'string' ? savedWorkspace.cagedAutoMode as CagedAutoMode : 'chord-nearest'
+  );
+  const [preferredCagedShape, setPreferredCagedShape] = useState<CagedShapeName>(() =>
+    typeof savedWorkspace.preferredCagedShape === 'string' ? savedWorkspace.preferredCagedShape as CagedShapeName : 'E'
+  );
+  const [showChordSkeleton, setShowChordSkeleton] = useState<boolean>(() =>
+    typeof savedWorkspace.showChordSkeleton === 'boolean' ? savedWorkspace.showChordSkeleton : true
+  );
 
   // Backing Track & Audio State
   const defaultPreset = PROGRESSION_PRESETS[0];
   const [bars, setBars] = useState<ProgressionBar[]>(() =>
     Array.isArray(initialShare.c) && initialShare.c.length > 0
       ? initialShare.c.map((ch, idx) => ({ id: `url-${idx}`, chord: ch, beats: 4 }))
-      : defaultPreset.bars.map((b, idx) => ({
-          id: `init-${idx}`,
-          chord: b.chord,
-          beats: b.beats,
-        }))
+      : Array.isArray(savedWorkspace.bars)
+        ? savedWorkspace.bars.filter((b): b is ProgressionBar => typeof b === 'object' && b !== null &&
+          typeof (b as ProgressionBar).id === 'string' && typeof (b as ProgressionBar).chord === 'string')
+        : defaultPreset.bars.map((b, idx) => ({
+            id: `init-${idx}`,
+            chord: b.chord,
+            beats: b.beats,
+          }))
   );
   const [activeBarIndex, setActiveBarIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [bpm, setBpm] = useState<number>(() =>
-    typeof initialShare.b === 'number' ? initialShare.b : defaultPreset.bpm
+    typeof initialShare.b === 'number'
+      ? initialShare.b
+      : typeof savedWorkspace.bpm === 'number'
+        ? Math.max(30, Math.min(300, savedWorkspace.bpm))
+        : defaultPreset.bpm
   );
-  const [masterVol, setMasterVol] = useState<number>(0.8);
-  const [guitarTone, setGuitarTone] = useState<GuitarTone>('clean');
+  const [masterVol, setMasterVol] = useState<number>(() =>
+    typeof savedWorkspace.masterVol === 'number' ? Math.max(0, Math.min(1, savedWorkspace.masterVol)) : 0.8
+  );
+  const [guitarTone, setGuitarTone] = useState<GuitarTone>(() =>
+    typeof savedWorkspace.guitarTone === 'string' ? savedWorkspace.guitarTone as GuitarTone : 'clean'
+  );
   const [droneActive, setDroneActive] = useState<boolean>(false);
 
   // Practice Timer & Hardware MIDI / Share state
@@ -142,6 +181,9 @@ export function App() {
   const [midiNoteLabel, setMidiNoteLabel] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState<boolean>(false);
   const [shareModalUrl, setShareModalUrl] = useState<string | null>(null);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
+  const projectInputRef = useRef<HTMLInputElement | null>(null);
   const [finderImport, setFinderImport] = useState<{ id: number; query: string } | null>(null);
   const [tabImport, setTabImport] = useState<{
     id: number;
@@ -195,6 +237,43 @@ export function App() {
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      writeStoredObject('fretlab_workspace', {
+        rootPc,
+        scaleId,
+        selectedTuningId,
+        stringsMidi,
+        capo,
+        viewMode,
+        selectedCagedIndex,
+        cagedAutoMode,
+        preferredCagedShape,
+        showChordSkeleton,
+        bars,
+        bpm,
+        masterVol,
+        guitarTone,
+      });
+    }, 350);
+    return () => window.clearTimeout(id);
+  }, [
+    rootPc,
+    scaleId,
+    selectedTuningId,
+    stringsMidi,
+    capo,
+    viewMode,
+    selectedCagedIndex,
+    cagedAutoMode,
+    preferredCagedShape,
+    showChordSkeleton,
+    bars,
+    bpm,
+    masterVol,
+    guitarTone,
+  ]);
 
   const currentScale = useMemo(
     () => SCALES.find((s) => s.id === scaleId) ?? SCALES[0],
@@ -251,6 +330,99 @@ export function App() {
     setStringsMidi(nextMidi);
   };
 
+  const handleExportProject = useCallback(() => {
+    const bundle = {
+      format: 'fretlab-project',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      workspace: {
+        rootPc,
+        scaleId,
+        selectedTuningId,
+        stringsMidi,
+        capo,
+        viewMode,
+        selectedCagedIndex,
+        cagedAutoMode,
+        preferredCagedShape,
+        showChordSkeleton,
+        bars,
+        bpm,
+        masterVol,
+        guitarTone,
+      },
+    };
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'FretLab-Project.fretlab.json';
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }, [
+    rootPc,
+    scaleId,
+    selectedTuningId,
+    stringsMidi,
+    capo,
+    viewMode,
+    selectedCagedIndex,
+    cagedAutoMode,
+    preferredCagedShape,
+    showChordSkeleton,
+    bars,
+    bpm,
+    masterVol,
+    guitarTone,
+  ]);
+
+  const handleImportProject = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text()) as {
+        format?: string;
+        version?: number;
+        workspace?: Record<string, unknown>;
+      };
+      if (parsed.format !== 'fretlab-project' || parsed.version !== 1 || !parsed.workspace) {
+        throw new Error('This is not a supported FretLab project bundle.');
+      }
+      const w = parsed.workspace;
+      if (typeof w.rootPc === 'number') setRootPc(mod12(w.rootPc));
+      if (typeof w.scaleId === 'string') setScaleId(w.scaleId);
+      if (typeof w.selectedTuningId === 'string') setSelectedTuningId(w.selectedTuningId);
+      if (Array.isArray(w.stringsMidi) && w.stringsMidi.every((m) => typeof m === 'number')) {
+        setStringsMidi(w.stringsMidi as number[]);
+      }
+      if (typeof w.capo === 'number') setCapo(Math.max(0, Math.min(12, w.capo)));
+      if (typeof w.viewMode === 'string') setViewMode(w.viewMode as FretboardViewMode);
+      if (typeof w.selectedCagedIndex === 'number') setSelectedCagedIndex(w.selectedCagedIndex);
+      if (typeof w.cagedAutoMode === 'string') setCagedAutoMode(w.cagedAutoMode as CagedAutoMode);
+      if (typeof w.preferredCagedShape === 'string') setPreferredCagedShape(w.preferredCagedShape as CagedShapeName);
+      if (typeof w.showChordSkeleton === 'boolean') setShowChordSkeleton(w.showChordSkeleton);
+      if (Array.isArray(w.bars)) {
+        setBars(w.bars.filter((b): b is ProgressionBar => {
+          return typeof b === 'object' && b !== null &&
+            typeof (b as ProgressionBar).id === 'string' &&
+            typeof (b as ProgressionBar).chord === 'string';
+        }));
+      }
+      if (typeof w.bpm === 'number') setBpm(Math.max(30, Math.min(300, w.bpm)));
+      if (typeof w.masterVol === 'number') {
+        const volume = Math.max(0, Math.min(1, w.masterVol));
+        setMasterVol(volume);
+        audioEngine.setMasterVolume(volume);
+      }
+      if (typeof w.guitarTone === 'string') {
+        const tone = w.guitarTone as GuitarTone;
+        setGuitarTone(tone);
+        audioEngine.setGuitarTone(tone);
+      }
+      setCommandPaletteOpen(false);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Could not import this FretLab project.');
+    }
+  };
+
   const handleSelectScaleAndRoot = useCallback((newRoot: number, newScaleId: string) => {
     setRootPc(mod12(newRoot));
     setScaleId(newScaleId);
@@ -271,18 +443,37 @@ export function App() {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+        setCommandQuery('');
         return;
       }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')
+      ) {
+        return;
+      }
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.code === 'Space') {
         e.preventDefault();
         audioEngine.ensureContext();
         setIsPlaying((p) => !p);
-      } else if (e.key === '[') {
-        setSelectedCagedIndex((prev) => (prev - 1 + Math.max(1, cagedWindows.length)) % Math.max(1, cagedWindows.length));
-      } else if (e.key === ']') {
-        setSelectedCagedIndex((prev) => (prev + 1) % Math.max(1, cagedWindows.length));
+      } else if (e.key.toLowerCase() === 'm') {
+        setIsPlaying((p) => !p);
+      } else if (e.key.toLowerCase() === 't') {
+        setRoom('looper');
+      } else if (e.key === ']' || e.key === '}') {
+        setBpm((value) => Math.min(300, value + 5));
+      } else if (e.key === '[' || e.key === '{') {
+        setBpm((value) => Math.max(30, value - 5));
+      } else if (/^[1-9]$/.test(e.key) || e.key === '0') {
+        const index = e.key === '0' ? 9 : Number(e.key) - 1;
+        if (STUDIO_NAV[index]) setRoom(STUDIO_NAV[index].id);
+      } else if (e.key === '?') {
+        setRoom('guide');
       } else if (e.key === 'ArrowLeft') {
         setActiveBarIndex((prev) => (prev - 1 + Math.max(1, bars.length)) % Math.max(1, bars.length));
       } else if (e.key === 'ArrowRight') {
@@ -432,6 +623,34 @@ export function App() {
             )}
 
             <button
+              type="button"
+              onClick={() => projectInputRef.current?.click()}
+              title="Import .fretlab.json project"
+              className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+            >
+              Import
+            </button>
+            <input
+              ref={projectInputRef}
+              type="file"
+              accept=".json,.fretlab.json,application/json"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                if (file) void handleImportProject(file);
+                event.currentTarget.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={handleExportProject}
+              title="Export portable .fretlab.json project"
+              className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+            >
+              Export
+            </button>
+
+            <button
               onClick={() => {
                 const payload = btoa(
                   encodeURIComponent(
@@ -573,6 +792,8 @@ export function App() {
             </section>
           )}
 
+          <RoomErrorBoundary key={room}>
+          <Suspense fallback={<div className="rounded-xl border border-white/[0.08] bg-[#111115] p-6 text-sm text-zinc-400">Loading studio room…</div>}>
           {/* Interactive Fretboard */}
           {showFretboard && (
             <Fretboard
@@ -720,8 +941,76 @@ export function App() {
           )}
 
           {room === 'guide' && <GuidePanel />}
+          </Suspense>
+          </RoomErrorBoundary>
         </main>
       </div>
+
+      {commandPaletteOpen && (
+        <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/70 px-4 pt-20 backdrop-blur-sm" onMouseDown={() => setCommandPaletteOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command palette"
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/[0.1] bg-[#111115] shadow-2xl"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="border-b border-white/[0.07] p-3">
+              <input
+                autoFocus
+                value={commandQuery}
+                onChange={(event) => setCommandQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') setCommandPaletteOpen(false);
+                  if (event.key === 'Enter') {
+                    const match = STUDIO_NAV.find((item) =>
+                      item.label.toLowerCase().includes(commandQuery.trim().toLowerCase())
+                    );
+                    if (match) setRoom(match.id);
+                    setCommandPaletteOpen(false);
+                  }
+                }}
+                placeholder="Jump to a room, export, or tune…"
+                className="w-full rounded-xl border border-white/[0.08] bg-zinc-950 px-4 py-3 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400/50 focus:outline-none"
+              />
+            </div>
+            <div className="max-h-80 overflow-y-auto p-2">
+              {STUDIO_NAV.filter((item) =>
+                `${item.label} ${item.subtitle}`.toLowerCase().includes(commandQuery.trim().toLowerCase())
+              ).map((item, index) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setRoom(item.id);
+                      setCommandPaletteOpen(false);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-zinc-300 hover:bg-white/[0.05] hover:text-white"
+                  >
+                    <Icon className="h-4 w-4 text-amber-400" />
+                    <span className="flex-1">{item.label}</span>
+                    <kbd className="rounded border border-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
+                      {index === 9 ? '0' : index + 1}
+                    </kbd>
+                  </button>
+                );
+              })}
+              {commandQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={handleExportProject}
+                  className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-zinc-300 hover:bg-white/[0.05]"
+                >
+                  <Copy className="h-4 w-4 text-sky-400" />
+                  Export portable project
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Offline Share & QR Code Modal */}
       {shareModalUrl && (() => {

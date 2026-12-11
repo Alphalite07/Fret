@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -13,6 +13,7 @@ import {
 import type { ScaleDefinition } from '../engine/theory';
 import { generateLickInWindow, midiToNoteName, noteName, shouldUseFlats } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
+import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 
 type Articulation = '' | 'h' | 'p' | '/' | 'b' | '~' | 'x';
 
@@ -48,13 +49,13 @@ export const TabStudio: React.FC<TabStudioProps> = ({
   onChangeBpm,
   initialRiff,
 }) => {
-  const [stepsCount, setStepsCount] = useState<16 | 32>(() =>
-    initialRiff && initialRiff.cells.length > 16 ? 32 : 16
+  const [stepsCount, setStepsCount] = useState<16 | 32 | 64>(() =>
+    initialRiff && initialRiff.cells.length > 32 ? 64 : initialRiff && initialRiff.cells.length > 16 ? 32 : 16
   );
   const [grid, setGrid] = useState<Map<string, TabCell>>(() => {
     const m = new Map<string, TabCell>();
     if (initialRiff && initialRiff.cells.length > 0) {
-      initialRiff.cells.slice(0, 32).forEach((cell, stepIdx) => {
+      initialRiff.cells.slice(0, 64).forEach((cell, stepIdx) => {
         m.set(`${cell.stringIndex}-${stepIdx}`, { fret: cell.fret, art: '' });
       });
       return m;
@@ -80,40 +81,54 @@ export const TabStudio: React.FC<TabStudioProps> = ({
   const [copied, setCopied] = useState(false);
 
   const preferFlats = shouldUseFlats(rootPc, scale.isMinorFeel);
+  const bpmRef = useRef(bpm);
+  useEffect(() => {
+    bpmRef.current = bpm;
+  }, [bpm]);
 
   useEffect(() => {
     if (!isPlaying) return;
     let step = 0;
-    const stepMs = ((60 / bpm) * 1000) / 2; // 8th notes
-
-    const playStep = (sIdx: number) => {
-      setPlayheadStep(sIdx);
-      for (let str = 0; str < stringsMidi.length; str++) {
-        const cell = grid.get(`${str}-${sIdx}`);
-        if (cell) {
-          const midi = stringsMidi[str] + cell.fret;
-          audioEngine.playGuitarNote(midi, cell.art === 'x' ? 0.14 : 0.6, cell.art === 'x' ? 0.2 : 0.38);
+    const ctx = audioEngine.ensureContext();
+    let nextTime = ctx.currentTime + 0.03;
+    let finishAt = Number.POSITIVE_INFINITY;
+    const visuals: { at: number; step: number }[] = [];
+    const stopScheduler = startLookaheadScheduler(ctx, (horizon) => {
+      while (nextTime < horizon && finishAt === Number.POSITIVE_INFINITY) {
+        const stepSec = (60 / bpmRef.current) / 2;
+        const scheduledStep = step;
+        visuals.push({ at: nextTime, step: scheduledStep });
+        for (let str = 0; str < stringsMidi.length; str++) {
+          const cell = grid.get(`${str}-${scheduledStep}`);
+          if (cell) {
+            audioEngine.playGuitarNote(
+              stringsMidi[str] + cell.fret,
+              cell.art === 'x' ? 0.14 : 0.6,
+              cell.art === 'x' ? 0.2 : 0.38,
+              nextTime,
+              cell.art
+            );
+          }
+        }
+        nextTime += stepSec;
+        step += 1;
+        if (step >= stepsCount) {
+          if (loopTab) step = 0;
+          else finishAt = nextTime;
         }
       }
-    };
-
-    playStep(0);
-    const id = window.setInterval(() => {
-      step++;
-      if (step >= stepsCount) {
-        if (loopTab) {
-          step = 0;
-        } else {
-          setIsPlaying(false);
-          setPlayheadStep(-1);
-          return;
-        }
+    }, (audioTime) => {
+      while (visuals.length && visuals[0].at <= audioTime + 0.015) {
+        setPlayheadStep(visuals.shift()!.step);
       }
-      playStep(step);
-    }, stepMs);
+      if (audioTime >= finishAt) {
+        setIsPlaying(false);
+        setPlayheadStep(-1);
+      }
+    });
 
-    return () => window.clearInterval(id);
-  }, [isPlaying, bpm, stepsCount, loopTab, grid, stringsMidi]);
+    return stopScheduler;
+  }, [isPlaying, stepsCount, loopTab, grid, stringsMidi]);
 
   const handleCellClick = (strIdx: number, stepIdx: number) => {
     const key = `${strIdx}-${stepIdx}`;
@@ -214,7 +229,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
           </div>
 
           <button
-            onClick={() => setStepsCount((c) => (c === 16 ? 32 : 16))}
+            onClick={() => setStepsCount((c) => (c === 16 ? 32 : c === 32 ? 64 : 16))}
             className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
           >
             <Plus className="h-3 w-3" /> {stepsCount} Steps

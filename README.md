@@ -166,7 +166,11 @@ E Key:  [=== E-Shape ===]
 | Shortcut | Action |
 | :---: | :--- |
 | <kbd>Space</kbd> | Play / Stop backing track |
-| <kbd>[</kbd> / <kbd>]</kbd> | Step Previous / Next CAGED shape |
+| <kbd>Ctrl/Cmd+K</kbd> | Open command palette |
+| <kbd>M</kbd> | Play / Stop transport |
+| <kbd>T</kbd> | Open Looper & Practice |
+| <kbd>[</kbd> / <kbd>]</kbd> | BPM −5 / +5 |
+| <kbd>1–9,0</kbd> | Jump to Studio Rooms |
 | <kbd>←</kbd> / <kbd>→</kbd> | Jump Previous / Next chord bar |
 
 ---

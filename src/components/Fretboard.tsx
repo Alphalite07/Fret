@@ -35,6 +35,7 @@ import {
   shouldUseFlats,
 } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
+import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 
 export type FretboardViewMode = 'full' | 'caged' | 'bridge' | '3nps' | 'custom';
 export type NoteLabelMode = 'notes' | 'intervals' | 'both';
@@ -112,9 +113,20 @@ export const Fretboard: React.FC<FretboardProps> = ({
   const [recordedNotes, setRecordedNotes] = useState<{ stringIndex: number; fret: number; midi: number }[]>([]);
 
   const [lastAnchorFret, setLastAnchorFret] = useState<number>(7);
-  const loopTimerRef = useRef<number | null>(null);
+  const loopTimerRef = useRef<(() => void) | null>(null);
+  const sequenceStopRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    loopTimerRef.current?.();
+    sequenceStopRef.current?.();
+  }, []);
 
   const preferFlats = shouldUseFlats(rootPc, scale.isMinorFeel);
+  const bpmRef = useRef(bpm);
+  const lickSpeedRef = useRef(lickSpeed);
+  useEffect(() => {
+    bpmRef.current = bpm;
+    lickSpeedRef.current = lickSpeed;
+  }, [bpm, lickSpeed]);
   const scalePcSet = useMemo(
     () => new Set(scale.intervals.map((i) => mod12(rootPc + i))),
     [rootPc, scale]
@@ -274,21 +286,38 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
   const playStepSequence = (steps: LickStep[], stepMs: number, onFinish?: () => void) => {
     if (steps.length === 0) return;
+    sequenceStopRef.current?.();
     setIsPlayingSeq(true);
-    steps.forEach((step, idx) => {
-      window.setTimeout(() => {
+    const ctx = audioEngine.ensureContext();
+    const stepSec = stepMs / 1000;
+    let index = 0;
+    let nextTime = ctx.currentTime + 0.03;
+    let finishAt = Number.POSITIVE_INFINITY;
+    const visuals: { at: number; keys: string[] }[] = [];
+    sequenceStopRef.current = startLookaheadScheduler(ctx, (horizon) => {
+      while (nextTime < horizon && index < steps.length) {
+        const step = steps[index];
+        visuals.push({ at: nextTime, keys: step.hits.map((hit) => `${hit.stringIndex}-${hit.fret}`) });
         step.hits.forEach((hit) => {
-          audioEngine.playGuitarNote(hit.midi, 0.6, 0.36);
+          const articulation = step.technique === 'slide' ? '/' : step.technique === 'bend' ? 'b' :
+            step.technique === 'hammer' ? 'h' : step.technique === 'pull' ? 'p' : '';
+          audioEngine.playGuitarNote(hit.midi, 0.6, 0.36, nextTime, articulation);
         });
-        setRecentKeys(new Set(step.hits.map((h) => `${h.stringIndex}-${h.fret}`)));
-        if (idx === steps.length - 1) {
-          window.setTimeout(() => {
-            setRecentKeys(new Set());
-            setIsPlayingSeq(false);
-            onFinish?.();
-          }, stepMs);
-        }
-      }, idx * stepMs);
+        nextTime += stepSec;
+        index += 1;
+        if (index === steps.length) finishAt = nextTime;
+      }
+    }, (audioTime) => {
+      while (visuals.length && visuals[0].at <= audioTime + 0.015) {
+        setRecentKeys(new Set(visuals.shift()!.keys));
+      }
+      if (audioTime >= finishAt) {
+        sequenceStopRef.current?.();
+        sequenceStopRef.current = null;
+        setRecentKeys(new Set());
+        setIsPlayingSeq(false);
+        onFinish?.();
+      }
     });
   };
 
@@ -296,23 +325,39 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
   useEffect(() => {
     if (!loopLick) {
-      if (loopTimerRef.current) window.clearInterval(loopTimerRef.current);
+      loopTimerRef.current?.();
       loopTimerRef.current = null;
       return;
     }
-    const totalMs = Math.max(400, generatedLick.length * stepIntervalMs);
-    const kickOff = window.setTimeout(() => {
-      playStepSequence(generatedLick, stepIntervalMs);
-    }, 10);
-    loopTimerRef.current = window.setInterval(() => {
-      playStepSequence(generatedLick, stepIntervalMs);
-    }, totalMs);
+    if (generatedLick.length === 0) return;
+    const ctx = audioEngine.ensureContext();
+    let index = 0;
+    let nextTime = ctx.currentTime + 0.03;
+    const visuals: { at: number; keys: string[] }[] = [];
+    loopTimerRef.current = startLookaheadScheduler(ctx, (horizon) => {
+      while (nextTime < horizon) {
+        const stepSec = (60 / bpmRef.current) / 2 / lickSpeedRef.current;
+        const step = generatedLick[index];
+        visuals.push({ at: nextTime, keys: step.hits.map((hit) => `${hit.stringIndex}-${hit.fret}`) });
+        step.hits.forEach((hit) => {
+          const articulation = step.technique === 'slide' ? '/' : step.technique === 'bend' ? 'b' :
+            step.technique === 'hammer' ? 'h' : step.technique === 'pull' ? 'p' : '';
+          audioEngine.playGuitarNote(hit.midi, 0.6, 0.36, nextTime, articulation);
+        });
+        nextTime += stepSec;
+        index = (index + 1) % generatedLick.length;
+      }
+    }, (audioTime) => {
+      while (visuals.length && visuals[0].at <= audioTime + 0.015) {
+        setRecentKeys(new Set(visuals.shift()!.keys));
+      }
+    });
     return () => {
-      window.clearTimeout(kickOff);
-      if (loopTimerRef.current) window.clearInterval(loopTimerRef.current);
+      loopTimerRef.current?.();
+      loopTimerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loopLick, generatedLick, stepIntervalMs]);
+  }, [loopLick, generatedLick]);
 
   const handlePlayBox = () => {
     if (isPlayingSeq) return;

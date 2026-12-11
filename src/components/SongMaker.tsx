@@ -46,6 +46,8 @@ import {
 import { DRUM_GROOVES, audioEngine } from '../engine/audioEngine';
 import { buildSongMidiBlob } from '../engine/midiExport';
 import { renderSongToWavBlob } from '../engine/wavExport';
+import { isRecordValue, readStoredArray, writeStoredArray } from '../engine/storage';
+import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 
 interface SongMakerProps {
   bpm: number;
@@ -85,14 +87,14 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     sections: SONG_BLUEPRINTS[0].sections.map((s) => ({ ...s, chords: [...s.chords] })),
   }));
   const [selectedSectionId, setSelectedSectionId] = useState<string>(SONG_BLUEPRINTS[0].sections[0].id);
-  const [savedSongs, setSavedSongs] = useState<SongProject[]>(() => {
-    try {
-      const raw = localStorage.getItem('fretlab_saved_songs');
-      return raw ? (JSON.parse(raw) as SongProject[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [savedSongs, setSavedSongs] = useState<SongProject[]>(() =>
+    readStoredArray('fretlab_saved_songs', (value): value is SongProject =>
+      isRecordValue(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
+      typeof value.bpm === 'number' && Array.isArray(value.sections) &&
+      value.sections.every((section) => isRecordValue(section) && Array.isArray(section.chords) &&
+        section.chords.every((chord) => typeof chord === 'string'))
+    )
+  );
 
   const [isPlayingSong, setIsPlayingSong] = useState(false);
   const [playhead, setPlayhead] = useState<{ sectionIdx: number; chordIdx: number; repeat: number }>({
@@ -170,7 +172,8 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     let stepInBar = 0;
     let nextTime = ctx.currentTime + 0.05;
 
-    const timer = window.setInterval(() => {
+    const pendingVisuals: { at: number; sectionIdx: number; chordIdx: number; repeat: number; chord: string; nextChord: string; barIdx: number }[] = [];
+    const stopScheduler = startLookaheadScheduler(ctx, (horizon) => {
       const { song: curSong, bpm: curBpm, flattenedSteps: steps, stringsMidi: curStrings } = songRef.current;
       if (steps.length === 0) return;
 
@@ -178,7 +181,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
       const stepsPerBeat = groove.stepsPerBar / 4;
       const stepDur = 60 / curBpm / stepsPerBeat;
 
-      while (nextTime < ctx.currentTime + 0.14) {
+      while (nextTime < horizon) {
         const current = steps[flatIdx % steps.length];
         const nextItem = steps[(flatIdx + 1) % steps.length];
         const totalSteps = Math.max(1, Math.round(current.beats * stepsPerBeat));
@@ -227,23 +230,15 @@ export const SongMaker: React.FC<SongMakerProps> = ({
           }
         }
 
-        const delayMs = Math.max(0, (nextTime - ctx.currentTime) * 1000);
-        const uiSnap = {
+        pendingVisuals.push({
+          at: nextTime,
           sectionIdx: current.sectionIdx,
           chordIdx: current.chordIdx,
           repeat: current.repeat,
           chord: current.chord,
           nextChord: nextItem.chord,
           barIdx: flatIdx,
-        };
-        window.setTimeout(() => {
-          setPlayhead({
-            sectionIdx: uiSnap.sectionIdx,
-            chordIdx: uiSnap.chordIdx,
-            repeat: uiSnap.repeat,
-          });
-          syncChordRef.current(uiSnap.chord, uiSnap.nextChord, uiSnap.barIdx);
-        }, delayMs);
+        });
 
         nextTime += stepDur;
         stepInBar++;
@@ -252,9 +247,15 @@ export const SongMaker: React.FC<SongMakerProps> = ({
           flatIdx = (flatIdx + 1) % steps.length;
         }
       }
-    }, 25);
+    }, (audioTime) => {
+      while (pendingVisuals.length && pendingVisuals[0].at <= audioTime + 0.015) {
+        const visual = pendingVisuals.shift()!;
+        setPlayhead({ sectionIdx: visual.sectionIdx, chordIdx: visual.chordIdx, repeat: visual.repeat });
+        syncChordRef.current(visual.chord, visual.nextChord, visual.barIdx);
+      }
+    });
 
-    return () => window.clearInterval(timer);
+    return stopScheduler;
   }, [isPlayingSong]);
 
   const updateSection = (id: string, patch: Partial<SongSection>) => {
@@ -327,7 +328,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     const next = [copy, ...savedSongs.filter((x) => x.title !== song.title)].slice(0, 12);
     setSavedSongs(next);
     try {
-      localStorage.setItem('fretlab_saved_songs', JSON.stringify(next));
+      writeStoredArray('fretlab_saved_songs', next);
     } catch {
       // ignore storage errors
     }
@@ -425,13 +426,13 @@ export const SongMaker: React.FC<SongMakerProps> = ({
 
   const handlePreviewSectionRiff = () => {
     if (!selectedSection?.riffSteps) return;
-    const stepMs = ((60 / bpm) * 1000) / 2;
+    const ctx = audioEngine.ensureContext();
+    const stepSec = (60 / bpm) / 2;
+    const startAt = ctx.currentTime + 0.03;
     selectedSection.riffSteps.forEach((step, idx) => {
       if (!step) return;
-      window.setTimeout(() => {
-        const midi = (stringsMidi[step.stringIndex] ?? 40) + step.fret;
-        audioEngine.playGuitarNote(midi, 0.55, 0.38);
-      }, idx * stepMs);
+      const midi = (stringsMidi[step.stringIndex] ?? 40) + step.fret;
+      audioEngine.playGuitarNote(midi, 0.55, 0.38, startAt + idx * stepSec);
     });
   };
 

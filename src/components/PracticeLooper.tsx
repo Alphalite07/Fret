@@ -20,6 +20,8 @@ import {
 import { NOTES_SHARP, findChordVoicings } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
 import type { AmpEQState, CabinetType, PedalboardState } from '../engine/audioEngine';
+import { readStoredArray, writeStoredArray } from '../engine/storage';
+import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 
 interface PracticeLooperProps {
   bpm: number;
@@ -32,9 +34,31 @@ interface LoopLayer {
   label: string;
   buffer: AudioBuffer;
   muted: boolean;
+  volume: number;
 }
 
 type PracticeSubTab = 'amp' | 'looper' | 'rhythm' | 'mastery';
+
+function stopRecordingResources(
+  streamRef: { current: MediaStream | null },
+  recorderRef: { current: MediaRecorder | null },
+  timerRef: { current: number | null }
+) {
+  if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  timerRef.current = null;
+  if (recorderRef.current && recorderRef.current.state !== 'inactive') recorderRef.current.stop();
+  streamRef.current?.getTracks().forEach((track) => track.stop());
+  streamRef.current = null;
+}
+
+function advanceGeneration(ref: { current: number }): number {
+  ref.current += 1;
+  return ref.current;
+}
+
+function assignRef<T>(ref: { current: T }, value: T): void {
+  ref.current = value;
+}
 
 const CHORD_DRILL_PACKS = [
   { id: 'open', name: 'Open Chords', chords: ['G', 'C', 'D', 'Em', 'Am', 'C', 'G', 'D'] },
@@ -95,9 +119,11 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
   });
   const [liveAmpOn, setLiveAmpOn] = useState(false);
   const [liveAmpErr, setLiveAmpErr] = useState<string | null>(null);
+  const liveAmpGenerationRef = useRef(0);
 
   useEffect(() => {
     return () => {
+      liveAmpGenerationRef.current += 1;
       audioEngine.stopLiveAmp();
     };
   }, []);
@@ -125,17 +151,41 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
       setLiveAmpOn(false);
       return;
     }
+    const generation = ++liveAmpGenerationRef.current;
     try {
       await audioEngine.startLiveAmp(ampEq);
+      if (generation !== liveAmpGenerationRef.current || subTab !== 'amp') {
+        return;
+      }
       setLiveAmpOn(true);
     } catch (err) {
-      setLiveAmpErr(
-        err instanceof Error
-          ? `Audio input unavailable (${err.message}). Use Test Tone or connect a mic/interface.`
-          : 'Audio input permission denied.'
-      );
-      setLiveAmpOn(false);
+      if (generation === liveAmpGenerationRef.current && mountedRef.current) {
+        setLiveAmpErr(
+          err instanceof Error
+            ? `Audio input unavailable (${err.message}). Use Test Tone or connect a mic/interface.`
+            : 'Audio input permission denied.'
+        );
+        setLiveAmpOn(false);
+      }
     }
+  };
+
+  const handleSubTabChange = (next: PracticeSubTab) => {
+    if (next !== 'amp') {
+      liveAmpGenerationRef.current += 1;
+      audioEngine.stopLiveAmp();
+      if (liveAmpOn) {
+        setLiveAmpOn(false);
+      }
+    }
+    if (next !== 'looper') {
+      advanceGeneration(recordingGenerationRef);
+      if (isRecordingLayer) {
+        stopRecordingResources(recordingStreamRef, recorderRef, recordingTimerRef);
+        setIsRecordingLayer(false);
+      }
+    }
+    setSubTab(next);
   };
 
   // 2. Audio Loop Station State
@@ -146,10 +196,17 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
   const [loopProgress, setLoopProgress] = useState(0);
   const [looperMetronome, setLooperMetronome] = useState(true);
   const [looperError, setLooperError] = useState<string | null>(null);
+  const [inputLatencyMs, setInputLatencyMs] = useState(0);
 
   const layersRef = useRef(layers);
   const looperMetRef = useRef(looperMetronome);
   const bpmRef = useRef(bpm);
+  const loopSourcesRef = useRef(new Set<AudioBufferSourceNode>());
+  const recordingStreamRef = useRef<MediaStream | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordingTimerRef = useRef<number | null>(null);
+  const recordingGenerationRef = useRef(0);
+  const mountedRef = useRef(true);
   useEffect(() => {
     layersRef.current = layers;
   }, [layers]);
@@ -160,54 +217,85 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
     bpmRef.current = bpm;
   }, [bpm]);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    const activeLoopSources = loopSourcesRef.current;
+    return () => {
+      mountedRef.current = false;
+      advanceGeneration(recordingGenerationRef);
+      activeLoopSources.forEach((source) => {
+        try { source.stop(); } catch { /* source may have ended */ }
+      });
+      activeLoopSources.clear();
+      stopRecordingResources(recordingStreamRef, recorderRef, recordingTimerRef);
+      audioEngine.stopLiveAmp();
+    };
+  }, []);
+
   const loopDurationMs = ((60 / bpm) * 4 * loopBars) * 1000;
 
   useEffect(() => {
     if (!isLooperPlaying) return;
 
     const ctx = audioEngine.ensureContext();
-    let cycleStart = performance.now();
-    let lastBeatTriggered = -1;
-
-    const triggerLayers = () => {
-      layersRef.current.forEach((l) => {
-        if (!l.muted) audioEngine.playAudioBuffer(l.buffer, 0.9, ctx.currentTime + 0.02);
-      });
-    };
-
-    triggerLayers();
-
-    const id = window.setInterval(() => {
-      const totalMs = ((60 / bpmRef.current) * 4 * loopBars) * 1000;
-      const elapsed = performance.now() - cycleStart;
-      if (elapsed >= totalMs) {
-        cycleStart = performance.now();
-        lastBeatTriggered = -1;
-        triggerLayers();
+    const activeLoopSources = loopSourcesRef.current;
+    const latencySec = inputLatencyMs / 1000;
+    const cycleStart = ctx.currentTime + 0.05 + latencySec;
+    let nextCycleAt = cycleStart;
+    let nextBeatAt = cycleStart - latencySec;
+    let beatInLoop = 0;
+    const stopScheduler = startLookaheadScheduler(ctx, (horizon) => {
+      const currentCycleDur = (60 / bpmRef.current) * 4 * loopBars;
+      while (nextCycleAt - latencySec < horizon) {
+        layersRef.current.forEach((layer) => {
+          if (!layer.muted) {
+            const source = audioEngine.playAudioBuffer(layer.buffer, 0.9 * layer.volume, nextCycleAt - latencySec);
+            if (source) {
+              loopSourcesRef.current.add(source);
+              source.addEventListener('ended', () => loopSourcesRef.current.delete(source), { once: true });
+            }
+          }
+        });
+        nextCycleAt += currentCycleDur;
       }
-      const prog = Math.min(1, (performance.now() - cycleStart) / totalMs);
-      setLoopProgress(prog);
-
-      const totalBeats = 4 * loopBars;
-      const currentBeat = Math.floor(prog * totalBeats);
-      if (currentBeat !== lastBeatTriggered) {
-        lastBeatTriggered = currentBeat;
+      const beatSec = 60 / bpmRef.current;
+      while (nextBeatAt < horizon) {
         if (looperMetRef.current) {
-          audioEngine.playMetronomeClick(currentBeat % 4 === 0, 0.45);
+          audioEngine.playMetronomeClick(beatInLoop % 4 === 0, 0.45, nextBeatAt);
         }
+        nextBeatAt += beatSec;
+        beatInLoop = (beatInLoop + 1) % (4 * loopBars);
       }
-    }, 30);
+    }, (audioTime) => {
+      const elapsed = Math.max(0, audioTime - (cycleStart - latencySec));
+      const duration = (60 / bpmRef.current) * 4 * loopBars;
+      const progress = (elapsed % duration) / duration;
+      setLoopProgress(progress);
+    });
 
-    return () => window.clearInterval(id);
-  }, [isLooperPlaying, loopBars]);
+    return () => {
+      stopScheduler();
+      activeLoopSources.forEach((source) => {
+        try { source.stop(); } catch { /* source may have ended */ }
+      });
+      activeLoopSources.clear();
+    };
+  }, [isLooperPlaying, loopBars, inputLatencyMs]);
 
   const handleRecordLayer = async () => {
     if (isRecordingLayer) return;
     setLooperError(null);
+    const generation = advanceGeneration(recordingGenerationRef);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current || generation !== recordingGenerationRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      assignRef(recordingStreamRef, stream);
       const ctx = audioEngine.ensureContext();
       const recorder = new MediaRecorder(stream);
+      assignRef(recorderRef, recorder);
       const chunks: BlobPart[] = [];
 
       recorder.ondataavailable = (e) => {
@@ -215,19 +303,22 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
       };
 
       recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
+        stopRecordingResources(recordingStreamRef, recorderRef, recordingTimerRef);
+        if (!mountedRef.current || generation !== recordingGenerationRef.current) return;
         setIsRecordingLayer(false);
         try {
           const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
           const arrBuf = await blob.arrayBuffer();
           const decoded = await ctx.decodeAudioData(arrBuf);
+          if (!mountedRef.current || generation !== recordingGenerationRef.current) return;
           const layerNum = layersRef.current.length + 1;
           setLayers((prev) => [
             ...prev,
-            { id: `layer-${Date.now()}`, label: `Layer ${layerNum}`, buffer: decoded, muted: false },
+            { id: `layer-${Date.now()}`, label: `Layer ${layerNum}`, buffer: decoded, muted: false, volume: 1 },
           ]);
           setIsLooperPlaying(true);
         } catch (decodeErr) {
+          if (!mountedRef.current || generation !== recordingGenerationRef.current) return;
           setLooperError(
             decodeErr instanceof Error
               ? `Could not decode audio (${decodeErr.message}).`
@@ -239,16 +330,19 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
       setIsLooperPlaying(true);
       setIsRecordingLayer(true);
       recorder.start();
-      window.setTimeout(() => {
+      assignRef(recordingTimerRef, window.setTimeout(() => {
         if (recorder.state === 'recording') recorder.stop();
-      }, loopDurationMs);
+      }, loopDurationMs));
     } catch (err) {
-      setIsRecordingLayer(false);
-      setLooperError(
-        err instanceof Error
-          ? `Mic permission needed for audio looping (${err.message}).`
-          : 'Mic permission needed for audio looping.'
-      );
+      stopRecordingResources(recordingStreamRef, recorderRef, recordingTimerRef);
+      if (mountedRef.current && generation === recordingGenerationRef.current) {
+        setIsRecordingLayer(false);
+        setLooperError(
+          err instanceof Error
+            ? `Mic permission needed for audio looping (${err.message}).`
+            : 'Mic permission needed for audio looping.'
+        );
+      }
     }
   };
 
@@ -261,33 +355,44 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
 
   useEffect(() => {
     if (!ghostRunning) return;
-    const subMs = (60 / bpm / subdivision) * 1000;
+    const ctx = audioEngine.ensureContext();
     let tick = 0;
-
-    const id = window.setInterval(() => {
+    let nextTime = ctx.currentTime + 0.03;
+    const visuals: { at: number; bar: number; beat: number }[] = [];
+    const stopScheduler = startLookaheadScheduler(ctx, (horizon) => {
       const totalSubsPerBar = 4 * subdivision;
-      const barIdx = Math.floor(tick / totalSubsPerBar);
-      const subInBar = tick % totalSubsPerBar;
-      const beatInBar = Math.floor(subInBar / subdivision);
-      const isBeatBoundary = subInBar % subdivision === 0;
-
-      const cycleLen = 4;
-      const posInCycle = barIdx % cycleLen;
-      const isMutedBar =
-        (ghostPattern === '3+1' && posInCycle === 3) ||
-        (ghostPattern === '2+2' && posInCycle >= 2);
-
-      setGhostBarNum(posInCycle + 1);
-      setGhostBeatNum(beatInBar);
-
-      if (!isMutedBar) {
-        audioEngine.playMetronomeClick(beatInBar === 0 && isBeatBoundary, isBeatBoundary ? 0.65 : 0.28);
+      while (nextTime < horizon) {
+        const subSec = 60 / bpmRef.current / subdivision;
+        const barIdx = Math.floor(tick / totalSubsPerBar);
+        const subInBar = tick % totalSubsPerBar;
+        const beatInBar = Math.floor(subInBar / subdivision);
+        const isBeatBoundary = subInBar % subdivision === 0;
+        const posInCycle = barIdx % 4;
+        const isMutedBar =
+          (ghostPattern === '3+1' && posInCycle === 3) ||
+          (ghostPattern === '2+2' && posInCycle >= 2);
+        visuals.push({ at: nextTime, bar: posInCycle + 1, beat: beatInBar });
+        if (!isMutedBar) {
+          audioEngine.playMetronomeClick(
+            beatInBar === 0 && isBeatBoundary,
+            isBeatBoundary ? 0.65 : 0.28,
+            nextTime
+          );
+        }
+        nextTime += subSec;
+        tick++;
       }
-      tick++;
-    }, subMs);
+    }, () => {
+      const current = ctx.currentTime;
+      while (visuals.length && visuals[0].at <= current + 0.015) {
+        const visual = visuals.shift()!;
+        setGhostBarNum(visual.bar);
+        setGhostBeatNum(visual.beat);
+      }
+    });
 
-    return () => window.clearInterval(id);
-  }, [ghostRunning, bpm, ghostPattern, subdivision]);
+    return stopScheduler;
+  }, [ghostRunning, ghostPattern, subdivision]);
 
   // 4. Chord-Change Trainer + 12-Key Mastery Tracker
   const [drillPackId, setDrillPackId] = useState('open');
@@ -296,49 +401,58 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
   const [drillBeat, setDrillBeat] = useState(0);
   const [drillAutoRamp, setDrillAutoRamp] = useState(true);
   const [routineKey, setRoutineKey] = useState<string>('blues');
-  const [masteredKeys, setMasteredKeys] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem('fretlab_mastered_keys');
-      return raw ? (JSON.parse(raw) as string[]) : ['A', 'E', 'G'];
-    } catch {
-      return ['A', 'E', 'G'];
-    }
-  });
+  const [masteredKeys, setMasteredKeys] = useState<string[]>(() =>
+    readStoredArray('fretlab_mastered_keys', (value): value is string => typeof value === 'string', ['A', 'E', 'G'])
+  );
 
   const activePack = CHORD_DRILL_PACKS.find((p) => p.id === drillPackId) ?? CHORD_DRILL_PACKS[0];
+  const drillIdxRef = useRef(drillIdx);
+  const onChangeBpmRef = useRef(onChangeBpm);
+  useEffect(() => {
+    drillIdxRef.current = drillIdx;
+    onChangeBpmRef.current = onChangeBpm;
+  }, [drillIdx, onChangeBpm]);
   useEffect(() => {
     if (!drillRunning) return;
-    const beatMs = (60 / bpm) * 1000;
+    const ctx = audioEngine.ensureContext();
     let beat = 0;
-    let idx = drillIdx;
-    audioEngine.playChordComp(activePack.chords[idx % activePack.chords.length], (60 / bpm) * 3.6, 0.5, 'strum');
-    audioEngine.playMetronomeClick(true, 0.5);
-
-    const timer = window.setInterval(() => {
-      beat = (beat + 1) % 4;
-      setDrillBeat(beat);
-      if (beat === 0) {
-        idx = (idx + 1) % activePack.chords.length;
-        setDrillIdx(idx);
-        audioEngine.playChordComp(activePack.chords[idx], (60 / bpm) * 3.6, 0.5, 'strum');
-        audioEngine.playMetronomeClick(true, 0.5);
-        if (drillAutoRamp && idx % 4 === 0) {
-          onChangeBpm(Math.min(180, bpm + 3));
+    let idx = drillIdxRef.current;
+    let nextTime = ctx.currentTime + 0.03;
+    let beatCount = 0;
+    const visuals: { at: number; beat: number; idx: number; ramp: boolean }[] = [];
+    const stopScheduler = startLookaheadScheduler(ctx, (horizon) => {
+      while (nextTime < horizon) {
+        const beatSec = 60 / bpmRef.current;
+        if (beat === 0) {
+          audioEngine.playChordComp(activePack.chords[idx % activePack.chords.length], beatSec * 3.6, 0.5, 'strum', nextTime);
         }
-      } else {
-        audioEngine.playMetronomeClick(false, 0.35);
+        audioEngine.playMetronomeClick(beat === 0, beat === 0 ? 0.5 : 0.35, nextTime);
+        visuals.push({ at: nextTime, beat, idx, ramp: beat === 0 && beatCount > 0 && beatCount % 16 === 0 });
+        nextTime += beatSec;
+        beat = (beat + 1) % 4;
+        beatCount += 1;
+        if (beat === 0) {
+          idx = (idx + 1) % activePack.chords.length;
+        }
       }
-    }, beatMs);
+    }, (audioTime) => {
+      while (visuals.length && visuals[0].at <= audioTime + 0.015) {
+        const visual = visuals.shift()!;
+        setDrillBeat(visual.beat);
+        setDrillIdx(visual.idx);
+        drillIdxRef.current = visual.idx;
+        if (drillAutoRamp && visual.ramp) onChangeBpmRef.current(Math.min(180, bpmRef.current + 3));
+      }
+    });
 
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drillRunning, drillPackId, bpm, drillAutoRamp]);
+    return stopScheduler;
+  }, [drillRunning, drillPackId, drillAutoRamp, activePack, onChangeBpm]);
 
   const toggleMasteredKey = (note: string) => {
     setMasteredKeys((prev) => {
       const next = prev.includes(note) ? prev.filter((x) => x !== note) : [...prev, note];
       try {
-        localStorage.setItem('fretlab_mastered_keys', JSON.stringify(next));
+        writeStoredArray('fretlab_mastered_keys', next);
       } catch {
         // ignore storage errors
       }
@@ -372,7 +486,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
             return (
               <button
                 key={t.id}
-                onClick={() => setSubTab(t.id)}
+                onClick={() => handleSubTabChange(t.id)}
                 className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
                   subTab === t.id
                     ? 'bg-zinc-100 text-zinc-950 font-semibold'
@@ -555,6 +669,21 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
             </div>
           )}
 
+          <label className="flex flex-wrap items-center gap-3 rounded-xl border border-white/[0.06] bg-zinc-950/70 px-4 py-3 text-xs">
+            <span className="font-semibold text-zinc-300">Input latency calibration</span>
+            <input
+              type="range"
+              min={0}
+              max={250}
+              step={5}
+              value={inputLatencyMs}
+              onChange={(event) => setInputLatencyMs(Number(event.target.value))}
+              className="w-40 accent-emerald-400"
+            />
+            <span className="font-mono text-emerald-300">{inputLatencyMs} ms</span>
+            <span className="text-zinc-500">Advances loop playback to align overdubs.</span>
+          </label>
+
           <div className="space-y-4 rounded-xl border border-white/[0.06] bg-zinc-950/80 p-5">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -593,7 +722,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
                   <button
                     onClick={() => setLayers((prev) => prev.slice(0, -1))}
                     className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
-                    title="Undo last layer"
+                    title="Undo Last Overdub"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                   </button>
@@ -626,16 +755,31 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
                     className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-zinc-900/80 px-3 py-2 text-xs"
                   >
                     <span className="font-mono text-zinc-200">{layer.label}</span>
-                    <button
-                      onClick={() =>
-                        setLayers((prev) =>
-                          prev.map((x) => (x.id === layer.id ? { ...x, muted: !x.muted } : x))
-                        )
-                      }
-                      className="text-zinc-400 hover:text-white cursor-pointer"
-                    >
-                      {layer.muted ? <VolumeX className="h-4 w-4 text-rose-400" /> : <Volume2 className="h-4 w-4 text-emerald-400" />}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <input
+                        aria-label={`${layer.label} volume`}
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={layer.volume}
+                        onChange={(event) => setLayers((prev) => prev.map((item) =>
+                          item.id === layer.id ? { ...item, volume: Number(event.target.value) } : item
+                        ))}
+                        className="w-20 accent-emerald-400"
+                      />
+                      <button
+                        onClick={() =>
+                          setLayers((prev) =>
+                            prev.map((x) => (x.id === layer.id ? { ...x, muted: !x.muted } : x))
+                          )
+                        }
+                        className="text-zinc-400 hover:text-white cursor-pointer"
+                        title={layer.muted ? 'Unmute layer' : 'Mute layer'}
+                      >
+                        {layer.muted ? <VolumeX className="h-4 w-4 text-rose-400" /> : <Volume2 className="h-4 w-4 text-emerald-400" />}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

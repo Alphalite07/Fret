@@ -496,7 +496,9 @@ export function getCagedWindows(
   const numStrings = stringsMidi.length;
   // Find lowest two standard-equivalent strings (typically index 0 = low E, index 1 = A, index 2 = D)
   // On 7-string, the 6-string core starts at index 1 (E2), whereas 6-string starts at index 0 (E2).
-  const offset = numStrings >= 7 ? 1 : 0;
+  // Extended guitar tunings prepend one (7 string) or two (8 string) low strings
+  // before the familiar E-A-D-G-B-E CAGED core.
+  const offset = numStrings >= 8 ? 2 : numStrings === 7 ? 1 : 0;
   const s6Midi = stringsMidi[offset] ?? 40;
   const s5Midi = stringsMidi[offset + 1] ?? 45;
   const s4Midi = stringsMidi[offset + 2] ?? 50;

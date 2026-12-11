@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -9,11 +9,14 @@ import {
   Repeat,
   RotateCcw,
   Sparkles,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import type { ScaleDefinition } from '../engine/theory';
 import { generateLickInWindow, midiToNoteName, noteName, shouldUseFlats } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
+import { useUndoableState } from '../hooks/useUndoableState';
 
 type Articulation = '' | 'h' | 'p' | '/' | 'b' | '~' | 'x';
 
@@ -24,6 +27,8 @@ interface TabCell {
 
 interface TabStudioProps {
   stringsMidi: number[];
+  capo: number;
+  stringOrientationFlip: boolean;
   rootPc: number;
   scale: ScaleDefinition;
   bpm: number;
@@ -43,6 +48,8 @@ const ARTICULATIONS: { id: Articulation; label: string }[] = [
 
 export const TabStudio: React.FC<TabStudioProps> = ({
   stringsMidi,
+  capo,
+  stringOrientationFlip,
   rootPc,
   scale,
   bpm,
@@ -52,24 +59,37 @@ export const TabStudio: React.FC<TabStudioProps> = ({
   const [stepsCount, setStepsCount] = useState<16 | 32 | 64>(() =>
     initialRiff && initialRiff.cells.length > 32 ? 64 : initialRiff && initialRiff.cells.length > 16 ? 32 : 16
   );
-  const [grid, setGrid] = useState<Map<string, TabCell>>(() => {
+  const [grid, setGrid, undoGrid, redoGrid] = useUndoableState<Map<string, TabCell>>(() => {
     const m = new Map<string, TabCell>();
     if (initialRiff && initialRiff.cells.length > 0) {
       initialRiff.cells.slice(0, 64).forEach((cell, stepIdx) => {
-        m.set(`${cell.stringIndex}-${stepIdx}`, { fret: cell.fret, art: '' });
+        if (
+          Number.isInteger(cell.stringIndex) &&
+          cell.stringIndex >= 0 &&
+          cell.stringIndex < stringsMidi.length &&
+          Number.isInteger(cell.fret) &&
+          cell.fret >= 0 &&
+          cell.fret <= 24
+        ) m.set(`${cell.stringIndex}-${stepIdx}`, { fret: cell.fret, art: '' });
       });
       return m;
     }
     // Starter classic rock pentatonic riff
-    m.set('0-0', { fret: 0, art: '' });
-    m.set('2-2', { fret: 2, art: 'h' });
-    m.set('2-3', { fret: 4, art: '' });
-    m.set('3-4', { fret: 2, art: '' });
-    m.set('3-6', { fret: 4, art: 'b' });
-    m.set('4-8', { fret: 3, art: '' });
-    m.set('4-10', { fret: 5, art: '~' });
-    m.set('5-12', { fret: 3, art: '' });
-    m.set('5-14', { fret: 0, art: '' });
+    [
+      [0, 0, '', 0],
+      [2, 2, 'h', 2],
+      [2, 3, '', 4],
+      [3, 4, '', 2],
+      [3, 6, 'b', 4],
+      [4, 8, '', 3],
+      [4, 10, '~', 5],
+      [5, 12, '', 3],
+      [5, 14, '', 0],
+    ].forEach(([stringIndex, step, art, fret]) => {
+      if (Number(stringIndex) < stringsMidi.length) {
+        m.set(`${stringIndex}-${step}`, { fret: Number(fret), art: art as Articulation });
+      }
+    });
     return m;
   });
 
@@ -79,6 +99,23 @@ export const TabStudio: React.FC<TabStudioProps> = ({
   const [loopTab, setLoopTab] = useState(true);
   const [playheadStep, setPlayheadStep] = useState<number>(-1);
   const [copied, setCopied] = useState(false);
+  const [loopStartBar, setLoopStartBar] = useState(0);
+  const [loopEndBar, setLoopEndBar] = useState(3);
+  const [selectedBar, setSelectedBar] = useState(0);
+  const [hasCopiedBar, setHasCopiedBar] = useState(false);
+  const [selectedCell, setSelectedCell] = useState<{ stringIndex: number; step: number } | null>(null);
+  const [pendingFret, setPendingFret] = useState('');
+  const copiedBarRef = useRef<(TabCell | null)[]>([]);
+  const fretBufferRef = useRef('');
+  const fretTimerRef = useRef<number | null>(null);
+  const barCount = stepsCount / 4;
+  const safeStartBar = Math.min(loopStartBar, barCount - 1);
+  const safeEndBar = Math.min(barCount - 1, Math.max(safeStartBar, loopEndBar));
+  const safeSelectedBar = Math.min(selectedBar, barCount - 1);
+  const displayStringIndices = useMemo(() => {
+    const indices = stringsMidi.map((_, index) => index);
+    return stringOrientationFlip ? indices : indices.reverse();
+  }, [stringsMidi, stringOrientationFlip]);
 
   const preferFlats = shouldUseFlats(rootPc, scale.isMinorFeel);
   const bpmRef = useRef(bpm);
@@ -88,7 +125,8 @@ export const TabStudio: React.FC<TabStudioProps> = ({
 
   useEffect(() => {
     if (!isPlaying) return;
-    let step = 0;
+    let step = loopTab ? safeStartBar * 4 : 0;
+    const lastStep = loopTab ? (safeEndBar + 1) * 4 - 1 : stepsCount - 1;
     const ctx = audioEngine.ensureContext();
     let nextTime = ctx.currentTime + 0.03;
     let finishAt = Number.POSITIVE_INFINITY;
@@ -102,7 +140,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
           const cell = grid.get(`${str}-${scheduledStep}`);
           if (cell) {
             audioEngine.playGuitarNote(
-              stringsMidi[str] + cell.fret,
+              stringsMidi[str] + capo + cell.fret,
               cell.art === 'x' ? 0.14 : 0.6,
               cell.art === 'x' ? 0.2 : 0.38,
               nextTime,
@@ -112,8 +150,8 @@ export const TabStudio: React.FC<TabStudioProps> = ({
         }
         nextTime += stepSec;
         step += 1;
-        if (step >= stepsCount) {
-          if (loopTab) step = 0;
+        if (step > lastStep) {
+          if (loopTab) step = safeStartBar * 4;
           else finishAt = nextTime;
         }
       }
@@ -128,9 +166,10 @@ export const TabStudio: React.FC<TabStudioProps> = ({
     });
 
     return stopScheduler;
-  }, [isPlaying, stepsCount, loopTab, grid, stringsMidi]);
+  }, [isPlaying, stepsCount, loopTab, grid, stringsMidi, capo, safeStartBar, safeEndBar]);
 
   const handleCellClick = (strIdx: number, stepIdx: number) => {
+    setSelectedCell({ stringIndex: strIdx, step: stepIdx });
     const key = `${strIdx}-${stepIdx}`;
     const existing = grid.get(key);
     if (existing && existing.fret === brushFret && existing.art === brushArt) {
@@ -145,12 +184,13 @@ export const TabStudio: React.FC<TabStudioProps> = ({
         next.set(key, { fret: brushFret, art: brushArt });
         return next;
       });
-      audioEngine.playGuitarNote((stringsMidi[strIdx] ?? 40) + brushFret, 0.7, 0.36);
+      audioEngine.playGuitarNote((stringsMidi[strIdx] ?? 40) + capo + brushFret, 0.7, 0.36);
     }
   };
 
   const handleGenerateScaleRiff = () => {
-    const lick = generateLickInWindow(rootPc, scale, stringsMidi, 4, 9, 'caged-slide', null, Math.floor(Math.random() * 10));
+    const capoStringsMidi = stringsMidi.map((midi) => midi + capo);
+    const lick = generateLickInWindow(rootPc, scale, capoStringsMidi, 0, 9, 'caged-slide', null, Math.floor(Math.random() * 10));
     const next = new Map<string, TabCell>();
     lick.forEach((step, idx) => {
       const col = idx * 2;
@@ -171,8 +211,96 @@ export const TabStudio: React.FC<TabStudioProps> = ({
     setGrid(next);
   };
 
+  const commitKeyboardFret = (text: string) => {
+    if (!selectedCell) return;
+    const fret = Number(text);
+    if (!Number.isInteger(fret) || fret < 0 || fret > 24) return;
+    const key = `${selectedCell.stringIndex}-${selectedCell.step}`;
+    setGrid((prev) => {
+      const next = new Map(prev);
+      next.set(key, { fret, art: next.get(key)?.art ?? brushArt });
+      return next;
+    });
+    setPendingFret('');
+    fretBufferRef.current = '';
+  };
+
+  const handleGridKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (
+      !selectedCell ||
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement ||
+      (target instanceof HTMLElement && target.isContentEditable)
+    ) return;
+    const activeCell = selectedCell;
+
+    if (/^\d$/.test(event.key)) {
+      const candidate = `${fretBufferRef.current}${event.key}`.slice(-2);
+      event.preventDefault();
+      event.stopPropagation();
+      if (Number(candidate) > 24) return;
+      fretBufferRef.current = candidate;
+      setPendingFret(candidate);
+      if (fretTimerRef.current !== null) window.clearTimeout(fretTimerRef.current);
+      fretTimerRef.current = window.setTimeout(() => commitKeyboardFret(candidate), 500);
+    } else if (event.key === 'Enter' && fretBufferRef.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (fretTimerRef.current !== null) window.clearTimeout(fretTimerRef.current);
+      commitKeyboardFret(fretBufferRef.current);
+    } else if (event.key === 'Escape') {
+      event.stopPropagation();
+      if (fretTimerRef.current !== null) window.clearTimeout(fretTimerRef.current);
+      fretBufferRef.current = '';
+      setPendingFret('');
+    } else if (event.key === 'Backspace') {
+      event.preventDefault();
+      event.stopPropagation();
+      setGrid((prev) => {
+        const next = new Map(prev);
+        next.delete(`${activeCell.stringIndex}-${activeCell.step}`);
+        return next;
+      });
+    }
+  };
+
+  const copySelectedBar = () => {
+    const start = safeSelectedBar * 4;
+    copiedBarRef.current = [];
+    stringsMidi.forEach((_, stringIndex) => {
+      for (let offset = 0; offset < 4; offset++) {
+        const cell = grid.get(`${stringIndex}-${start + offset}`);
+        copiedBarRef.current.push(cell ? { ...cell } : null);
+      }
+    });
+    setHasCopiedBar(true);
+  };
+
+  const pasteSelectedBar = () => {
+    if (!hasCopiedBar) return;
+    const start = safeSelectedBar * 4;
+    setGrid((prev) => {
+      const next = new Map(prev);
+      stringsMidi.forEach((_, stringIndex) => {
+        for (let offset = 0; offset < 4; offset++) {
+          const value = copiedBarRef.current[stringIndex * 4 + offset];
+          const key = `${stringIndex}-${start + offset}`;
+          if (value) next.set(key, { ...value });
+          else next.delete(key);
+        }
+      });
+      return next;
+    });
+  };
+
+  useEffect(() => () => {
+    if (fretTimerRef.current !== null) window.clearTimeout(fretTimerRef.current);
+  }, []);
+
   const buildAsciiTab = () => {
-    const lines = [...stringsMidi].reverse().map((openM, revIdx) => {
+    const lines = stringsMidi.map((midi) => midi + capo).reverse().map((openM, revIdx) => {
       const sIdx = stringsMidi.length - 1 - revIdx;
       const label = midiToNoteName(openM, preferFlats).replace(/\d/, '').padEnd(2, ' ');
       let row = `${label}|`;
@@ -184,7 +312,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
       }
       return `${row}-|`;
     });
-    return `FretLab TAB (${noteName(rootPc, preferFlats)} ${scale.name} @ ${bpm} BPM)\n\n${lines.join('\n')}`;
+    return `FretLab TAB (${noteName(rootPc, preferFlats)} ${scale.name} @ ${bpm} BPM${capo > 0 ? ` · Capo ${capo}` : ''})\n\n${lines.join('\n')}`;
   };
 
   return (
@@ -213,6 +341,67 @@ export const TabStudio: React.FC<TabStudioProps> = ({
             }`}
           >
             <Repeat className="h-3.5 w-3.5" /> Loop
+          </button>
+
+          <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1.5 text-[10px] text-zinc-400">
+            A
+            <select
+              aria-label="Loop start bar"
+              value={safeStartBar}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                setLoopStartBar(next);
+                if (next > safeEndBar) setLoopEndBar(next);
+              }}
+              className="bg-transparent font-mono text-xs text-amber-300 outline-none"
+            >
+              {Array.from({ length: barCount }, (_, bar) => <option key={bar} value={bar}>{bar + 1}</option>)}
+            </select>
+            B
+            <select
+              aria-label="Loop end bar"
+              value={safeEndBar}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                setLoopEndBar(next);
+                if (next < safeStartBar) setLoopStartBar(next);
+              }}
+              className="bg-transparent font-mono text-xs text-amber-300 outline-none"
+            >
+              {Array.from({ length: barCount }, (_, bar) => <option key={bar} value={bar}>{bar + 1}</option>)}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1.5 text-[10px] text-zinc-400">
+            Bar
+            <select
+              aria-label="Selected bar for copy and paste"
+              value={safeSelectedBar}
+              onChange={(event) => setSelectedBar(Number(event.target.value))}
+              className="bg-transparent font-mono text-xs text-zinc-200 outline-none"
+            >
+              {Array.from({ length: barCount }, (_, bar) => <option key={bar} value={bar}>{bar + 1}</option>)}
+            </select>
+            <button type="button" onClick={copySelectedBar} aria-label="Copy selected bar" className="text-zinc-300 hover:text-white" title="Copy bar">
+              <Copy className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={pasteSelectedBar}
+              aria-label="Paste into selected bar"
+              disabled={!hasCopiedBar}
+              className="text-zinc-300 hover:text-white disabled:opacity-30"
+              title="Paste bar"
+            >
+              <Download className="h-3.5 w-3.5 rotate-180" />
+            </button>
+          </div>
+
+          <button type="button" onClick={undoGrid} title="Undo (Ctrl/Cmd+Z)" className="rounded-lg border border-white/[0.08] p-1.5 text-zinc-400 hover:text-white">
+            <Undo2 className="h-3.5 w-3.5" />
+          </button>
+          <button type="button" onClick={redoGrid} title="Redo (Ctrl/Cmd+Shift+Z)" className="rounded-lg border border-white/[0.08] p-1.5 text-zinc-400 hover:text-white">
+            <Redo2 className="h-3.5 w-3.5" />
           </button>
 
           <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5">
@@ -319,8 +508,11 @@ export const TabStudio: React.FC<TabStudioProps> = ({
         </div>
 
         {/* Scrolling Multitrack TAB Grid */}
-        <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#08090c] p-4">
+        <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#08090c] p-4" onKeyDown={handleGridKeyDown}>
           <div className="min-w-[820px] select-none space-y-2">
+            <div className="text-[10px] text-zinc-500">
+              Click a cell, then type a fret from 0–24{pendingFret ? ` · Entering ${pendingFret}` : ''}.
+            </div>
             {/* Step / Bar Header */}
             <div className="flex pl-12">
               {Array.from({ length: stepsCount }, (_, col) => (
@@ -332,7 +524,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
                       : col % 4 === 0
                         ? 'text-zinc-300 font-semibold'
                         : 'text-zinc-700'
-                  }`}
+                  } ${col >= safeStartBar * 4 && col <= safeEndBar * 4 + 3 ? 'bg-emerald-400/[0.05]' : ''}`}
                 >
                   {col % 4 === 0 ? `B${Math.floor(col / 4) + 1}` : '·'}
                 </div>
@@ -340,12 +532,12 @@ export const TabStudio: React.FC<TabStudioProps> = ({
             </div>
 
             {/* String Rows */}
-            {[...stringsMidi].reverse().map((openM, revIdx) => {
-              const sIdx = stringsMidi.length - 1 - revIdx;
+            {displayStringIndices.map((sIdx) => {
+              const soundingOpenMidi = stringsMidi[sIdx] + capo;
               return (
                 <div key={sIdx} className="relative flex items-center h-8">
                   <span className="w-12 shrink-0 text-center font-mono text-xs font-bold text-zinc-400">
-                    {midiToNoteName(openM, preferFlats)}
+                    {midiToNoteName(soundingOpenMidi, preferFlats)}
                   </span>
 
                   <div className="pointer-events-none absolute left-12 right-0 top-1/2 h-px bg-white/[0.12]" />
@@ -361,7 +553,11 @@ export const TabStudio: React.FC<TabStudioProps> = ({
                           onClick={() => handleCellClick(sIdx, col)}
                           className={`relative z-10 flex-1 h-full flex items-center justify-center cursor-pointer transition ${
                             isBarStart ? 'border-l border-white/[0.14]' : ''
-                          } ${isPlayhead ? 'bg-amber-400/10' : 'hover:bg-white/[0.04]'}`}
+                          } ${isPlayhead ? 'bg-amber-400/10' : 'hover:bg-white/[0.04]'} ${
+                            selectedCell && selectedCell.stringIndex === sIdx && selectedCell.step === col
+                              ? 'ring-1 ring-inset ring-amber-400/70'
+                              : ''
+                          }`}
                         >
                           {cell ? (
                             <span

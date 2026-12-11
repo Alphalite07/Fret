@@ -61,6 +61,9 @@ interface FretboardProps {
   onToggleChordSkeleton: () => void;
   capo: number;
   onChangeCapo: (capo: number) => void;
+  leftHanded: boolean;
+  stringOrientationFlip: boolean;
+  onChangeStringOrientationFlip: (flip: boolean) => void;
 }
 
 const SINGLE_DOT_FRETS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
@@ -86,13 +89,15 @@ export const Fretboard: React.FC<FretboardProps> = ({
   onToggleChordSkeleton,
   capo,
   onChangeCapo,
+  leftHanded,
+  stringOrientationFlip,
+  onChangeStringOrientationFlip,
 }) => {
   const [maxFrets, setMaxFrets] = useState<15 | 22 | 24>(22);
   const [labelMode, setLabelMode] = useState<NoteLabelMode>('notes');
   const [focusMode, setFocusMode] = useState<NoteFocusMode>('scale');
   const [compareScaleId, setCompareScaleId] = useState<string>('none');
   const [relativeCaged, setRelativeCaged] = useState<boolean>(false);
-  const [flipStrings, setFlipStrings] = useState(false);
   const [customRange, setCustomRange] = useState<[number, number]>([4, 9]);
   const [threeNpsStart, setThreeNpsStart] = useState<number>(5);
   const [recentKeys, setRecentKeys] = useState<Set<string>>(new Set());
@@ -131,6 +136,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
     () => new Set(scale.intervals.map((i) => mod12(rootPc + i))),
     [rootPc, scale]
   );
+  const capoStringsMidi = useMemo(() => stringsMidi.map((midi) => midi + capo), [stringsMidi, capo]);
   const characteristicSet = useMemo(
     () => new Set(scale.characteristicIntervals.map((i) => mod12(rootPc + i))),
     [rootPc, scale]
@@ -172,8 +178,8 @@ export const Fretboard: React.FC<FretboardProps> = ({
         scaleRootPc: rootPc,
         scaleIsMinor: scale.isMinorFeel,
         relativeCaged,
-        stringsMidi,
-        maxFrets,
+        stringsMidi: capoStringsMidi,
+        maxFrets: Math.max(0, maxFrets - capo),
         manualIndex: selectedCagedIndex,
         preferredShape: preferredCagedShape,
         activeChord,
@@ -186,7 +192,8 @@ export const Fretboard: React.FC<FretboardProps> = ({
       rootPc,
       scale.isMinorFeel,
       relativeCaged,
-      stringsMidi,
+      capoStringsMidi,
+      capo,
       maxFrets,
       selectedCagedIndex,
       preferredCagedShape,
@@ -209,16 +216,58 @@ export const Fretboard: React.FC<FretboardProps> = ({
   }, [cagedAutoMode, activeWindowMid]);
 
   const cagedWindows = useMemo(
-    () => getCagedWindows(resolvedCaged.cagedRootPc, stringsMidi, maxFrets, resolvedCaged.cagedIsMinor),
-    [resolvedCaged.cagedRootPc, stringsMidi, maxFrets, resolvedCaged.cagedIsMinor]
+    () => getCagedWindows(
+      resolvedCaged.cagedRootPc,
+      capoStringsMidi,
+      Math.max(0, maxFrets - capo),
+      resolvedCaged.cagedIsMinor
+    ).map((win) => ({
+      ...win,
+      minFret: win.minFret + capo,
+      maxFret: win.maxFret + capo,
+      chordSkeleton: win.chordSkeleton.map((dot) => ({ ...dot, fret: dot.fret + capo })),
+    })),
+    [resolvedCaged.cagedRootPc, capoStringsMidi, maxFrets, capo, resolvedCaged.cagedIsMinor]
   );
 
-  const currentWindow = resolvedCaged.activeWindow;
-  const nextWindow = resolvedCaged.nextWindow;
+  const currentWindow = useMemo(
+    () => resolvedCaged.activeWindow
+      ? {
+          ...resolvedCaged.activeWindow,
+          minFret: resolvedCaged.activeWindow.minFret + capo,
+          maxFret: resolvedCaged.activeWindow.maxFret + capo,
+          chordSkeleton: resolvedCaged.activeWindow.chordSkeleton.map((dot) => ({
+            ...dot,
+            fret: dot.fret + capo,
+          })),
+        }
+      : undefined,
+    [resolvedCaged.activeWindow, capo]
+  );
+  const nextWindow = useMemo(
+    () => resolvedCaged.nextWindow
+      ? {
+          ...resolvedCaged.nextWindow,
+          minFret: resolvedCaged.nextWindow.minFret + capo,
+          maxFret: resolvedCaged.nextWindow.maxFret + capo,
+          chordSkeleton: resolvedCaged.nextWindow.chordSkeleton.map((dot) => ({
+            ...dot,
+            fret: dot.fret + capo,
+          })),
+        }
+      : undefined,
+    [resolvedCaged.nextWindow, capo]
+  );
 
   const threeNpsSet = useMemo(
-    () => getThreeNpsNotes(rootPc, scale.intervals, stringsMidi, threeNpsStart, maxFrets),
-    [rootPc, scale.intervals, stringsMidi, threeNpsStart, maxFrets]
+    () => getThreeNpsNotes(
+      rootPc,
+      scale.intervals,
+      capoStringsMidi,
+      Math.max(0, threeNpsStart - capo),
+      Math.max(0, maxFrets - capo)
+    ),
+    [rootPc, scale.intervals, capoStringsMidi, threeNpsStart, maxFrets, capo]
   );
 
   const skeletonMap = useMemo(() => {
@@ -232,10 +281,14 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
   const orderedStringIndices = useMemo(() => {
     const indices = stringsMidi.map((_, i) => i);
-    return flipStrings ? indices : [...indices].reverse();
-  }, [stringsMidi, flipStrings]);
+    return stringOrientationFlip ? indices : [...indices].reverse();
+  }, [stringsMidi, stringOrientationFlip]);
 
   const fretNumbers = useMemo(() => Array.from({ length: maxFrets + 1 }, (_, i) => i), [maxFrets]);
+  const visualFretNumbers = useMemo(
+    () => (leftHanded ? [...fretNumbers].reverse() : fretNumbers),
+    [fretNumbers, leftHanded]
+  );
 
   const effectiveBridgeView = viewMode === 'bridge' || cagedAutoMode === 'chord-bridge';
 
@@ -258,14 +311,17 @@ export const Fretboard: React.FC<FretboardProps> = ({
       generateLickInWindow(
         rootPc,
         scale,
-        stringsMidi,
-        activeBounds[0],
-        activeBounds[1],
+        capoStringsMidi,
+        Math.max(0, activeBounds[0] - capo),
+        Math.max(0, activeBounds[1] - capo),
         lickStyle,
         activeChord,
         lickSeed
-      ),
-    [rootPc, scale, stringsMidi, activeBounds, lickStyle, activeChord, lickSeed]
+      ).map((step) => ({
+        ...step,
+        hits: step.hits.map((hit) => ({ ...hit, fret: hit.fret + capo })),
+      })),
+    [rootPc, scale, capoStringsMidi, activeBounds, capo, lickStyle, activeChord, lickSeed]
   );
 
   const handleNoteClick = (stringIdx: number, fret: number, midi: number) => {
@@ -280,7 +336,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
       });
     }, 280);
     if (isRecording) {
-      setRecordedNotes((prev) => [...prev, { stringIndex: stringIdx, fret, midi }].slice(-16));
+      setRecordedNotes((prev) => [...prev, { stringIndex: stringIdx, fret: Math.max(0, fret - capo), midi }].slice(-16));
     }
   };
 
@@ -410,10 +466,9 @@ export const Fretboard: React.FC<FretboardProps> = ({
   };
 
   const handleCopyTab = () => {
-    const lines = [...stringsMidi]
-      .reverse()
-      .map((openM, revIdx) => {
-        const sIdx = stringsMidi.length - 1 - revIdx;
+    const lines = orderedStringIndices
+      .map((sIdx) => {
+        const openM = capoStringsMidi[sIdx];
         const sLabel = midiToNoteName(openM, preferFlats).replace(/\d/, '').padEnd(2, ' ');
         const body = generatedLick
           .map((step) => {
@@ -431,7 +486,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
                       : step.technique === 'tap'
                         ? 'T'
                         : '';
-            return `-${String(hit.fret)}${suffix}`.padEnd(4, '-');
+            return `-${String(hit.fret - capo)}${suffix}`.padEnd(4, '-');
           })
           .join('');
         return `${sLabel}|${body}-|`;
@@ -454,7 +509,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
     }
     if (viewMode === 'full') return true;
     if (viewMode === 'custom') return fret >= customRange[0] && fret <= customRange[1];
-    if (viewMode === '3nps') return threeNpsSet.has(`${stringIdx}-${fret}`);
+    if (viewMode === '3nps') return threeNpsSet.has(`${stringIdx}-${fret - capo}`);
     if (viewMode === 'caged' && currentWindow) {
       return fret >= currentWindow.minFret && fret <= currentWindow.maxFret;
     }
@@ -612,7 +667,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
               onChange={(e) => onChangeCapo(Number(e.target.value))}
               className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs font-mono text-amber-400 focus:outline-none cursor-pointer"
             >
-              {Array.from({ length: 12 }, (_, i) => (
+              {Array.from({ length: 13 }, (_, i) => (
                 <option key={i} value={i} className="bg-zinc-900">
                   {i === 0 ? 'Capo: None' : `Capo: Fret ${i}`}
                 </option>
@@ -650,11 +705,11 @@ export const Fretboard: React.FC<FretboardProps> = ({
             )}
 
             <button
-              onClick={() => setFlipStrings((v) => !v)}
+              onClick={() => onChangeStringOrientationFlip(!stringOrientationFlip)}
               className="flex items-center gap-1 rounded-lg border border-white/[0.06] px-2.5 py-1 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
             >
               <FlipVertical2 className="h-3.5 w-3.5" />
-              {flipStrings ? 'Low Top' : 'High Top'}
+              {stringOrientationFlip ? 'Low Top' : 'High Top'}
             </button>
 
             <button
@@ -833,7 +888,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
           <div className="flex items-center mb-1.5">
             <div className="w-12 shrink-0 text-[10px] font-mono text-zinc-600 text-center">OPEN</div>
             <div className="flex flex-1">
-              {fretNumbers.map((fret) => {
+              {visualFretNumbers.map((fret) => {
                 const isActiveWin =
                   (viewMode === 'caged' || viewMode === 'bridge' || cagedAutoMode !== 'off') &&
                   currentWindow &&
@@ -864,7 +919,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
           <div className="relative rounded-xl border border-white/[0.08] fretboard-ebony py-3">
             <div className="pointer-events-none absolute inset-0 flex pl-12">
-              {fretNumbers.map((fret) => (
+              {visualFretNumbers.map((fret) => (
                 <div
                   key={fret}
                   className={`flex-1 flex flex-col items-center justify-center relative ${
@@ -888,7 +943,8 @@ export const Fretboard: React.FC<FretboardProps> = ({
             <div className="relative z-10 flex flex-col gap-3">
               {orderedStringIndices.map((stringIdx) => {
                 const openMidi = stringsMidi[stringIdx];
-                const openNote = midiToNoteName(openMidi, preferFlats);
+                const soundingOpenMidi = capoStringsMidi[stringIdx];
+                const openNote = midiToNoteName(soundingOpenMidi, preferFlats);
                 const thicknessPx = Math.max(
                   1,
                   2.8 - (stringIdx / Math.max(1, stringsMidi.length - 1)) * 1.8
@@ -897,7 +953,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
                 return (
                   <div key={stringIdx} className="relative flex items-center h-7">
                     <button
-                      onClick={() => handleNoteClick(stringIdx, 0, openMidi)}
+                      onClick={() => handleNoteClick(stringIdx, 0, soundingOpenMidi)}
                       className="w-12 shrink-0 text-center font-mono text-[11px] font-semibold text-zinc-400 hover:text-amber-300 transition cursor-pointer"
                     >
                       {openNote}
@@ -916,7 +972,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
                     />
 
                     <div className="flex flex-1 h-full items-center">
-                      {fretNumbers.map((fret) => {
+                      {visualFretNumbers.map((fret) => {
                         const midi = openMidi + fret;
                         const pc = mod12(midi);
                         const interval = mod12(pc - rootPc);

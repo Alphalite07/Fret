@@ -35,6 +35,7 @@ import { ChordStabilityVoter, median, PitchStabilizer } from '../engine/audioDsp
 
 export interface LiveAudioLabProps {
   stringsMidi: number[];
+  capo: number;
   rootPc: number;
   scale: ScaleDefinition;
   bpm: number;
@@ -293,6 +294,7 @@ function mapMidiToBestFret(
 
 export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
   stringsMidi,
+  capo,
   rootPc,
   scale,
   bpm,
@@ -379,7 +381,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
   const echoEnabledRef = useRef<boolean>(echoEnabled);
   const harmonyModeRef = useRef<HarmonyIntervalMode>(harmonyMode);
   const targetQuizRef = useRef<number>(targetQuizMidi);
-  const stringsRef = useRef<number[]>(stringsMidi);
+  const stringsRef = useRef<number[]>(stringsMidi.map((midi) => midi + capo));
   const scaleRef = useRef<ScaleDefinition>(scale);
   const rootRef = useRef<number>(rootPc);
   const flatsRef = useRef<boolean>(preferFlats);
@@ -409,7 +411,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
     echoEnabledRef.current = echoEnabled;
     harmonyModeRef.current = harmonyMode;
     targetQuizRef.current = targetQuizMidi;
-    stringsRef.current = stringsMidi;
+    stringsRef.current = stringsMidi.map((midi) => midi + capo);
     scaleRef.current = scale;
     rootRef.current = rootPc;
     flatsRef.current = preferFlats;
@@ -423,6 +425,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
     harmonyMode,
     targetQuizMidi,
     stringsMidi,
+    capo,
     scale,
     rootPc,
     preferFlats,
@@ -786,7 +789,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
 
   const asciiRiffTab = useMemo(() => {
     if (capturedRiff.length === 0) return '';
-    return [...stringsMidi]
+    const lines = stringsMidi.map((midi) => midi + capo)
       .reverse()
       .map((openMidi, revIdx) => {
         const sIdx = stringsMidi.length - 1 - revIdx;
@@ -797,7 +800,8 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
         return `${label}|-${body}-|`;
       })
       .join('\n');
-  }, [capturedRiff, stringsMidi, preferFlats]);
+    return `Capo ${capo} · Frets are relative to capo\n${lines}`;
+  }, [capturedRiff, stringsMidi, capo, preferFlats]);
 
   const pickNextQuizTarget = () => {
     const scaleNotes: number[] = [];

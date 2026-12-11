@@ -28,7 +28,9 @@ Every guitar chord and scale repeats across five interlocking shapes in the orde
 ### Manual Exploration
 - Select **`CAGED`** view mode and click `C`, `A`, `G`, `E`, or `D` pills to isolate each 4–5 fret box.
 - Enable **`Chord Shape`** to see the literal CAGED triad/chord skeleton inside the scale box.
-- Click **`Neck Tools ▾`** to access Capo (`0–11`), Scale Overlay Comparison, Triad String-Set Filters (`1-2-3`, `2-3-4`, `3-4-5`), String Flip, `15/22 Frets`, and **Record Riff**.
+- Set the **Global Capo** (`0–12`) from the top bar. Shapes and TAB show relative frets while notes, playback, Sight Reading, and tuner targets use sounding pitches.
+- Use the top-bar **Left-handed** and **string order** toggles to mirror the neck and flip string rows across fretboard views. Tuning presets and custom tunings support 4–8 strings.
+- Click **`Neck Tools ▾`** to access Capo, Scale Overlay Comparison, Triad String-Set Filters (`1-2-3`, `2-3-4`, `3-4-5`), String Flip, `15/22/24 Frets`, and **Record Riff**.
 - Select **`Bridge`** view mode to display two neighboring shapes at once with their **shared overlap frets** highlighted. Slide across the middle strings inside that overlap zone to connect boxes seamlessly.
 
 ### Chord-Based Auto-Switching Modes
@@ -60,7 +62,7 @@ Open the **`Theory & Modes`** room:
 - **Chords & Voicings:** View all 7 diatonic chords (`I ii iii IV V vi vii°`) for your active key, click to strum them, or type any complex chord (e.g. `F#m7b5`, `Cmaj9`, `D/F#`) to generate playable fret diagrams adapted to your current tuning.
 - **Circle of Fifths:** Click any outer Major key or inner Minor key to transpose immediately. Neighboring slices show your `IV` (counter-clockwise) and `V` (clockwise) chords.
 - **Modes Spectrum & Drone:** Click **Start Modal Drone** (sustains a Root + 5th pad) and click across `Lydian → Ionian → Mixolydian → Dorian → Aeolian → Phrygian → Locrian` while plucking notes on the fretboard to internalize each mode's color note (`#4`, `b7`, `nat6`, `b6`, `b2`).
-- **Piano Sync & Sight Reading:** View the scale across a 2-octave keyboard, or switch to **Sight Reading** to drill reading standard **Treble Clef (8vb)** staff notation (including ledger lines & accidentals) directly onto the interactive 12-fret neck.
+- **Piano Sync & Sight Reading:** View the scale across a 2-octave keyboard, or switch to **Sight Reading** to drill reading standard **Treble Clef (8vb)** staff notation (including ledger lines & accidentals) directly onto the capo-adjusted interactive 12-fret neck.
 - **Ear & Neck Quiz:** Drill interval recognition by ear and random fretboard note identification.
 
 ---
@@ -68,8 +70,8 @@ Open the **`Theory & Modes`** room:
 ## 5. Chromatic Tuner & Alternate Tunings
 
 Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top bar):
-- Click **Enable Mic** to activate real-time autocorrelation pitch detection. Tune until the needle enters the green `±5¢` center zone.
-- Adjust **A4 Calibration** (`432 Hz`, `440 Hz`, `444 Hz`, or custom) if playing along with non-440 recordings.
+- Click **Enable Mic** to activate real-time autocorrelation pitch detection. Tune until the needle enters the precise green `±0.5¢` lock.
+- Set **A4 Calibration** anywhere from `430–450 Hz` in `0.1 Hz` steps for non-440 recordings. Click a string peg to hear its capo-adjusted reference pitch.
 - Switch between 20+ tunings across **6/7/8-String Guitar**, **Baritone**, **4/5-String Bass**, **Ukulele**, and **Mandolin**, or adjust any individual string peg `+` / `-`. Every tuning change automatically recalculates the Fretboard, CAGED boxes, and Chord Voicings.
 
 ---
@@ -88,8 +90,8 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 
 1. **Start from a Blueprint or Blank:** Load a full multi-section template (*90s Grunge Ballad*, *Modern Anthem*, *Full Blues-Rock Song*, *Neo-Soul*) or add sections (`Intro`, `Verse`, `Pre-Chorus`, `Chorus`, `Bridge`, `Guitar Solo`, `Outro`).
 2. **Use the Smart Next-Chord Suggester:** Filter by **Diatonic**, **Borrowed / Spice** (`bVI`, `bVII`, `iv`), **Secondary Dom** (`V7/vi`), or **Bass Voice-Lead** (`D/F#`, `G/B`)—click to audition or `+ Add` to your active section.
-3. **Section Riff Sequencer, Strumming & Lyrics:** Click **Auto-Fill Riff** to attach an 8-step melody track, pick an authentic strumming/picking pattern (`D-DU-UDU`, `P-I-M-A`, `Funk Chuck`), write lyrics with inline `[Am]` chords, check line syllable counts, and use **Rhyme Finder**.
-4. **Play Full Song, Share QR & Export:** Press **Play Full Song** to hear drums, bass, strumming, and section riffs synced live to the Fretboard, click **Share / QR** in the top bar for an offline QR preset link, click **PDF** to print a clean white-paper chord sheet, or export `.txt`, multi-track **`.mid` MIDI**, and offline **`.wav` audio renders**.
+3. **Arrange Sections & Riffs:** Reorder or duplicate sections, set repeat counts, click **Auto-Fill Riff** to attach an 8-step melody track, pick a strumming/picking pattern, write lyrics with inline `[Am]` chords, and use **Rhyme Finder**.
+4. **Play Full Song, Share & Export:** Press **Play Full Song** to hear drums, bass, strumming, and capo-aware section riffs. **Lead Sheet / PDF** prints a clean songbook page with title, key, tempo, capo, chord grid, strum pattern, and lyrics; `.txt`, multi-track `.mid`, and `.wav` exports are also available.
 
 ---
 
@@ -104,8 +106,9 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 
 ## 9. Multitrack Scrolling TAB Studio (`TAB Studio` Room)
 
-- Switch to **`TAB Studio`** to compose 16-step or 32-step riffs across any instrument string count using the **Fret Brush (`0–22`)** and **Technique Brush** (`h` hammer, `p` pull, `/` slide, `b` bend, `~` vibrato, `x` palm mute).
-- Click **Generate Riff** to seed a scale-accurate riff, click **Play TAB** with **Loop**, or export clean ASCII TAB (`.txt`).
+- Switch to **`TAB Studio`** to compose 16/32/64-step riffs across supported string counts. Click a cell and type any fret from `0–24`; the Technique Brush supports `h`, `p`, `/`, `b`, `~`, and `x`.
+- Select loop bars A–B, copy/paste a bar, use **Generate Riff**, or export/copy ASCII TAB. TAB fret numbers are relative to the global capo.
+- Use <kbd>Ctrl/Cmd+Z</kbd> and <kbd>Ctrl/Cmd+Shift+Z</kbd> for multi-step undo/redo.
 
 ---
 
@@ -121,13 +124,14 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 
 ## 11. Trading 4s, Reharm, WebMIDI & Share Links
 
-- **Trading 4s (`Fretboard & Jam`):** Enable `Trade 4s` to alternate between AI-improvised phrases and open bars for your solo answer.
+- **Trading 4s (`Fretboard & Jam`):** Enable `Trade 4s` for alternating four-bar turns; the banner counts down **YOUR TURN** and **BAND COMPING** bars.
 - **One-Click Reharm:** Transform progressions in `Fretboard & Jam` or `Song Maker` into **Jazz**, **Neo-Soul**, or **Rock/Grunge** harmony instantly.
 - **WebMIDI, Offline QR & Print PDF:** Plug in a MIDI controller/guitar to trigger notes live, click **Share / QR** in the top bar for a scannable offline QR code + `#jam=...` URL encoding your key, scale, tuning, BPM, and progression, or click **Print** / **PDF** for clean white-paper chord & song sheets.
 
 ## 12. Portable Projects & Command Palette
 
 - Use **Export** in the global top bar to save the complete workspace as `FretLab-Project.fretlab.json`.
-- Use **Import** to restore the key, scale, tuning, capo, CAGED view, progression, BPM, volume, and amp tone on Web, offline HTML, Electron, or Android.
+- Use **Import** to restore the key, scale, tuning, capo, hand/string orientation, A4 reference, CAGED view, progression, BPM, volume, and amp tone on Web, offline HTML, Electron, or Android.
 - Press <kbd>Ctrl/Cmd+K</kbd> to open the command palette and fuzzy-jump to a room or export a project.
 - Global shortcuts include <kbd>Space</kbd> for play/pause, <kbd>M</kbd> for transport, <kbd>T</kbd> for Looper & Practice, <kbd>[</kbd>/<kbd>]</kbd> for BPM ±5, <kbd>1–9,0</kbd> for rooms, and <kbd>?</kbd> for the Field Manual. Text inputs automatically ignore transport shortcuts.
+- Song Maker, TAB Studio, and the jam progression timeline support multi-step <kbd>Ctrl/Cmd+Z</kbd> undo and <kbd>Ctrl/Cmd+Shift+Z</kbd> redo; text and lyric editors keep their native editing shortcuts.

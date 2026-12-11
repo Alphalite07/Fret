@@ -14,6 +14,8 @@ import {
   Printer,
   Sparkles,
   Trash2,
+  Undo2,
+  Redo2,
   Volume2,
 } from 'lucide-react';
 import type {
@@ -48,10 +50,12 @@ import { buildSongMidiBlob } from '../engine/midiExport';
 import { renderSongToWavBlob } from '../engine/wavExport';
 import { isRecordValue, readStoredArray, writeStoredArray } from '../engine/storage';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
+import { useUndoableState } from '../hooks/useUndoableState';
 
 interface SongMakerProps {
   bpm: number;
   stringsMidi: number[];
+  capo: number;
   onChangeBpm: (bpm: number) => void;
   onSyncLiveChord: (chordSymbol: string | null, nextChordSymbol: string | null, sectionBarIdx: number) => void;
   onSendSectionToJam: (bars: ProgressionBar[], rootPc: number, scaleId: string) => void;
@@ -77,12 +81,13 @@ const ENERGY_BADGE: Record<SongSection['energy'], string> = {
 export const SongMaker: React.FC<SongMakerProps> = ({
   bpm,
   stringsMidi,
+  capo,
   onChangeBpm,
   onSyncLiveChord,
   onSendSectionToJam,
   onApplyScale,
 }) => {
-  const [song, setSong] = useState<SongProject>(() => ({
+  const [song, setSong, undoSong, redoSong] = useUndoableState<SongProject>(() => ({
     ...SONG_BLUEPRINTS[0],
     sections: SONG_BLUEPRINTS[0].sections.map((s) => ({ ...s, chords: [...s.chords] })),
   }));
@@ -149,12 +154,12 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     return list;
   }, [song.sections]);
 
-  const songRef = useRef({ song, bpm, flattenedSteps, stringsMidi });
+  const songRef = useRef({ song, bpm, flattenedSteps, stringsMidi, capo });
   const syncChordRef = useRef(onSyncLiveChord);
 
   useEffect(() => {
-    songRef.current = { song, bpm, flattenedSteps, stringsMidi };
-  }, [song, bpm, flattenedSteps, stringsMidi]);
+    songRef.current = { song, bpm, flattenedSteps, stringsMidi, capo };
+  }, [song, bpm, flattenedSteps, stringsMidi, capo]);
 
   useEffect(() => {
     syncChordRef.current = onSyncLiveChord;
@@ -174,7 +179,13 @@ export const SongMaker: React.FC<SongMakerProps> = ({
 
     const pendingVisuals: { at: number; sectionIdx: number; chordIdx: number; repeat: number; chord: string; nextChord: string; barIdx: number }[] = [];
     const stopScheduler = startLookaheadScheduler(ctx, (horizon) => {
-      const { song: curSong, bpm: curBpm, flattenedSteps: steps, stringsMidi: curStrings } = songRef.current;
+      const {
+        song: curSong,
+        bpm: curBpm,
+        flattenedSteps: steps,
+        stringsMidi: curStrings,
+        capo: curCapo,
+      } = songRef.current;
       if (steps.length === 0) return;
 
       const groove = DRUM_GROOVES.find((g) => g.id === curSong.grooveId) ?? DRUM_GROOVES[0];
@@ -212,7 +223,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
           const riffIdx = Math.floor(stepInBar / eighthDivider) % current.riffSteps.length;
           const rStep = current.riffSteps[riffIdx];
           if (rStep) {
-            const midi = (curStrings[rStep.stringIndex] ?? 40) + rStep.fret;
+            const midi = (curStrings[rStep.stringIndex] ?? 40) + curCapo + rStep.fret;
             audioEngine.playGuitarNote(midi, stepDur * eighthDivider * 1.6, energyGain * 0.42, nextTime);
           }
         }
@@ -295,6 +306,24 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     });
   };
 
+  const duplicateSection = (idx: number) => {
+    const source = song.sections[idx];
+    if (!source) return;
+    const duplicate: SongSection = {
+      ...source,
+      id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      label: `${source.label} Copy`,
+      chords: [...source.chords],
+      riffSteps: source.riffSteps ? [...source.riffSteps] : undefined,
+    };
+    setSong((previous) => {
+      const sections = [...previous.sections];
+      sections.splice(idx + 1, 0, duplicate);
+      return { ...previous, sections };
+    });
+    setSelectedSectionId(duplicate.id);
+  };
+
   const handleTransposeSong = (semitones: number) => {
     const nextRoot = mod12(song.keyRootPc + semitones);
     const nextFlats = shouldUseFlats(nextRoot, song.isMinorKey);
@@ -360,7 +389,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     const keyLabel = `${noteName(song.keyRootPc, preferFlats)} ${song.isMinorKey ? 'Minor' : 'Major'}`;
     const lines: string[] = [
       `TITLE: ${song.title}`,
-      `KEY: ${keyLabel} | TEMPO: ${bpm} BPM`,
+      `KEY: ${keyLabel} | TEMPO: ${bpm} BPM | CAPO: ${capo}`,
       `==================================================`,
       '',
     ];
@@ -398,7 +427,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
   };
 
   const handleDownloadMidi = () => {
-    const blob = buildSongMidiBlob({ ...song, bpm }, stringsMidi);
+    const blob = buildSongMidiBlob({ ...song, bpm }, stringsMidi.map((midi) => midi + capo));
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -416,7 +445,16 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     const style = selectedSection.type === 'Guitar Solo' ? 'blues-phrase' : 'pentatonic-run';
     const nextSeed = riffSeed + 1;
     setRiffSeed(nextSeed);
-    const lick = generateLickInWindow(targetRoot, targetScale, stringsMidi, 4, 9, style, chord, nextSeed);
+    const lick = generateLickInWindow(
+      targetRoot,
+      targetScale,
+      stringsMidi.map((midi) => midi + capo),
+      0,
+      9,
+      style,
+      chord,
+      nextSeed
+    );
     const steps: (SectionRiffStep | null)[] = Array.from({ length: 8 }, (_, idx) => {
       const hit = lick[idx]?.hits[0];
       return hit ? { stringIndex: hit.stringIndex, fret: hit.fret } : null;
@@ -432,7 +470,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     selectedSection.riffSteps.forEach((step, idx) => {
       if (!step) return;
       const midi = (stringsMidi[step.stringIndex] ?? 40) + step.fret;
-      audioEngine.playGuitarNote(midi, 0.55, 0.38, startAt + idx * stepSec);
+      audioEngine.playGuitarNote(midi + capo, 0.55, 0.38, startAt + idx * stepSec);
     });
   };
 
@@ -566,7 +604,10 @@ export const SongMaker: React.FC<SongMakerProps> = ({
             onClick={async () => {
               setRenderingWav(true);
               try {
-                const blob = await renderSongToWavBlob({ ...song, bpm }, stringsMidi);
+                const blob = await renderSongToWavBlob(
+                  { ...song, bpm },
+                  stringsMidi.map((midi) => midi + capo)
+                );
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
@@ -585,13 +626,47 @@ export const SongMaker: React.FC<SongMakerProps> = ({
 
           <button
             onClick={() => window.print()}
-            title="Print clean Song Sheet or Save as PDF"
+            title="Print the formatted songbook lead sheet or save as PDF"
             className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
           >
-            <Printer className="h-3.5 w-3.5 text-zinc-300" /> PDF
+            <Printer className="h-3.5 w-3.5 text-zinc-300" /> Lead Sheet / PDF
+          </button>
+
+          <button type="button" onClick={undoSong} title="Undo (Ctrl/Cmd+Z)" className="rounded-lg border border-white/[0.08] p-1.5 text-zinc-400 hover:text-white">
+            <Undo2 className="h-3.5 w-3.5" />
+          </button>
+          <button type="button" onClick={redoSong} title="Redo (Ctrl/Cmd+Shift+Z)" className="rounded-lg border border-white/[0.08] p-1.5 text-zinc-400 hover:text-white">
+            <Redo2 className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
+
+      <article className="song-print-sheet" aria-label="Printable songbook lead sheet">
+        <header className="song-print-header">
+          <h1>{song.title}</h1>
+          <p>
+            {noteName(song.keyRootPc, preferFlats)} {song.isMinorKey ? 'Minor' : 'Major'}
+            {' · '}{bpm} BPM{' · '}Capo {capo}
+          </p>
+        </header>
+        {song.sections.map((section) => {
+          const strum = STRUM_PATTERNS.find((pattern) => pattern.id === section.strumPatternId);
+          return (
+            <section className="song-print-section" key={section.id}>
+              <h2>{section.label} <small>×{section.repeats}</small></h2>
+              <div className="song-print-chords">
+                {section.chords.map((chord, index) => (
+                  <span key={`${chord}-${index}`}>{chord}</span>
+                ))}
+              </div>
+              {strum && (
+                <p><strong>Strum:</strong> {strum.name} · {strum.hits.join(' ')}</p>
+              )}
+              {section.lyrics.trim() && <pre>{section.lyrics.trim()}</pre>}
+            </section>
+          );
+        })}
+      </article>
 
       {/* Main Workspace: Left Song Structure & Section Editor (7 cols) | Right Smart Harmony Suggester (5 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
@@ -661,6 +736,13 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
                         </button>
+                        <button
+                          onClick={() => duplicateSection(sIdx)}
+                          className="rounded p-1 text-zinc-500 hover:text-emerald-300 hover:bg-zinc-800 cursor-pointer"
+                          title="Duplicate section"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
                         {song.sections.length > 1 && (
                           <button
                             onClick={() =>
@@ -729,17 +811,22 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                     <option value="medium">Energy: Medium</option>
                     <option value="high">Energy: High</option>
                   </select>
-                  <select
-                    value={selectedSection.repeats}
-                    onChange={(e) =>
-                      updateSection(selectedSection.id, { repeats: Number(e.target.value) })
-                    }
-                    className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 font-mono text-xs text-zinc-300"
-                  >
-                    <option value={1}>×1</option>
-                    <option value={2}>×2</option>
-                    <option value={4}>×4</option>
-                  </select>
+                  <label className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 font-mono text-xs text-zinc-400">
+                    ×
+                    <input
+                      type="number"
+                      min={1}
+                      max={32}
+                      value={selectedSection.repeats}
+                      aria-label="Section repeat count"
+                      onChange={(e) =>
+                        updateSection(selectedSection.id, {
+                          repeats: Math.max(1, Math.min(32, Number(e.target.value) || 1)),
+                        })
+                      }
+                      className="w-10 bg-transparent text-zinc-200 outline-none"
+                    />
+                  </label>
                 </div>
 
                 {selectedSectionScale && (
@@ -934,7 +1021,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                           }
                           updateSection(selectedSection.id, { riffSteps: next });
                           const s = next[idx];
-                          if (s) audioEngine.playGuitarNote((stringsMidi[s.stringIndex] ?? 40) + s.fret, 0.5, 0.36);
+                          if (s) audioEngine.playGuitarNote((stringsMidi[s.stringIndex] ?? 40) + capo + s.fret, 0.5, 0.36);
                         }}
                         className="rounded border border-white/[0.08] bg-zinc-900 py-1.5 text-[10px] hover:border-amber-400/50 cursor-pointer"
                         title="Click to cycle fret"
@@ -942,7 +1029,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                         {step ? (
                           <>
                             <div className="text-zinc-500">
-                              {midiToNoteName(stringsMidi[step.stringIndex] ?? 40).replace(/\d/, '')}
+                              {midiToNoteName((stringsMidi[step.stringIndex] ?? 40) + capo).replace(/\d/, '')}
                             </div>
                             <div className="font-bold text-amber-300">f{step.fret}</div>
                           </>

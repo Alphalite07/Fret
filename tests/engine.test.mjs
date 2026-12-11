@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TUNING_PRESETS, getCagedWindows, noteName, parseChordSymbol } from '../src/engine/theory.ts';
+import {
+  SCALES,
+  TUNING_PRESETS,
+  findChordVoicings,
+  generateLickInWindow,
+  getCagedWindows,
+  getThreeNpsNotes,
+  noteName,
+  parseChordSymbol,
+} from '../src/engine/theory.ts';
 import { detectPitchAutocorrelation } from '../src/engine/audioEngine.ts';
 import { buildSongMidiBlob } from '../src/engine/midiExport.ts';
 import { ChordStabilityVoter, PitchStabilizer, median } from '../src/engine/audioDsp.ts';
@@ -27,6 +36,30 @@ test('CAGED skeleton indexes the six string guitar core in 7 and 8 string tuning
     const windows = getCagedWindows(0, tuning.stringsMidi, 24);
     assert.ok(windows.length > 0);
     assert.ok(windows.every((win) => win.chordSkeleton.every((note) => note.stringIndex >= expectedLowestCoreString)));
+  }
+});
+
+test('neck theory helpers stay within 4, 6, 7, and 8 string tunings', () => {
+  for (const stringCount of [4, 6, 7, 8]) {
+    const tuning = TUNING_PRESETS.find((item) => item.stringsMidi.length === stringCount);
+    assert.ok(tuning, `${stringCount}-string tuning exists`);
+
+    const windows = getCagedWindows(0, tuning.stringsMidi, 24);
+    assert.ok(windows.length > 0);
+    assert.ok(windows.every((window) =>
+      window.chordSkeleton.every((note) => note.stringIndex >= 0 && note.stringIndex < stringCount)
+    ));
+
+    const threeNps = getThreeNpsNotes(0, SCALES[0].intervals, tuning.stringsMidi, 0, 20);
+    assert.ok(Array.from(threeNps).every((key) => Number(key.split('-')[0]) < stringCount));
+
+    const voicings = findChordVoicings('C', tuning.stringsMidi);
+    assert.ok(voicings.every((voicing) => voicing.frets.length === stringCount));
+
+    const lick = generateLickInWindow(0, SCALES[0], tuning.stringsMidi, 0, 12, 'pentatonic-run', null, 3);
+    assert.ok(lick.every((step) =>
+      step.hits.every((hit) => hit.stringIndex >= 0 && hit.stringIndex < stringCount)
+    ));
   }
 });
 

@@ -39,6 +39,7 @@ import {
   parseChordSymbol,
   shouldUseFlats,
 } from './engine/theory';
+import { useUndoableState } from './hooks/useUndoableState';
 import { audioEngine } from './engine/audioEngine';
 import type { GuitarTone } from './engine/audioEngine';
 import { generateQrMatrix } from './engine/qrCode';
@@ -95,6 +96,13 @@ function parseInitialShareHash(): {
   return {};
 }
 
+function isSupportedStringsMidi(value: unknown): value is number[] {
+  return Array.isArray(value) &&
+    value.length >= 4 &&
+    value.length <= 8 &&
+    value.every((midi) => typeof midi === 'number' && Number.isFinite(midi) && midi >= 0 && midi <= 127);
+}
+
 export function App() {
   const [initialShare] = useState(parseInitialShareHash);
   const [savedWorkspace] = useState(() => readStoredObject('fretlab_workspace', {}));
@@ -120,12 +128,23 @@ export function App() {
       : TUNING_PRESETS[0];
   const [selectedTuningId, setSelectedTuningId] = useState<string>(initialTuning.id);
   const [stringsMidi, setStringsMidi] = useState<number[]>(() =>
-    Array.isArray(savedWorkspace.stringsMidi) && savedWorkspace.stringsMidi.every((m) => typeof m === 'number')
+    isSupportedStringsMidi(savedWorkspace.stringsMidi)
       ? [...(savedWorkspace.stringsMidi as number[])]
       : [...initialTuning.stringsMidi]
   );
   const [capo, setCapo] = useState<number>(() =>
-    typeof savedWorkspace.capo === 'number' ? Math.max(0, Math.min(12, savedWorkspace.capo)) : 0
+    typeof savedWorkspace.capo === 'number' ? Math.round(Math.max(0, Math.min(12, savedWorkspace.capo))) : 0
+  );
+  const [leftHanded, setLeftHanded] = useState<boolean>(() =>
+    typeof savedWorkspace.leftHanded === 'boolean' ? savedWorkspace.leftHanded : false
+  );
+  const [stringOrientationFlip, setStringOrientationFlip] = useState<boolean>(() =>
+    typeof savedWorkspace.stringOrientationFlip === 'boolean' ? savedWorkspace.stringOrientationFlip : false
+  );
+  const [a4ReferenceHz, setA4ReferenceHz] = useState<number>(() =>
+    typeof savedWorkspace.a4ReferenceHz === 'number'
+      ? Math.max(430, Math.min(450, savedWorkspace.a4ReferenceHz))
+      : 440
   );
 
   // Fretboard CAGED & View State
@@ -147,7 +166,7 @@ export function App() {
 
   // Backing Track & Audio State
   const defaultPreset = PROGRESSION_PRESETS[0];
-  const [bars, setBars] = useState<ProgressionBar[]>(() =>
+  const [bars, setBars] = useUndoableState<ProgressionBar[]>(() =>
     Array.isArray(initialShare.c) && initialShare.c.length > 0
       ? initialShare.c.map((ch, idx) => ({ id: `url-${idx}`, chord: ch, beats: 4 }))
       : Array.isArray(savedWorkspace.bars)
@@ -157,7 +176,8 @@ export function App() {
             id: `init-${idx}`,
             chord: b.chord,
             beats: b.beats,
-          }))
+          })),
+    room === 'jam'
   );
   const [activeBarIndex, setActiveBarIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -246,6 +266,9 @@ export function App() {
         selectedTuningId,
         stringsMidi,
         capo,
+        leftHanded,
+        stringOrientationFlip,
+        a4ReferenceHz,
         viewMode,
         selectedCagedIndex,
         cagedAutoMode,
@@ -264,6 +287,9 @@ export function App() {
     selectedTuningId,
     stringsMidi,
     capo,
+    leftHanded,
+    stringOrientationFlip,
+    a4ReferenceHz,
     viewMode,
     selectedCagedIndex,
     cagedAutoMode,
@@ -299,8 +325,13 @@ export function App() {
   );
 
   const cagedWindows = useMemo(
-    () => getCagedWindows(rootPc, stringsMidi, 24, currentScale.isMinorFeel),
-    [rootPc, stringsMidi, currentScale.isMinorFeel]
+    () => getCagedWindows(
+      rootPc,
+      stringsMidi.map((midi) => midi + capo),
+      Math.max(0, 24 - capo),
+      currentScale.isMinorFeel
+    ),
+    [rootPc, stringsMidi, capo, currentScale.isMinorFeel]
   );
 
   useEffect(() => {
@@ -326,6 +357,7 @@ export function App() {
   };
 
   const handleChangeCustomStrings = (nextMidi: number[]) => {
+    if (!isSupportedStringsMidi(nextMidi)) return;
     setSelectedTuningId('custom');
     setStringsMidi(nextMidi);
   };
@@ -341,6 +373,9 @@ export function App() {
         selectedTuningId,
         stringsMidi,
         capo,
+        leftHanded,
+        stringOrientationFlip,
+        a4ReferenceHz,
         viewMode,
         selectedCagedIndex,
         cagedAutoMode,
@@ -365,6 +400,9 @@ export function App() {
     selectedTuningId,
     stringsMidi,
     capo,
+    leftHanded,
+    stringOrientationFlip,
+    a4ReferenceHz,
     viewMode,
     selectedCagedIndex,
     cagedAutoMode,
@@ -390,10 +428,13 @@ export function App() {
       if (typeof w.rootPc === 'number') setRootPc(mod12(w.rootPc));
       if (typeof w.scaleId === 'string') setScaleId(w.scaleId);
       if (typeof w.selectedTuningId === 'string') setSelectedTuningId(w.selectedTuningId);
-      if (Array.isArray(w.stringsMidi) && w.stringsMidi.every((m) => typeof m === 'number')) {
-        setStringsMidi(w.stringsMidi as number[]);
+      if (isSupportedStringsMidi(w.stringsMidi)) setStringsMidi(w.stringsMidi);
+      if (typeof w.capo === 'number') setCapo(Math.round(Math.max(0, Math.min(12, w.capo))));
+      if (typeof w.leftHanded === 'boolean') setLeftHanded(w.leftHanded);
+      if (typeof w.stringOrientationFlip === 'boolean') setStringOrientationFlip(w.stringOrientationFlip);
+      if (typeof w.a4ReferenceHz === 'number' && Number.isFinite(w.a4ReferenceHz)) {
+        setA4ReferenceHz(Math.max(430, Math.min(450, w.a4ReferenceHz)));
       }
-      if (typeof w.capo === 'number') setCapo(Math.max(0, Math.min(12, w.capo)));
       if (typeof w.viewMode === 'string') setViewMode(w.viewMode as FretboardViewMode);
       if (typeof w.selectedCagedIndex === 'number') setSelectedCagedIndex(w.selectedCagedIndex);
       if (typeof w.cagedAutoMode === 'string') setCagedAutoMode(w.cagedAutoMode as CagedAutoMode);
@@ -616,6 +657,48 @@ export function App() {
               {selectedTuningId === 'custom' && <option value="custom">Custom Tuning</option>}
             </select>
 
+            <select
+              aria-label="Global capo"
+              title="Global capo position"
+              value={capo}
+              onChange={(event) => setCapo(Number(event.target.value))}
+              className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-amber-300 focus:outline-none cursor-pointer"
+            >
+              {Array.from({ length: 13 }, (_, fret) => (
+                <option key={fret} value={fret}>
+                  {fret === 0 ? 'Capo: None' : `Capo: ${fret}`}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              aria-pressed={leftHanded}
+              onClick={() => setLeftHanded((value) => !value)}
+              title="Mirror neck for left-handed playing"
+              className={`rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
+                leftHanded
+                  ? 'border-amber-400/50 bg-amber-500/10 text-amber-300'
+                  : 'border-white/[0.08] bg-[#0f1014] text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              {leftHanded ? 'Left-handed' : 'Right-handed'}
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={stringOrientationFlip}
+              onClick={() => setStringOrientationFlip((value) => !value)}
+              title="Flip the displayed string order"
+              className={`rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
+                stringOrientationFlip
+                  ? 'border-amber-400/50 bg-amber-500/10 text-amber-300'
+                  : 'border-white/[0.08] bg-[#0f1014] text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              {stringOrientationFlip ? 'Low strings top' : 'High strings top'}
+            </button>
+
             {midiNoteLabel && (
               <span className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 font-mono text-[11px] font-bold text-emerald-300">
                 MIDI: {midiNoteLabel}
@@ -816,6 +899,9 @@ export function App() {
               onToggleChordSkeleton={() => setShowChordSkeleton((v) => !v)}
               capo={capo}
               onChangeCapo={setCapo}
+              leftHanded={leftHanded}
+              stringOrientationFlip={stringOrientationFlip}
+              onChangeStringOrientationFlip={setStringOrientationFlip}
             />
           )}
 
@@ -834,6 +920,7 @@ export function App() {
               currentScale={currentScale}
               currentRootPc={rootPc}
               stringsMidi={stringsMidi}
+              capo={capo}
               onAdvanceCagedIfEnabled={handleAdvanceCagedIfEnabled}
             />
           )}
@@ -841,6 +928,7 @@ export function App() {
           {room === 'live' && (
             <LiveAudioLab
               stringsMidi={stringsMidi}
+              capo={capo}
               rootPc={rootPc}
               scale={currentScale}
               bpm={bpm}
@@ -872,6 +960,8 @@ export function App() {
             <TabStudio
               key={tabImport ? `tab-${tabImport.id}` : 'tab-default'}
               stringsMidi={stringsMidi}
+              capo={capo}
+              stringOrientationFlip={stringOrientationFlip}
               rootPc={rootPc}
               scale={currentScale}
               bpm={bpm}
@@ -884,6 +974,7 @@ export function App() {
             <SongMaker
               bpm={bpm}
               stringsMidi={stringsMidi}
+              capo={capo}
               onChangeBpm={setBpm}
               onSyncLiveChord={(chord, nextChordSym, barIdx) =>
                 setSongLiveState({ chord, nextChord: nextChordSym, barIdx })
@@ -902,6 +993,9 @@ export function App() {
             <ScaleFinderMachine
               key={finderImport ? `finder-${finderImport.id}` : 'finder-default'}
               stringsMidi={stringsMidi}
+              capo={capo}
+              leftHanded={leftHanded}
+              stringOrientationFlip={stringOrientationFlip}
               rootPc={rootPc}
               initialChordQuery={finderImport?.query}
               onApplyScale={(r, sId) => {
@@ -924,6 +1018,9 @@ export function App() {
               rootPc={rootPc}
               scale={currentScale}
               stringsMidi={stringsMidi}
+              capo={capo}
+              leftHanded={leftHanded}
+              stringOrientationFlip={stringOrientationFlip}
               onSelectRootAndScale={handleSelectScaleAndRoot}
               onJumpToCagedShape={handleJumpToCagedShape}
               droneActive={droneActive}
@@ -935,6 +1032,9 @@ export function App() {
             <TunerPanel
               selectedTuningId={selectedTuningId}
               stringsMidi={stringsMidi}
+              capo={capo}
+              a4ReferenceHz={a4ReferenceHz}
+              onChangeA4ReferenceHz={setA4ReferenceHz}
               onSelectTuningPreset={handleSelectTuningPreset}
               onChangeCustomStrings={handleChangeCustomStrings}
             />

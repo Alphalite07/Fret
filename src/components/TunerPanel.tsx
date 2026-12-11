@@ -14,6 +14,9 @@ import { audioEngine, detectPitchAutocorrelation } from '../engine/audioEngine';
 interface TunerPanelProps {
   selectedTuningId: string;
   stringsMidi: number[];
+  capo: number;
+  a4ReferenceHz: number;
+  onChangeA4ReferenceHz: (frequency: number) => void;
   onSelectTuningPreset: (preset: TuningPreset) => void;
   onChangeCustomStrings: (stringsMidi: number[]) => void;
 }
@@ -21,10 +24,12 @@ interface TunerPanelProps {
 export const TunerPanel: React.FC<TunerPanelProps> = ({
   selectedTuningId,
   stringsMidi,
+  capo,
+  a4ReferenceHz: a4Freq,
+  onChangeA4ReferenceHz: setA4Freq,
   onSelectTuningPreset,
   onChangeCustomStrings,
 }) => {
-  const [a4Freq, setA4Freq] = useState(440);
   const [micActive, setMicActive] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [detectedFreq, setDetectedFreq] = useState<number | null>(null);
@@ -38,6 +43,7 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const micGenerationRef = useRef(0);
+  const referenceTimeoutsRef = useRef<number[]>([]);
 
   const stopMic = (updateState = true) => {
     micGenerationRef.current += 1;
@@ -59,7 +65,11 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
   };
 
   useEffect(() => {
-    return () => stopMic(false);
+    return () => {
+      stopMic(false);
+      referenceTimeoutsRef.current.forEach((timeout) => window.clearTimeout(timeout));
+      referenceTimeoutsRef.current = [];
+    };
   }, []);
 
   const startMic = async () => {
@@ -100,7 +110,7 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
         if (freq > 0) {
           const exactMidi = freqToMidi(freq, a4Freq);
           const nearestMidi = Math.round(exactMidi);
-          const diffCents = Math.round((exactMidi - nearestMidi) * 100);
+          const diffCents = (exactMidi - nearestMidi) * 100;
           setDetectedFreq(freq);
           setDetectedNote(midiToNoteName(nearestMidi, false));
           setCents(Math.max(-50, Math.min(50, diffCents)));
@@ -120,18 +130,26 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
     }
   };
 
+  const scheduleReferenceTimeout = (callback: () => void, delay: number) => {
+    const timeout = window.setTimeout(() => {
+      referenceTimeoutsRef.current = referenceTimeoutsRef.current.filter((item) => item !== timeout);
+      callback();
+    }, delay);
+    referenceTimeoutsRef.current.push(timeout);
+  };
+
   const handlePlayStringRef = (idx: number, midi: number) => {
     setActiveRefString(idx);
     audioEngine.playReferenceTone(midiToFreq(midi, a4Freq), 2.0);
-    window.setTimeout(() => {
+    scheduleReferenceTimeout(() => {
       setActiveRefString((prev) => (prev === idx ? null : prev));
     }, 1800);
   };
 
   const handlePlayAllStrings = () => {
     stringsMidi.forEach((m, i) => {
-      window.setTimeout(() => {
-        handlePlayStringRef(i, m);
+      scheduleReferenceTimeout(() => {
+        handlePlayStringRef(i, m + capo);
       }, i * 650);
     });
   };
@@ -148,17 +166,17 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
     let bestIdx = -1;
     let bestDist = Infinity;
     stringsMidi.forEach((m, idx) => {
-      const dist = Math.abs(exactMidi - m);
+      const dist = Math.abs(exactMidi - (m + capo));
       if (dist < bestDist) {
         bestDist = dist;
         bestIdx = idx;
       }
     });
     return bestDist < 2.5 ? bestIdx : -1;
-  }, [detectedFreq, micActive, stringsMidi, a4Freq]);
+  }, [detectedFreq, micActive, stringsMidi, capo, a4Freq]);
 
-  const inTune = micActive && detectedFreq !== null && Math.abs(cents) <= 5;
-  const needlePercent = 50 + cents;
+  const inTune = micActive && detectedFreq !== null && Math.abs(cents) <= 0.5;
+  const needlePercent = Math.max(0, Math.min(100, 50 + cents));
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -214,14 +232,14 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
                 {micActive && detectedFreq
                   ? inTune
                     ? 'IN TUNE'
-                    : `${cents > 0 ? '+' : ''}${cents}¢`
+                    : `${cents > 0 ? '+' : ''}${cents.toFixed(1)}¢`
                   : 'Play a string'}
               </span>
               <span>+50¢</span>
             </div>
 
             <div className="relative h-4 rounded-full bg-zinc-900 border border-white/[0.07] overflow-hidden">
-              <div className="absolute left-[45%] right-[45%] top-0 bottom-0 bg-emerald-500/15 border-x border-emerald-500/35" />
+              <div className="absolute left-[49.5%] right-[49.5%] top-0 bottom-0 bg-emerald-500/25 border-x border-emerald-500/55" />
               <div className="absolute left-1/2 top-0 bottom-0 w-px bg-zinc-500/60 -translate-x-1/2" />
               {micActive && detectedFreq && (
                 <div
@@ -238,7 +256,7 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
             <div className="rounded-lg border border-white/[0.08] bg-zinc-900 px-3 py-1 text-xs text-zinc-300">
               String {stringsMidi.length - closestStringIdx} ·{' '}
               <span className="font-mono font-bold text-amber-400">
-                {midiToNoteName(stringsMidi[closestStringIdx])}
+                {midiToNoteName(stringsMidi[closestStringIdx] + capo)}
               </span>
             </div>
           )}
@@ -246,23 +264,35 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-zinc-950/70 px-4 py-2 text-xs">
           <div className="flex items-center gap-2 text-zinc-400">
-            <span>A4 Calibration</span>
+            <span>A4 Calibration (430–450 Hz)</span>
             <button
-              onClick={() => setA4Freq((f) => Math.max(415, f - 1))}
+              onClick={() => setA4Freq(Math.max(430, Math.round((a4Freq - 0.1) * 10) / 10))}
               className="rounded bg-zinc-900 border border-white/[0.08] p-1 hover:bg-zinc-800 cursor-pointer"
             >
               <Minus className="h-3 w-3" />
             </button>
-            <span className="font-mono font-semibold text-zinc-100 w-14 text-center">{a4Freq} Hz</span>
+            <input
+              aria-label="Custom A4 reference frequency"
+              type="number"
+              min={430}
+              max={450}
+              step={0.1}
+              value={a4Freq}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                if (Number.isFinite(next)) setA4Freq(Math.max(430, Math.min(450, next)));
+              }}
+              className="w-20 rounded bg-zinc-900 px-1 text-center font-mono font-semibold text-zinc-100 outline-none"
+            />
             <button
-              onClick={() => setA4Freq((f) => Math.min(460, f + 1))}
+              onClick={() => setA4Freq(Math.min(450, Math.round((a4Freq + 0.1) * 10) / 10))}
               className="rounded bg-zinc-900 border border-white/[0.08] p-1 hover:bg-zinc-800 cursor-pointer"
             >
               <Plus className="h-3 w-3" />
             </button>
           </div>
           <div className="flex gap-1">
-            {[432, 440, 444].map((hz) => (
+            {[430, 432, 435, 440, 445, 450].map((hz) => (
               <button
                 key={hz}
                 onClick={() => setA4Freq(hz)}
@@ -323,7 +353,7 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
 
         <div className="space-y-2 rounded-xl border border-white/[0.06] bg-zinc-950/70 p-3">
           <div className="flex items-center justify-between text-[11px] text-zinc-500 mb-1">
-            <span>Click peg to hear reference tone</span>
+            <span>            Click peg to hear its capo-adjusted reference tone</span>
             <button
               onClick={() => onSelectTuningPreset(TUNING_PRESETS[0])}
               className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white cursor-pointer"
@@ -335,7 +365,8 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {stringsMidi.map((midi, idx) => {
               const stringNum = stringsMidi.length - idx;
-              const freq = midiToFreq(midi, a4Freq);
+              const soundingMidi = midi + capo;
+              const freq = midiToFreq(soundingMidi, a4Freq);
               const isHearing = activeRefString === idx;
               const isMicMatched = closestStringIdx === idx;
               return (
@@ -348,13 +379,13 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
                   }`}
                 >
                   <button
-                    onClick={() => handlePlayStringRef(idx, midi)}
+                    onClick={() => handlePlayStringRef(idx, soundingMidi)}
                     className="flex flex-col text-left cursor-pointer group"
                   >
                     <span className="text-[10px] text-zinc-500">Str {stringNum}</span>
                     <span className="font-mono text-sm font-bold text-zinc-100 group-hover:text-amber-300">
-                      {noteName(mod12(midi))}
-                      <sub className="text-[10px] text-zinc-500 ml-0.5">{Math.floor(midi / 12) - 1}</sub>
+                      {noteName(mod12(soundingMidi))}
+                      <sub className="text-[10px] text-zinc-500 ml-0.5">{Math.floor(soundingMidi / 12) - 1}</sub>
                     </span>
                     <span className="font-mono text-[10px] text-zinc-600">{freq.toFixed(1)} Hz</span>
                   </button>

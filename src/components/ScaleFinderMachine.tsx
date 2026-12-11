@@ -29,6 +29,9 @@ import { audioEngine, detectPitchAutocorrelation } from '../engine/audioEngine';
 
 interface ScaleFinderMachineProps {
   stringsMidi: number[];
+  capo: number;
+  leftHanded: boolean;
+  stringOrientationFlip: boolean;
   rootPc: number;
   onApplyScale: (rootPc: number, scaleId: string) => void;
   initialChordQuery?: string;
@@ -38,6 +41,9 @@ type MachineTab = 'reverse' | 'transcriber' | 'hum-melody' | 'note-machine' | 'a
 
 export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
   stringsMidi,
+  capo,
+  leftHanded,
+  stringOrientationFlip,
   rootPc,
   onApplyScale,
   initialChordQuery,
@@ -48,10 +54,10 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
   const [selectedFrets, setSelectedFrets] = useState<Map<string, number>>(() => {
     const m = new Map<string, number>();
     // Default E minor triad grip (0-2-2-0-0-0 equivalent notes E, B, G)
-    m.set('0-0', mod12(stringsMidi[0] ?? 40));
-    m.set('1-2', mod12((stringsMidi[1] ?? 45) + 2));
-    m.set('2-2', mod12((stringsMidi[2] ?? 50) + 2));
-    m.set('3-0', mod12(stringsMidi[3] ?? 55));
+    m.set('0-0', mod12((stringsMidi[0] ?? 40) + capo));
+    m.set('1-2', mod12((stringsMidi[1] ?? 45) + capo + 2));
+    m.set('2-2', mod12((stringsMidi[2] ?? 50) + capo + 2));
+    m.set('3-0', mod12((stringsMidi[3] ?? 55) + capo));
     return m;
   });
   const [chordQueryText, setChordQueryText] = useState(
@@ -154,16 +160,24 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
     return getDiatonicChords(top.rootPc, top.scale);
   }, [humScaleMatches]);
 
-  const selectedPcs = useMemo(() => Array.from(selectedFrets.values()), [selectedFrets]);
+  const selectedPcs = useMemo(
+    () => Array.from(selectedFrets.entries()).map(([key, pitchClass]) => {
+      if (key.startsWith('pill-')) return pitchClass;
+      const [stringIndex, fret] = key.split('-').map(Number);
+      return mod12((stringsMidi[stringIndex] ?? 40) + capo + fret);
+    }),
+    [selectedFrets, stringsMidi, capo]
+  );
   const lowestSelectedBass = useMemo(() => {
     let minKey: [number, number] | null = null;
     for (const [key] of selectedFrets.entries()) {
+      if (key.startsWith('pill-')) continue;
       const [s, f] = key.split('-').map(Number);
       if (!minKey || s < minKey[0]) minKey = [s, f];
     }
     if (!minKey) return undefined;
-    return mod12((stringsMidi[minKey[0]] ?? 40) + minKey[1]);
-  }, [selectedFrets, stringsMidi]);
+    return mod12((stringsMidi[minKey[0]] ?? 40) + capo + minKey[1]);
+  }, [selectedFrets, stringsMidi, capo]);
 
   const reverseScales = useMemo(() => findScalesFromNotes(selectedPcs), [selectedPcs]);
   const reverseChords = useMemo(
@@ -181,7 +195,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
 
   const toggleNeckCell = (sIdx: number, fret: number) => {
     const key = `${sIdx}-${fret}`;
-    const midi = stringsMidi[sIdx] + fret;
+    const midi = stringsMidi[sIdx] + capo + fret;
     audioEngine.playGuitarNote(midi, 0.9, 0.36);
 
     setSelectedFrets((prev) => {
@@ -214,7 +228,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
     selectedFrets.forEach((_, key) => {
       if (!key.startsWith('pill-')) {
         const [s, f] = key.split('-').map(Number);
-        midis.push(stringsMidi[s] + f);
+        midis.push(stringsMidi[s] + capo + f);
       }
     });
     if (midis.length > 0) {
@@ -226,11 +240,11 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
     let count = 0;
     for (let s = 0; s < stringsMidi.length; s++) {
       for (let f = 0; f <= 12; f++) {
-        if (mod12(stringsMidi[s] + f) === targetNotePc) count++;
+        if (mod12(stringsMidi[s] + capo + f) === targetNotePc) count++;
       }
     }
     return count;
-  }, [stringsMidi, targetNotePc]);
+  }, [stringsMidi, capo, targetNotePc]);
 
   const stepCircleOfFifths = (dir: 1 | -1) => {
     setArpRootPc((prev) => mod12(prev + dir * 7));
@@ -246,6 +260,15 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
           audioEngine.playGuitarNote(baseMidi + iv, 0.8, 0.36);
         }, idx * 180);
       });
+  };
+
+  const displayStringIndices = useMemo(() => {
+    const indices = stringsMidi.map((_, index) => index);
+    return stringOrientationFlip ? indices : indices.reverse();
+  }, [stringsMidi, stringOrientationFlip]);
+  const displayFrets = (count: number) => {
+    const frets = Array.from({ length: count }, (_, fret) => fret);
+    return leftHanded ? frets.reverse() : frets;
   };
 
   return (
@@ -338,21 +361,21 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
             <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0a0a0d] p-3">
               <div className="min-w-[760px] select-none space-y-2">
                 <div className="flex pl-10 text-[10px] font-mono text-zinc-600">
-                  {Array.from({ length: 15 }, (_, f) => (
+                  {displayFrets(15).map((f) => (
                     <div key={f} className="flex-1 text-center">
                       {f === 0 ? 'OPEN' : f}
                     </div>
                   ))}
                 </div>
-                {[...stringsMidi].reverse().map((openM, revIdx) => {
-                  const sIdx = stringsMidi.length - 1 - revIdx;
+                {displayStringIndices.map((sIdx) => {
+                  const openM = stringsMidi[sIdx] + capo;
                   return (
                     <div key={sIdx} className="flex items-center h-6">
                       <span className="w-10 shrink-0 font-mono text-[11px] text-zinc-500 text-center">
                         {midiToNoteName(openM)}
                       </span>
                       <div className="flex flex-1 h-full items-center bg-white/[0.02] rounded">
-                        {Array.from({ length: 15 }, (_, f) => {
+                        {displayFrets(15).map((f) => {
                           const key = `${sIdx}-${f}`;
                           const isPicked = selectedFrets.has(key);
                           const pc = mod12(openM + f);
@@ -535,21 +558,21 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
             <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0a0a0d] p-3">
               <div className="min-w-[740px] select-none space-y-2">
                 <div className="flex pl-10 text-[10px] font-mono text-zinc-600">
-                  {Array.from({ length: 13 }, (_, f) => (
+                  {displayFrets(13).map((f) => (
                     <div key={f} className="flex-1 text-center">
                       {f === 0 ? 'OPEN' : f}
                     </div>
                   ))}
                 </div>
-                {[...stringsMidi].reverse().map((openM, revIdx) => {
-                  const sIdx = stringsMidi.length - 1 - revIdx;
+                {displayStringIndices.map((sIdx) => {
+                  const openM = stringsMidi[sIdx] + capo;
                   return (
                     <div key={sIdx} className="flex items-center h-7">
                       <span className="w-10 shrink-0 font-mono text-[11px] text-zinc-500 text-center">
                         {midiToNoteName(openM)}
                       </span>
                       <div className="flex flex-1 h-full items-center bg-white/[0.02] rounded">
-                        {Array.from({ length: 13 }, (_, f) => {
+                        {displayFrets(13).map((f) => {
                           const key = `${sIdx}-${f}`;
                           const midi = openM + f;
                           const isTarget = mod12(midi) === targetNotePc;
@@ -654,21 +677,21 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
             <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0a0a0d] p-3">
               <div className="min-w-[780px] select-none space-y-2">
                 <div className="flex pl-10 text-[10px] font-mono text-zinc-600">
-                  {Array.from({ length: 16 }, (_, f) => (
+                  {displayFrets(16).map((f) => (
                     <div key={f} className="flex-1 text-center">
                       {f === 0 ? 'OPEN' : f}
                     </div>
                   ))}
                 </div>
-                {[...stringsMidi].reverse().map((openM, revIdx) => {
-                  const sIdx = stringsMidi.length - 1 - revIdx;
+                {displayStringIndices.map((sIdx) => {
+                  const openM = stringsMidi[sIdx] + capo;
                   return (
                     <div key={sIdx} className="flex items-center h-7">
                       <span className="w-10 shrink-0 font-mono text-[11px] text-zinc-500 text-center">
                         {midiToNoteName(openM)}
                       </span>
                       <div className="flex flex-1 h-full items-center bg-white/[0.02] rounded">
-                        {Array.from({ length: 16 }, (_, f) => {
+                        {displayFrets(16).map((f) => {
                           const midi = openM + f;
                           const iv = mod12(midi - arpRootPc);
                           const inArp = arpIntervals.includes(iv);

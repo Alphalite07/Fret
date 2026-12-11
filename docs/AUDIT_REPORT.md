@@ -3,7 +3,7 @@
 ## Verification baseline
 
 - `npx tsc -b`: passes.
-- `npm test`: 7/7 tests pass, including pitch/chord stability, MIDI channel/meta checks, and WAV peak normalization.
+- `npm test`: 8/8 tests pass, including 4/6/7/8-string safety, pitch/chord stability, MIDI channel/meta checks, and WAV peak normalization.
 - `npm run lint`: passes with 0 warnings and 0 errors.
 - `npm run build`: passes.
 
@@ -15,15 +15,14 @@
 4. Live AI, tuner, amp monitor, and looper cleanup stops microphone tracks, disconnects stream nodes, cancels animation/scheduler loops, and guards async permission/start races on unmount or room changes.
 5. Looper overdubs support input-latency compensation, per-layer mute/volume, and undo. WAV rendering includes a decay tail and normalizes to -1 dBFS; MIDI export writes Type 1 tempo/name metadata and drums on channel 10.
 6. Tests cover pitch/chord stabilization, WAV RIFF/peak normalization, and MIDI percussion/meta events.
+7. Global capo (0–12), left-handed mirroring, and string-order flip persist with workspace settings. Capo-aware sounding pitches and relative fret shapes are wired through the neck, chord diagrams, TAB, Sound→TAB, scale finder, Sight Reading, Backing Studio riffs, and tuner; supported 4–8-string tunings are guarded.
+8. Song Maker, TAB Studio, and the jam progression timeline support multi-step Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z history, ignoring text-editing targets. TAB Studio includes direct 0–24 fret entry, articulations, A–B bar looping, bar copy/paste, and ASCII export.
+9. Song Maker supports section reorder/duplicate and repeat counts, with a print-only lead sheet containing title, key, tempo, capo, chord grid, strum pattern, and lyrics. Tuner reference A4 is adjustable from 430–450 Hz, uses a ±0.5-cent lock, and plays capo-adjusted per-string tones. Trade 4s displays a four-bar turn countdown.
 
 ## Other audit hardening targets
 
-1. Persistence: only room-level arrays/presets are persisted. A versioned full-workspace `.fretlab.json` project bundle, portable import/export, and cross-room migration are required.
-2. Undo/redo: no complete cross-room history system exists. Progression, TAB, and Song Maker edits require separate immutable history stacks.
-3. Keyboard: basic room/transport shortcuts exist, but the command palette and the complete `1–9,0`, `M`, `T`, `Ctrl/Cmd+K`, and edit undo/redo shortcut matrix are not complete.
-4. Tab Studio: 16/32-step editing exists, but 64-step editing, bar copy/paste, loop-region selection, and direct 0–24 keyboard entry are incomplete.
-5. Song Maker: sections support core arrangement features, but drag/reorder, duplicate, and polished lead-sheet exports need stronger interaction coverage.
-6. Instrument safety: tunings and many neck mappings are dynamic, but left-handed mode is not a true global setting and every room must use one shared string orientation/capo transformation.
-7. Electron: microphone permissions and `file://` loading are present, but window state persistence and IPC/preload hardening should be verified with a packaged build.
-8. Android: `RECORD_AUDIO` is declared. Runtime permission denial messaging and safe-area/touch-target polishing require end-to-end device verification.
-9. CI: build workflows need lint, typecheck, and unit tests before every target build.
+1. Persistence: workspace preferences and a versioned `.fretlab.json` workspace bundle persist/import/export. Saved room libraries are not yet included in portable bundles.
+2. Keyboard: basic room/transport shortcuts exist, but the complete `1–9,0`, `M`, `T`, `Ctrl/Cmd+K`, and room-specific shortcut matrix is not complete.
+3. Electron: microphone permissions and `file://` loading are present, but window state persistence and IPC/preload hardening should be verified with a packaged build.
+4. Android: `RECORD_AUDIO` is declared. Runtime permission denial messaging and safe-area/touch-target polishing require end-to-end device verification.
+5. CI: build workflows need lint, typecheck, and unit tests before every target build.

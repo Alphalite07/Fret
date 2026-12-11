@@ -48,6 +48,7 @@ interface BackingStudioProps {
   currentScale: ScaleDefinition;
   currentRootPc: number;
   stringsMidi: number[];
+  capo: number;
   onAdvanceCagedIfEnabled: () => void;
 }
 
@@ -64,6 +65,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   currentScale,
   currentRootPc,
   stringsMidi,
+  capo,
   onAdvanceCagedIfEnabled,
 }) => {
   const [selectedPresetId, setSelectedPresetId] = useState<string>('black-pj');
@@ -91,6 +93,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   const [swingPct, setSwingPct] = useState<number>(0);
   const [tradingMode, setTradingMode] = useState<boolean>(false);
   const [tradingTurn, setTradingTurn] = useState<'listen' | 'solo'>('listen');
+  const [tradingBarsRemaining, setTradingBarsRemaining] = useState(4);
   const [renderingWav, setRenderingWav] = useState<boolean>(false);
   const [chordVoice, setChordVoice] = useState<ChordVoice>('clean-elec');
   const [bassVoice, setBassVoice] = useState<BassVoice>('finger');
@@ -126,6 +129,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
     currentRootPc,
     currentScale,
     stringsMidi,
+    capo,
   });
   const barIdxRef = useRef(activeBarIndex);
   const onAdvanceCagedRef = useRef(onAdvanceCagedIfEnabled);
@@ -150,6 +154,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
       currentRootPc,
       currentScale,
       stringsMidi,
+      capo,
     };
   }, [
     bars,
@@ -169,6 +174,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
     currentRootPc,
     currentScale,
     stringsMidi,
+    capo,
   ]);
 
   useEffect(() => {
@@ -246,9 +252,19 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
     const ctx = audioEngine.ensureContext();
     let stepIndex = 0;
     let localBarIndex = barIdxRef.current % Math.max(1, stateRef.current.bars.length);
+    let tradeBarIndex = 0;
     let nextNoteTime = ctx.currentTime + 0.05;
 
-    const pendingVisuals: { at: number; bar: number; step: number; beat: number; ai: boolean; newBar: boolean; completedLoop: boolean }[] = [];
+    const pendingVisuals: {
+      at: number;
+      bar: number;
+      step: number;
+      beat: number;
+      ai: boolean;
+      newBar: boolean;
+      completedLoop: boolean;
+      tradingBarsRemaining: number;
+    }[] = [];
     const stopScheduler = startLookaheadScheduler(ctx, (horizon) => {
       const {
         bars: curBars,
@@ -268,6 +284,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
         currentRootPc: cRoot,
         currentScale: cScale,
         stringsMidi: curStr,
+        capo: curCapo,
       } = stateRef.current;
 
       if (curBars.length === 0) return;
@@ -312,14 +329,14 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
           }
         }
 
-        // Trading 4s (Call & Response AI solo on even 2-bar windows)
-        const isAiTurn = Math.floor(localBarIndex / 2) % 2 === 0;
+        // Alternate four-bar user and band turns independently of progression length.
+        const isAiTurn = Math.floor(tradeBarIndex / 4) % 2 === 1;
         if (tMode && stepIndex === 0 && isAiTurn) {
           const parsedCh = parseChordSymbol(activeBar.chord);
           const phrase = generateLickInWindow(
             cRoot,
             cScale,
-            curStr,
+            curStr.map((midi) => midi + curCapo),
             4,
             9,
             'pentatonic-run',
@@ -355,12 +372,23 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
         const uiBeat = Math.floor(stepIndex / stepsPerBeat);
         const isNewBar = stepIndex === 0;
         const completedLoop = isNewBar && localBarIndex === 0 && sTrainer;
-        pendingVisuals.push({ at: nextNoteTime, bar: uiBar, step: uiStep, beat: uiBeat, ai: isAiTurn, newBar: isNewBar, completedLoop });
+        const tradingBarsRemaining = 4 - (tradeBarIndex % 4);
+        pendingVisuals.push({
+          at: nextNoteTime,
+          bar: uiBar,
+          step: uiStep,
+          beat: uiBeat,
+          ai: isAiTurn,
+          newBar: isNewBar,
+          completedLoop,
+          tradingBarsRemaining,
+        });
 
         nextNoteTime += stepDurationSec;
         stepIndex++;
         if (stepIndex >= totalStepsInBar) {
           stepIndex = 0;
+          tradeBarIndex++;
           localBarIndex = (localBarIndex + 1) % curBars.length;
         }
       }
@@ -370,7 +398,10 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
         onChangeActiveBarIndex(visual.bar);
         setCurrentStep(visual.step);
         setCurrentBeat(visual.beat);
-        if (stateRef.current.tradingMode && visual.newBar) setTradingTurn(visual.ai ? 'listen' : 'solo');
+        if (stateRef.current.tradingMode && visual.newBar) {
+          setTradingTurn(visual.ai ? 'listen' : 'solo');
+          setTradingBarsRemaining(visual.tradingBarsRemaining);
+        }
         if (visual.newBar) onAdvanceCagedRef.current();
         if (visual.completedLoop) onChangeBpmRef.current(Math.min(200, stateRef.current.bpm + 2));
       }
@@ -447,6 +478,21 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      {tradingMode && isPlaying && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`xl:col-span-12 rounded-xl border px-4 py-3 text-center font-display text-sm font-bold tracking-wide ${
+            tradingTurn === 'solo'
+              ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+              : 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+          }`}
+        >
+          {tradingTurn === 'solo'
+            ? `YOUR TURN — ${tradingBarsRemaining} ${tradingBarsRemaining === 1 ? 'BAR' : 'BARS'}`
+            : `BAND COMPING — ${tradingBarsRemaining} ${tradingBarsRemaining === 1 ? 'BAR' : 'BARS'}`}
+        </div>
+      )}
       {/* Left: Progression Timeline & Scale Analyzer (7 cols) */}
       <div className="xl:col-span-7 rounded-2xl border border-white/[0.08] bg-[#111115] p-4 flex flex-col gap-4">
         {/* Clean Transport Header */}
@@ -510,7 +556,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
               {tradingMode
                 ? isPlaying
                   ? tradingTurn === 'listen'
-                    ? 'AI Call'
+                    ? 'Band Comping'
                     : 'Your Turn'
                   : 'Trade 4s'
                 : 'Trade 4s'}

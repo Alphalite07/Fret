@@ -27,6 +27,7 @@ import {
   mod12,
   noteName,
   shouldUseFlats,
+  transposeChordSymbol,
 } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
 
@@ -34,6 +35,9 @@ interface TheoryLabProps {
   rootPc: number;
   scale: ScaleDefinition;
   stringsMidi: number[];
+  capo: number;
+  leftHanded: boolean;
+  stringOrientationFlip: boolean;
   onSelectRootAndScale: (rootPc: number, scaleId: string) => void;
   onJumpToCagedShape: (windowIdx: number, bridgeMode: boolean) => void;
   droneActive: boolean;
@@ -44,7 +48,10 @@ const ChordDiagramCard: React.FC<{
   symbol: string;
   voicing: ChordVoicing;
   stringsMidi: number[];
-}> = ({ symbol, voicing, stringsMidi }) => {
+  capo: number;
+  leftHanded: boolean;
+  stringOrientationFlip: boolean;
+}> = ({ symbol, voicing, stringsMidi, capo, leftHanded, stringOrientationFlip }) => {
   const nonZero = voicing.frets.filter((f): f is number => f !== null && f > 0);
   const minFret = nonZero.length > 0 ? Math.min(...nonZero) : 1;
   const startFret = minFret <= 3 ? 1 : minFret;
@@ -53,7 +60,7 @@ const ChordDiagramCard: React.FC<{
   const handleStrum = () => {
     const midis: number[] = [];
     voicing.frets.forEach((f, sIdx) => {
-      if (f !== null) midis.push(stringsMidi[sIdx] + f);
+      if (f !== null) midis.push(stringsMidi[sIdx] + capo + f);
     });
     audioEngine.playGuitarChord(midis, 1.4, 0.3, 0.032);
   };
@@ -65,12 +72,13 @@ const ChordDiagramCard: React.FC<{
     >
       <div className="flex items-center justify-between mb-2">
         <span className="font-display text-sm font-bold text-zinc-100 group-hover:text-amber-300">
-          {symbol}
+          {capo > 0 ? `${transposeChordSymbol(symbol, -capo)} shape` : symbol}
         </span>
         <span className="text-[10px] font-mono text-zinc-500">
           {startFret === 1 ? 'Open' : `${startFret}fr`}
         </span>
       </div>
+      {capo > 0 && <div className="mb-1 text-[9px] text-zinc-500">Sounds {symbol} · Capo {capo}</div>}
 
       <svg viewBox="0 0 100 92" className="w-full h-24">
         <line
@@ -93,7 +101,9 @@ const ChordDiagramCard: React.FC<{
           />
         ))}
         {voicing.frets.map((_, i) => {
-          const x = 14 + (i * 72) / Math.max(1, numStrings - 1);
+          const mirror = leftHanded !== stringOrientationFlip;
+          const displayIndex = mirror ? numStrings - 1 - i : i;
+          const x = 14 + (displayIndex * 72) / Math.max(1, numStrings - 1);
           return <line key={i} x1={x} y1="16" x2={x} y2="84" stroke="#52525b" strokeWidth="1.1" />;
         })}
 
@@ -104,7 +114,9 @@ const ChordDiagramCard: React.FC<{
         )}
 
         {voicing.frets.map((fret, i) => {
-          const x = 14 + (i * 72) / Math.max(1, numStrings - 1);
+          const mirror = leftHanded !== stringOrientationFlip;
+          const displayIndex = mirror ? numStrings - 1 - i : i;
+          const x = 14 + (displayIndex * 72) / Math.max(1, numStrings - 1);
           if (fret === null) {
             return (
               <text key={i} x={x} y="10" textAnchor="middle" fill="#52525b" fontSize="9" fontFamily="monospace">
@@ -144,6 +156,9 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
   rootPc,
   scale,
   stringsMidi,
+  capo,
+  leftHanded,
+  stringOrientationFlip,
   onSelectRootAndScale,
   onJumpToCagedShape,
   droneActive,
@@ -173,22 +188,36 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
   const [fretChallenge, setFretChallenge] = useState<{ stringIdx: number; fret: number; pc: number }>(() => ({
     stringIdx: 0,
     fret: 5,
-    pc: mod12((stringsMidi[0] ?? 40) + 5),
+    pc: mod12((stringsMidi[0] ?? 40) + capo + 5),
   }));
 
   const preferFlats = shouldUseFlats(rootPc, scale.isMinorFeel);
   const diatonicChords = useMemo(() => getDiatonicChords(rootPc, scale), [rootPc, scale]);
   const cagedWindows = useMemo(
-    () => getCagedWindows(rootPc, stringsMidi, 22, scale.isMinorFeel),
-    [rootPc, stringsMidi, scale.isMinorFeel]
+    () => getCagedWindows(rootPc, stringsMidi.map((midi) => midi + capo), Math.max(0, 22 - capo), scale.isMinorFeel),
+    [rootPc, stringsMidi, capo, scale.isMinorFeel]
   );
 
   const activeChordSymbol =
     customChordQuery.trim() || diatonicChords[selectedChordIdx % diatonicChords.length]?.symbol || 'Am';
 
   const chordVoicings = useMemo(
-    () => findChordVoicings(activeChordSymbol, stringsMidi),
-    [activeChordSymbol, stringsMidi]
+    () => findChordVoicings(transposeChordSymbol(activeChordSymbol, -capo), stringsMidi),
+    [activeChordSymbol, stringsMidi, capo]
+  );
+  const sightFretOrder = useMemo(
+    () => {
+      const frets = Array.from({ length: 13 }, (_, fret) => fret);
+      return leftHanded ? frets.reverse() : frets;
+    },
+    [leftHanded]
+  );
+  const sightStringOrder = useMemo(
+    () => {
+      const indices = stringsMidi.map((_, index) => index);
+      return stringOrientationFlip ? indices : indices.reverse();
+    },
+    [stringsMidi, stringOrientationFlip]
   );
 
   const playEarPrompt = (challenge = earChallenge) => {
@@ -209,8 +238,9 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
   };
 
   const nextSightQuestion = () => {
-    const lowMidi = Math.min(...stringsMidi);
-    const highMidi = Math.max(...stringsMidi) + 12;
+    const soundingStrings = stringsMidi.map((midi) => midi + capo);
+    const lowMidi = Math.min(...soundingStrings);
+    const highMidi = Math.max(...soundingStrings) + 12;
     const diatonicPcs = new Set([0, 2, 4, 5, 7, 9, 11]);
     const candidates: number[] = [];
     for (let m = lowMidi; m <= highMidi; m++) {
@@ -229,14 +259,14 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
   };
 
   const handleSightFretClick = (sIdx: number, fret: number) => {
-    const clickedMidi = stringsMidi[sIdx] + fret;
+    const clickedMidi = stringsMidi[sIdx] + capo + fret;
     audioEngine.playGuitarNote(clickedMidi, 0.9, 0.42);
     const ok = clickedMidi === sightTargetMidi;
     setSightStreak((prev) => ({ hit: prev.hit + (ok ? 1 : 0), total: prev.total + 1 }));
     if (ok) {
       setSightFeedback({
         ok: true,
-        msg: `Exact pitch! Written ${midiToNoteName(sightTargetMidi + 12, preferFlats)} (sounds ${midiToNoteName(sightTargetMidi, preferFlats)}) — String ${stringsMidi.length - sIdx}, Fret ${fret}.`,
+        msg: `Exact pitch! Written ${midiToNoteName(sightTargetMidi + 12, preferFlats)} (sounds ${midiToNoteName(sightTargetMidi, preferFlats)}) — String ${stringsMidi.length - sIdx}, Fret ${fret} above capo.`,
       });
     } else {
       const dir = clickedMidi < sightTargetMidi ? 'higher pitch' : 'lower pitch';
@@ -253,10 +283,10 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
     setFretChallenge({
       stringIdx: sIdx,
       fret,
-      pc: mod12(stringsMidi[sIdx] + fret),
+      pc: mod12(stringsMidi[sIdx] + capo + fret),
     });
     setFeedback(null);
-    audioEngine.playGuitarNote(stringsMidi[sIdx] + fret, 1.0, 0.38);
+    audioEngine.playGuitarNote(stringsMidi[sIdx] + capo + fret, 1.0, 0.38);
   };
 
   return (
@@ -370,6 +400,9 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                       symbol={activeChordSymbol}
                       voicing={v}
                       stringsMidi={stringsMidi}
+                      capo={capo}
+                      leftHanded={leftHanded}
+                      stringOrientationFlip={stringOrientationFlip}
                     />
                   ))}
                 </div>
@@ -682,7 +715,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                       Identify:{' '}
                       <strong className="text-amber-300 font-mono">
                         String {stringsMidi.length - fretChallenge.stringIdx} (Open{' '}
-                        {noteName(mod12(stringsMidi[fretChallenge.stringIdx]))}) · Fret {fretChallenge.fret}
+                        {noteName(mod12(stringsMidi[fretChallenge.stringIdx] + capo))}) · Fret {fretChallenge.fret} above capo
                       </strong>
                     </p>
                   </div>
@@ -829,7 +862,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                       Treble-Clef Sight Reading (8vb Guitar Notation)
                     </h3>
                     <p className="text-xs text-zinc-400">
-                      Read the staff note and click the matching exact pitch on the 12-fret guitar neck. Guitar notation is written one octave higher than it sounds.
+                      Read the staff note and click the matching exact pitch on the 12-fret guitar neck (Capo {capo}). Guitar notation is written one octave higher than it sounds.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -996,7 +1029,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                       style={{ gridTemplateColumns: '76px repeat(13, minmax(0, 1fr))' }}
                     >
                       <div className="text-[10px] font-mono text-zinc-500 px-1">Str</div>
-                      {Array.from({ length: 13 }, (_, fret) => (
+                      {sightFretOrder.map((fret) => (
                         <div
                           key={fret}
                           className={`text-center font-mono text-[10px] ${
@@ -1007,9 +1040,8 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                         </div>
                       ))}
                     </div>
-                    {stringsMidi
-                      .map((openMidi, sIdx) => ({ openMidi, sIdx }))
-                      .reverse()
+                    {sightStringOrder
+                      .map((sIdx) => ({ openMidi: stringsMidi[sIdx] + capo, sIdx }))
                       .map(({ openMidi, sIdx }) => (
                         <div
                           key={sIdx}
@@ -1019,7 +1051,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                           <div className="font-mono text-[11px] font-bold text-zinc-400 px-1">
                             {stringsMidi.length - sIdx} ({noteName(openMidi, preferFlats)})
                           </div>
-                          {Array.from({ length: 13 }, (_, fret) => {
+                          {sightFretOrder.map((fret) => {
                             const midi = openMidi + fret;
                             const isTarget = midi === sightTargetMidi;
                             return (

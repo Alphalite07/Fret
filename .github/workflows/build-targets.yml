@@ -3,6 +3,7 @@ name: Build HTML, Windows EXE, and Android APK
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 jobs:
@@ -70,3 +71,32 @@ jobs:
         with:
           name: FretLab-Android-APK
           path: android/app/build/outputs/apk/debug/*.apk
+
+  publish-release:
+    needs: [build-html, build-windows-exe, build-android-apk]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+      - name: Stage release assets with canonical filenames
+        run: |
+          set -euo pipefail
+          cp release-assets/FretLab-Standalone-HTML/FretLab-Standalone.html release-assets/FretLab-Ultimate-Offline.html
+          cp release-assets/FretLab-Windows-EXE/*.exe release-assets/FretLab-Ultimate-Windows.exe
+          cp release-assets/FretLab-Android-APK/*.apk release-assets/FretLab-Ultimate-Android.apk
+          test -s release-assets/FretLab-Ultimate-Offline.html
+          test -s release-assets/FretLab-Ultimate-Windows.exe
+          test -s release-assets/FretLab-Ultimate-Android.apk
+          ls -la release-assets/FretLab-Ultimate-Offline.html release-assets/FretLab-Ultimate-Windows.exe release-assets/FretLab-Ultimate-Android.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/FretLab-Ultimate-Offline.html
+            release-assets/FretLab-Ultimate-Windows.exe
+            release-assets/FretLab-Ultimate-Android.apk

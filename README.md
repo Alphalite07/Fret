@@ -11,6 +11,14 @@
 [![Windows Portable EXE](https://img.shields.io/badge/Desktop-Windows%20.exe-09090b?style=flat-square&logo=electron&logoColor=34d399)](#building--running-all-targets)
 [![Android Capacitor](https://img.shields.io/badge/Mobile-Android%20APK-09090b?style=flat-square&logo=android&logoColor=3ddc84)](#building--running-all-targets)
 
+<br />
+
+[![Live Web App](https://img.shields.io/badge/Live_Web_App-alphalite07.github.io%2FFret-09090b?style=for-the-badge&logo=githubpages&logoColor=fbbf24)](https://alphalite07.github.io/Fret/)
+[![Download Latest Release](https://img.shields.io/badge/Download_Latest_Release-Offline_HTML_%2F_Windows_.exe_%2F_Android_.apk-09090b?style=for-the-badge&logo=github&logoColor=f59e0b)](https://github.com/Alphalite07/Fret/releases/latest)
+
+[![Build Targets](https://github.com/Alphalite07/Fret/actions/workflows/build-targets.yml/badge.svg)](https://github.com/Alphalite07/Fret/actions/workflows/build-targets.yml)
+[![Deploy GitHub Pages](https://github.com/Alphalite07/Fret/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/Alphalite07/Fret/actions/workflows/deploy-pages.yml)
+
 [Visual Gallery](#visual-studio-tour) · [Studio Architecture](#studio-architecture--signal-flow) · [CAGED Map](#caged-system--neck-legend) · [All 10 Rooms](#10-studio-rooms-at-a-glance) · [User Guide](docs/USER_GUIDE.md) · [Build Targets](#building--running-all-targets)
 
 <br />

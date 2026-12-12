@@ -34,6 +34,7 @@ import { renderSongToWavBlob } from '../engine/wavExport';
 import { isSavedJam, readStoredArray, writeStoredArray } from '../engine/storage';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 import { SpeedTrainer } from './SpeedTrainer';
+import { StudioKnob } from './StudioKnob';
 
 interface BackingStudioProps {
   bars: ProgressionBar[];
@@ -882,6 +883,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
             {
               label: 'Drums',
               vol: drumVol,
+              def: 0.75,
               setVol: setDrumVol,
               muted: muteDrums,
               toggleMute: () => setMuteDrums((m) => !m),
@@ -889,6 +891,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
             {
               label: 'Bass',
               vol: bassVol,
+              def: 0.65,
               setVol: setBassVol,
               muted: muteBass,
               toggleMute: () => setMuteBass((m) => !m),
@@ -896,6 +899,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
             {
               label: 'Chords',
               vol: compVol,
+              def: 0.6,
               setVol: setCompVol,
               muted: muteComp,
               toggleMute: () => setMuteComp((m) => !m),
@@ -914,15 +918,19 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
               >
                 {ch.label}
               </button>
-              <input
-                type="range"
+              <StudioKnob
+                label={`${ch.label} volume`}
+                value={ch.vol}
                 min={0}
                 max={1}
                 step={0.05}
-                value={ch.vol}
-                onChange={(e) => ch.setVol(Number(e.target.value))}
-                className="flex-1 accent-zinc-200"
+                defaultValue={ch.def}
+                formatValue={(v) => `${Math.round(v * 100)}%`}
+                onChange={(v) => ch.setVol(v)}
+                size={44}
+                showLabel={false}
               />
+              <span className="flex-1" />
               <span className="w-8 text-right font-mono text-[10px] text-zinc-500">
                 {Math.round(ch.vol * 100)}
               </span>
@@ -933,15 +941,19 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
             <span className="w-14 shrink-0 flex items-center gap-1 text-[11px] text-zinc-500">
               <Volume2 className="h-3 w-3" /> Click
             </span>
-            <input
-              type="range"
+            <StudioKnob
+              label="Metronome click volume"
+              value={metroVol}
               min={0}
               max={1}
               step={0.05}
-              value={metroVol}
-              onChange={(e) => setMetroVol(Number(e.target.value))}
-              className="flex-1 accent-amber-400"
+              defaultValue={0}
+              formatValue={(v) => (v === 0 ? 'OFF' : `${Math.round(v * 100)}%`)}
+              onChange={(v) => setMetroVol(v)}
+              size={44}
+              showLabel={false}
             />
+            <span className="flex-1" />
             <span className="w-8 text-right font-mono text-[10px] text-zinc-500">
               {metroVol === 0 ? 'OFF' : `${Math.round(metroVol * 100)}`}
             </span>

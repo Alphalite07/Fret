@@ -1064,6 +1064,7 @@ export function App() {
               leftHanded={leftHanded}
               stringOrientationFlip={stringOrientationFlip}
               onChangeStringOrientationFlip={setStringOrientationFlip}
+              isPlaying={isPlaying}
             />
           )}
 

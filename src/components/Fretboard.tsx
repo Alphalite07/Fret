@@ -36,6 +36,7 @@ import {
 } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
+import { readStoredObject, writeStoredObject } from '../engine/storage';
 
 export type FretboardViewMode = 'full' | 'caged' | 'bridge' | '3nps' | 'custom';
 export type NoteLabelMode = 'notes' | 'intervals' | 'both';
@@ -64,10 +65,47 @@ interface FretboardProps {
   leftHanded: boolean;
   stringOrientationFlip: boolean;
   onChangeStringOrientationFlip: (flip: boolean) => void;
+  /** Transport playing state (enables voice-leading arcs during playback). */
+  isPlaying?: boolean;
 }
 
 const SINGLE_DOT_FRETS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
 const DOUBLE_DOT_FRETS = new Set([12, 24]);
+
+export type FretboardFinishId = 'obsidian' | 'ebony' | 'rosewood' | 'maple';
+export type FretboardInlayStyle = 'dots' | 'trapezoids' | 'sharkfins';
+
+/** Pure-CSS luthier finishes (zero image assets — offline-safe). */
+const FRETBOARD_FINISHES: Record<FretboardFinishId, { label: string; background: string }> = {
+  obsidian: {
+    label: 'Obsidian',
+    background:
+      'radial-gradient(ellipse at 50% 0%, rgba(255,255,255,0.03) 0%, transparent 72%), linear-gradient(180deg, #16161b 0%, #111115 52%, #15151a 100%)',
+  },
+  ebony: {
+    label: 'Ebony',
+    background:
+      'repeating-linear-gradient(92deg, rgba(255,255,255,0.018) 0 2px, transparent 2px 7px, rgba(0,0,0,0.22) 7px 8px, transparent 8px 14px), linear-gradient(180deg, #17110d 0%, #0d0906 55%, #140e09 100%)',
+  },
+  rosewood: {
+    label: 'Rosewood',
+    background:
+      'repeating-linear-gradient(93deg, rgba(255,170,110,0.05) 0 2px, transparent 2px 9px, rgba(0,0,0,0.25) 9px 10px, transparent 10px 17px), linear-gradient(180deg, #3a1c11 0%, #261108 55%, #31170d 100%)',
+  },
+  maple: {
+    label: 'Roasted Maple',
+    background:
+      'repeating-linear-gradient(91deg, rgba(255,224,170,0.10) 0 2px, transparent 2px 8px, rgba(62,36,14,0.20) 8px 9px, transparent 9px 15px), linear-gradient(180deg, #a06c3e 0%, #845631 55%, #7a4e2b 100%)',
+  },
+};
+
+function isFretboardFinishId(value: unknown): value is FretboardFinishId {
+  return value === 'obsidian' || value === 'ebony' || value === 'rosewood' || value === 'maple';
+}
+
+function isFretboardInlayStyle(value: unknown): value is FretboardInlayStyle {
+  return value === 'dots' || value === 'trapezoids' || value === 'sharkfins';
+}
 
 export const Fretboard: React.FC<FretboardProps> = ({
   rootPc,
@@ -92,6 +130,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
   leftHanded,
   stringOrientationFlip,
   onChangeStringOrientationFlip,
+  isPlaying = false,
 }) => {
   const [maxFrets, setMaxFrets] = useState<15 | 22 | 24>(22);
   const [labelMode, setLabelMode] = useState<NoteLabelMode>('notes');
@@ -118,6 +157,37 @@ export const Fretboard: React.FC<FretboardProps> = ({
   const [recordedNotes, setRecordedNotes] = useState<{ stringIndex: number; fret: number; midi: number }[]>([]);
 
   const [lastAnchorFret, setLastAnchorFret] = useState<number>(7);
+
+  // Persisted luthier preferences: neck finish, inlay style, voice arcs.
+  const [savedFinishPrefs] = useState(() => readStoredObject('fretlab_fretboard_finish', {}));
+  const [fretboardFinish, setFretboardFinish] = useState<FretboardFinishId>(() =>
+    isFretboardFinishId(savedFinishPrefs.finish) ? savedFinishPrefs.finish : 'obsidian',
+  );
+  const [fretInlay, setFretInlay] = useState<FretboardInlayStyle>(() =>
+    isFretboardInlayStyle(savedFinishPrefs.inlay) ? savedFinishPrefs.inlay : 'dots',
+  );
+  const [showVoiceArcs, setShowVoiceArcs] = useState<boolean>(savedFinishPrefs.voiceArcs === true);
+  const [pluckNonce, setPluckNonce] = useState<Record<number, number>>({});
+  useEffect(() => {
+    writeStoredObject('fretlab_fretboard_finish', {
+      finish: fretboardFinish,
+      inlay: fretInlay,
+      voiceArcs: showVoiceArcs,
+    });
+  }, [fretboardFinish, fretInlay, showVoiceArcs]);
+
+  const triggerPluck = (stringIdx: number) => {
+    setPluckNonce((prev) => ({ ...prev, [stringIdx]: (prev[stringIdx] ?? 0) + 1 }));
+  };
+
+  // Playback highlights (recentKeys) vibrate their strings too.
+  useEffect(() => {
+    recentKeys.forEach((key) => {
+      const s = Number(key.split('-')[0]);
+      if (Number.isFinite(s)) triggerPluck(s);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recentKeys]);
   const loopTimerRef = useRef<(() => void) | null>(null);
   const sequenceStopRef = useRef<(() => void) | null>(null);
   useEffect(() => () => {
@@ -306,6 +376,82 @@ export const Fretboard: React.FC<FretboardProps> = ({
     return [Math.max(capo, currentWindow?.minFret ?? 0), Math.min(maxFrets, (currentWindow?.minFret ?? 0) + 5)] as const;
   }, [viewMode, cagedAutoMode, currentWindow, nextWindow, effectiveBridgeView, customRange, capo, maxFrets]);
 
+  const stringMidiMin = Math.min(...stringsMidi);
+  const stringMidiMax = Math.max(...stringsMidi);
+
+  const renderInlay = (doubleDot: boolean) => {
+    if (fretInlay === 'trapezoids') {
+      return <div className={`inlay-pearloid inlay-trapezoid ${doubleDot ? 'h-2.5 w-6' : 'h-3 w-7'}`} />;
+    }
+    if (fretInlay === 'sharkfins') {
+      return <div className={`inlay-pearloid inlay-sharkfin ${doubleDot ? 'h-3 w-5' : 'h-3.5 w-6'}`} />;
+    }
+    return (
+      <div
+        className={`${doubleDot ? 'bg-white/[0.11]' : 'bg-white/[0.08]'} h-2.5 w-2.5 rounded-full`}
+      />
+    );
+  };
+
+  /**
+   * Voice-leading arcs: guide tone (3rd/7th of the current chord) to its
+   * nearest resolution target in the next chord, on the same string.
+   * Coordinates are percentages of the neck box (open-button column ≈ 5%).
+   */
+  const voiceArcs = useMemo(() => {
+    if (!showVoiceArcs || !isPlaying || !activeChord || !nextChord) return [];
+    const guideIvs: number[] = [];
+    if (activeChord.intervals.includes(4)) guideIvs.push(4);
+    else if (activeChord.intervals.includes(3)) guideIvs.push(3);
+    if (activeChord.intervals.includes(11)) guideIvs.push(11);
+    else if (activeChord.intervals.includes(10)) guideIvs.push(10);
+    if (guideIvs.length === 0) return [];
+
+    const targetPcs = new Set(nextChord.intervals.map((iv) => mod12(nextChord.rootPc + iv)));
+    const centerFret = (activeBounds[0] + activeBounds[1]) / 2;
+    const toXY = (stringIdx: number, fret: number) => ({
+      x: 5 + ((visualFretNumbers.indexOf(fret) + 0.5) / visualFretNumbers.length) * 95,
+      y: ((orderedStringIndices.indexOf(stringIdx) + 0.5) / orderedStringIndices.length) * 100,
+    });
+
+    const arcs: { id: string; d: string; x1: number; y1: number; x2: number; y2: number }[] = [];
+    for (const guideIv of guideIvs) {
+      const guidePc = mod12(activeChord.rootPc + guideIv);
+      let best: { s: number; f: number; midi: number; dist: number } | null = null;
+      stringsMidi.forEach((openMidi, s) => {
+        for (let f = capo; f <= maxFrets; f++) {
+          if (mod12(openMidi + f) !== guidePc) continue;
+          const dist = Math.abs(f - centerFret);
+          if (!best || dist < best.dist) best = { s, f, midi: openMidi + f, dist };
+        }
+      });
+      if (!best) continue;
+      const guide = best as { s: number; f: number; midi: number };
+      let target: { f: number; dist: number } | null = null;
+      for (let f = capo; f <= maxFrets; f++) {
+        const m = stringsMidi[guide.s] + f;
+        if (!targetPcs.has(mod12(m))) continue;
+        const dist = Math.abs(m - guide.midi);
+        if (dist === 0) continue; // already resolved: no motion needed
+        if (!target || dist < target.dist || (dist === target.dist && m < guide.midi)) {
+          target = { f, dist };
+        }
+      }
+      if (!target) continue;
+      const p1 = toXY(guide.s, guide.f);
+      const p2 = toXY(guide.s, target.f);
+      arcs.push({
+        id: `${guideIv}-${guide.s}`,
+        d: `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} C ${p1.x.toFixed(2)} ${(p1.y - 16).toFixed(2)}, ${p2.x.toFixed(2)} ${(p2.y - 16).toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`,
+        x1: p1.x,
+        y1: p1.y,
+        x2: p2.x,
+        y2: p2.y,
+      });
+    }
+    return arcs;
+  }, [showVoiceArcs, isPlaying, activeChord, nextChord, stringsMidi, capo, maxFrets, orderedStringIndices, visualFretNumbers, activeBounds]);
+
   const generatedLick: LickStep[] = useMemo(
     () =>
       generateLickInWindow(
@@ -326,6 +472,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
   const handleNoteClick = (stringIdx: number, fret: number, midi: number) => {
     audioEngine.playGuitarNote(midi, 1.1, 0.42);
+    triggerPluck(stringIdx);
     const key = `${stringIdx}-${fret}`;
     setRecentKeys(new Set([key]));
     window.setTimeout(() => {
@@ -616,7 +763,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
           <button
             onClick={() => setShowMoreTools((v) => !v)}
             className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
-              showMoreTools || capo > 0 || focusMode !== 'scale' || compareScaleId !== 'none' || isRecording
+              showMoreTools || capo > 0 || focusMode !== 'scale' || compareScaleId !== 'none' || isRecording || fretboardFinish !== 'obsidian' || fretInlay !== 'dots' || showVoiceArcs
                 ? 'border-sky-400/40 bg-sky-500/10 text-sky-300'
                 : 'border-white/[0.06] text-zinc-400 hover:text-zinc-200'
             }`}
@@ -662,6 +809,43 @@ export const Fretboard: React.FC<FretboardProps> = ({
                 </option>
               ))}
             </select>
+
+            <select
+              aria-label="Fretboard finish"
+              value={fretboardFinish}
+              onChange={(e) => setFretboardFinish(e.target.value as FretboardFinishId)}
+              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none cursor-pointer"
+            >
+              {(Object.keys(FRETBOARD_FINISHES) as FretboardFinishId[]).map((id) => (
+                <option key={id} value={id}>
+                  Finish: {FRETBOARD_FINISHES[id].label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Fret inlays"
+              value={fretInlay}
+              onChange={(e) => setFretInlay(e.target.value as FretboardInlayStyle)}
+              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none cursor-pointer"
+            >
+              <option value="dots">Inlays: Dots</option>
+              <option value="trapezoids">Inlays: Trapezoids</option>
+              <option value="sharkfins">Inlays: Sharkfins</option>
+            </select>
+
+            <button
+              onClick={() => setShowVoiceArcs((v) => !v)}
+              aria-pressed={showVoiceArcs}
+              title="Show guide-tone voice-leading arcs during playback"
+              className={`rounded-lg border px-2.5 py-1 text-xs transition cursor-pointer ${
+                showVoiceArcs
+                  ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
+                  : 'border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Voice Arcs
+            </button>
 
             <select
               value={capo}
@@ -887,7 +1071,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
       <div className="overflow-x-auto px-4 py-4 bg-[#0a0a0d]">
         <div className="min-w-[940px] select-none">
           <div className="flex items-center mb-1.5">
-            <div className="w-12 shrink-0 text-[10px] font-mono text-zinc-600 text-center">OPEN</div>
+            <div className={`w-12 shrink-0 text-center font-mono text-[10px] ${fretboardFinish === 'maple' ? 'text-[#4a2c12]' : 'text-zinc-600'}`}>OPEN</div>
             <div className="flex flex-1">
               {visualFretNumbers.map((fret) => {
                 const isActiveWin =
@@ -905,10 +1089,16 @@ export const Fretboard: React.FC<FretboardProps> = ({
                       fret === 0 ? 'max-w-[50px]' : ''
                     } ${
                       capo > 0 && fret === capo
-                        ? 'text-amber-400 font-bold'
+                        ? fretboardFinish === 'maple'
+                          ? 'text-[#8a4d0f] font-bold'
+                          : 'text-amber-400 font-bold'
                         : isActiveWin
-                          ? 'text-zinc-200 font-semibold'
-                          : 'text-zinc-600'
+                          ? fretboardFinish === 'maple'
+                            ? 'text-[#2e1a08] font-bold'
+                            : 'text-zinc-200 font-semibold'
+                          : fretboardFinish === 'maple'
+                            ? 'text-[#4a2c12]'
+                            : 'text-zinc-600'
                     }`}
                   >
                     {fret === 0 ? '0' : fret}
@@ -918,7 +1108,10 @@ export const Fretboard: React.FC<FretboardProps> = ({
             </div>
           </div>
 
-          <div className="relative rounded-xl border border-white/[0.08] fretboard-ebony py-3">
+          <div
+            className="relative rounded-xl border border-white/[0.08] py-3"
+            style={{ background: FRETBOARD_FINISHES[fretboardFinish].background }}
+          >
             <div className="pointer-events-none absolute inset-0 flex pl-12">
               {visualFretNumbers.map((fret) => (
                 <div
@@ -927,11 +1120,11 @@ export const Fretboard: React.FC<FretboardProps> = ({
                     fret === 0 ? 'max-w-[50px]' : ''
                   }`}
                 >
-                  {SINGLE_DOT_FRETS.has(fret) && <div className="h-2.5 w-2.5 rounded-full bg-white/[0.08]" />}
+                  {SINGLE_DOT_FRETS.has(fret) && renderInlay(false)}
                   {DOUBLE_DOT_FRETS.has(fret) && (
-                    <div className="flex flex-col gap-12">
-                      <div className="h-2.5 w-2.5 rounded-full bg-white/[0.11]" />
-                      <div className="h-2.5 w-2.5 rounded-full bg-white/[0.11]" />
+                    <div className="flex h-3/4 flex-col items-center justify-between py-1">
+                      {renderInlay(true)}
+                      {renderInlay(true)}
                     </div>
                   )}
                   {capo > 0 && fret === capo && (
@@ -941,34 +1134,71 @@ export const Fretboard: React.FC<FretboardProps> = ({
               ))}
             </div>
 
+            {voiceArcs.length > 0 && (
+              <div className="pointer-events-none absolute inset-x-0 top-3 bottom-3 z-[5]">
+                <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  {voiceArcs.map((arc) => (
+                    <path
+                      key={arc.id}
+                      d={arc.d}
+                      fill="none"
+                      stroke="#34d399"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      vectorEffect="non-scaling-stroke"
+                      style={{ filter: 'drop-shadow(0 0 5px rgba(52,211,153,0.85))' }}
+                    />
+                  ))}
+                </svg>
+                {voiceArcs.flatMap((arc) => [
+                  <span
+                    key={`${arc.id}-from`}
+                    className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-300 shadow-[0_0_6px_rgba(52,211,153,0.9)]"
+                    style={{ left: `${arc.x1}%`, top: `${arc.y1}%` }}
+                  />,
+                  <span
+                    key={`${arc.id}-to`}
+                    className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-300 shadow-[0_0_6px_rgba(52,211,153,0.9)]"
+                    style={{ left: `${arc.x2}%`, top: `${arc.y2}%` }}
+                  />,
+                ])}
+              </div>
+            )}
+
             <div className="relative z-10 flex flex-col gap-3">
               {orderedStringIndices.map((stringIdx) => {
                 const openMidi = stringsMidi[stringIdx];
                 const soundingOpenMidi = capoStringsMidi[stringIdx];
                 const openNote = midiToNoteName(soundingOpenMidi, preferFlats);
-                const thicknessPx = Math.max(
-                  1,
-                  2.8 - (stringIdx / Math.max(1, stringsMidi.length - 1)) * 1.8
-                );
+                // Proportional gauges: wound lows read thick, highs taper thin.
+                const thicknessPx = 1 + ((stringMidiMax - openMidi) / Math.max(1, stringMidiMax - stringMidiMin)) * 2.4;
+                const woundString = thicknessPx > 2.1;
+                const stringPluckNonce = pluckNonce[stringIdx] ?? 0;
 
                 return (
                   <div key={stringIdx} className="relative flex items-center h-7">
                     <button
                       onClick={() => handleNoteClick(stringIdx, 0, soundingOpenMidi)}
-                      className="w-12 shrink-0 text-center font-mono text-[11px] font-semibold text-zinc-400 hover:text-amber-300 transition cursor-pointer"
+                      className={`w-12 shrink-0 text-center font-mono text-[11px] font-semibold transition cursor-pointer ${
+                        fretboardFinish === 'maple'
+                          ? 'text-[#3a2410] hover:text-[#1d1005]'
+                          : 'text-zinc-400 hover:text-amber-300'
+                      }`}
                     >
                       {openNote}
                     </button>
 
                     <div
-                      className="pointer-events-none absolute left-12 right-0 top-1/2 -translate-y-1/2"
+                      key={`${stringIdx}-${stringPluckNonce}`}
+                      className={`pointer-events-none absolute left-12 right-0 top-1/2 -translate-y-1/2 ${
+                        stringPluckNonce > 0 ? 'fretlab-string-pluck' : ''
+                      }`}
                       style={{
-                        height: `${thicknessPx}px`,
-                        background:
-                          stringIdx < 3
-                            ? 'linear-gradient(180deg, #a89478 0%, #6d5f4c 100%)'
-                            : 'linear-gradient(180deg, #d4d4d8 0%, #71717a 100%)',
-                        opacity: 0.65,
+                        height: `${thicknessPx.toFixed(2)}px`,
+                        background: woundString
+                          ? 'linear-gradient(180deg, #b39b78 0%, #6d5f4c 55%, #544832 100%)'
+                          : 'linear-gradient(180deg, #d4d4d8 0%, #71717a 100%)',
+                        opacity: 0.7,
                       }}
                     />
 
@@ -1014,6 +1244,14 @@ export const Fretboard: React.FC<FretboardProps> = ({
                                 ? 'max-w-[50px] border-r-[4px] border-zinc-300/75 bg-black/30'
                                 : 'border-r border-white/[0.08]'
                             }`}
+                            style={
+                              fret > 0
+                                ? {
+                                    background:
+                                      'linear-gradient(90deg, transparent 96%, rgba(255,255,255,0.13) 98.5%, rgba(0,0,0,0.38) 100%)',
+                                  }
+                                : undefined
+                            }
                           >
                             {showDot ? (
                               <button

@@ -22,6 +22,7 @@ import { audioEngine } from '../engine/audioEngine';
 import type { AmpEQState, CabinetType, PedalboardState } from '../engine/audioEngine';
 import { readStoredArray, writeStoredArray } from '../engine/storage';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
+import { StudioKnob } from './StudioKnob';
 
 interface PracticeLooperProps {
   bpm: number;
@@ -587,15 +588,20 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
                       {band.val > 0 ? `+${band.val}` : band.val} dB
                     </span>
                   </div>
-                  <input
-                    type="range"
-                    min={-12}
-                    max={12}
-                    step={1}
-                    value={band.val}
-                    onChange={(e) => updateEq({ [band.key]: Number(e.target.value) })}
-                    className="w-full accent-amber-400"
-                  />
+                  <div className="flex justify-center pt-1">
+                    <StudioKnob
+                      label={band.label}
+                      value={band.val}
+                      min={-12}
+                      max={12}
+                      step={1}
+                      defaultValue={0}
+                      formatValue={(v) => `${v > 0 ? `+${v}` : v} dB`}
+                      onChange={(v) => updateEq({ [band.key]: v })}
+                      size={54}
+                      showLabel={false}
+                    />
+                  </div>
                 </div>
               ))}
             </div>
@@ -636,25 +642,31 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {[
-                { name: 'Overdrive', color: 'border-rose-500/30', accent: 'accent-rose-400', val: fx.drive, key: 'drive' as const },
-                { name: 'Analog Chorus', color: 'border-sky-500/30', accent: 'accent-sky-400', val: fx.chorus, key: 'chorus' as const },
-                { name: 'Stereo Delay', color: 'border-emerald-500/30', accent: 'accent-emerald-400', val: fx.delayMix, key: 'delayMix' as const },
-                { name: 'Hall Reverb', color: 'border-violet-500/30', accent: 'accent-violet-400', val: fx.reverbMix, key: 'reverbMix' as const },
+                { name: 'Overdrive', color: 'border-rose-500/30', hex: '#fb7185', val: fx.drive, key: 'drive' as const },
+                { name: 'Analog Chorus', color: 'border-sky-500/30', hex: '#38bdf8', val: fx.chorus, key: 'chorus' as const },
+                { name: 'Stereo Delay', color: 'border-emerald-500/30', hex: '#34d399', val: fx.delayMix, key: 'delayMix' as const },
+                { name: 'Hall Reverb', color: 'border-violet-500/30', hex: '#a78bfa', val: fx.reverbMix, key: 'reverbMix' as const },
               ].map((pedal) => (
                 <div key={pedal.name} className={`rounded-xl border ${pedal.color} bg-zinc-950/80 p-3.5 space-y-2`}>
                   <div className="flex items-center justify-between">
                     <span className="font-display text-xs font-bold text-zinc-100">{pedal.name}</span>
                     <span className="font-mono text-xs text-zinc-400">{Math.round(pedal.val * 100)}%</span>
                   </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    value={pedal.val}
-                    onChange={(e) => updateFx({ [pedal.key]: Number(e.target.value) })}
-                    className={`w-full ${pedal.accent}`}
-                  />
+                  <div className="flex justify-center pt-1">
+                    <StudioKnob
+                      label={pedal.name}
+                      value={pedal.val}
+                      min={0}
+                      max={1}
+                      step={0.02}
+                      defaultValue={0}
+                      accent={pedal.hex}
+                      formatValue={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => updateFx({ [pedal.key]: v })}
+                      size={54}
+                      showLabel={false}
+                    />
+                  </div>
                 </div>
               ))}
             </div>
@@ -783,17 +795,20 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
                   >
                     <span className="font-mono text-zinc-200">{layer.label}</span>
                     <div className="flex items-center gap-2">
-                      <input
-                        aria-label={`${layer.label} volume`}
-                        type="range"
+                      <StudioKnob
+                        label={`${layer.label} volume`}
+                        value={layer.volume}
                         min={0}
                         max={1}
                         step={0.05}
-                        value={layer.volume}
-                        onChange={(event) => setLayers((prev) => prev.map((item) =>
-                          item.id === layer.id ? { ...item, volume: Number(event.target.value) } : item
+                        defaultValue={1}
+                        accent="#34d399"
+                        formatValue={(v) => `${Math.round(v * 100)}%`}
+                        onChange={(v) => setLayers((prev) => prev.map((item) =>
+                          item.id === layer.id ? { ...item, volume: v } : item
                         ))}
-                        className="w-20 accent-emerald-400"
+                        size={38}
+                        showLabel={false}
                       />
                       <button
                         onClick={() =>

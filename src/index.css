@@ -46,6 +46,39 @@
     linear-gradient(180deg, #16161b 0%, #111115 52%, #15151a 100%);
 }
 
+/* Live string-pluck vibration (transform-based, compositor-friendly).
+   The -50% Y base preserves the string line's vertical centering. */
+@keyframes fretlab-pluck {
+  0% { transform: translateY(-50%); }
+  22% { transform: translateY(calc(-50% - 1.6px)); }
+  45% { transform: translateY(calc(-50% + 1.3px)); }
+  65% { transform: translateY(calc(-50% - 0.7px)); }
+  82% { transform: translateY(calc(-50% + 0.3px)); }
+  100% { transform: translateY(-50%); }
+}
+
+.fretlab-string-pluck {
+  animation: fretlab-pluck 0.45s ease-out;
+}
+
+/* Pearloid fretboard inlays (pure CSS, no image assets). */
+.inlay-pearloid {
+  background: linear-gradient(135deg, #f4efe2 0%, #cfc8b4 38%, #e9e2cf 55%, #a8a28f 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.7),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.35),
+    0 1px 2px rgba(0, 0, 0, 0.45);
+  opacity: 0.92;
+}
+
+.inlay-trapezoid {
+  clip-path: polygon(18% 0, 82% 0, 100% 100%, 0 100%);
+}
+
+.inlay-sharkfin {
+  clip-path: polygon(4% 96%, 34% 10%, 52% 0%, 96% 58%, 64% 100%);
+}
+
 .song-print-sheet {
   display: none;
 }

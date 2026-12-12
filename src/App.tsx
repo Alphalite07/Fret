@@ -42,7 +42,7 @@ import {
   shouldUseFlats,
 } from './engine/theory';
 import { useUndoableState } from './hooks/useUndoableState';
-import { audioEngine } from './engine/audioEngine';
+import { audioEngine, normalizeGuitarTone } from './engine/audioEngine';
 import type { GuitarTone } from './engine/audioEngine';
 import { setMidiActionHandlers } from './engine/midi';
 import { generateQrMatrix } from './engine/qrCode';
@@ -230,9 +230,14 @@ export function App() {
     typeof savedWorkspace.masterVol === 'number' ? Math.max(0, Math.min(1, savedWorkspace.masterVol)) : 0.8
   );
   const [guitarTone, setGuitarTone] = useState<GuitarTone>(() =>
-    typeof savedWorkspace.guitarTone === 'string' ? savedWorkspace.guitarTone as GuitarTone : 'clean'
+    normalizeGuitarTone(savedWorkspace.guitarTone)
   );
   const [droneActive, setDroneActive] = useState<boolean>(false);
+
+  // Sync the (possibly restored) guitar tone into the Karplus-Strong voice.
+  useEffect(() => {
+    audioEngine.setGuitarTone(guitarTone);
+  }, [guitarTone]);
 
   // Practice Timer & Hardware MIDI / Share state
   const [practiceSeconds, setPracticeSeconds] = useState<number>(0);
@@ -551,11 +556,11 @@ export function App() {
         setMasterVol(volume);
         audioEngine.setMasterVolume(volume);
       }
-      if (typeof w.guitarTone === 'string') {
-        const tone = w.guitarTone as GuitarTone;
-        setGuitarTone(tone);
-        audioEngine.setGuitarTone(tone);
-      }
+    if (typeof w.guitarTone === 'string') {
+      const tone = normalizeGuitarTone(w.guitarTone);
+      setGuitarTone(tone);
+      audioEngine.setGuitarTone(tone);
+    }
       if (parsedBundle.libraries) {
         writeStoredArray('fretlab_saved_jams', parsedBundle.libraries.savedJams);
         writeStoredArray('fretlab_saved_songs', parsedBundle.libraries.savedSongs);
@@ -734,10 +739,10 @@ export function App() {
               aria-label="Amp character"
               className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
             >
-              <option value="clean">Amp: Clean</option>
+              <option value="acoustic">Amp: Acoustic Steel</option>
+              <option value="clean">Amp: Clean Electric</option>
               <option value="warm">Amp: Warm Jazz</option>
-              <option value="crunch">Amp: Crunch</option>
-              <option value="lead">Amp: Lead OD</option>
+              <option value="crunch">Amp: Crunch Lead</option>
             </select>
 
             <button

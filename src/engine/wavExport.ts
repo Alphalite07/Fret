@@ -1,6 +1,7 @@
 import type { SongProject } from './theory';
 import { STRUM_PATTERNS, midiToFreq, mod12, parseChordSymbol } from './theory';
 import { DRUM_GROOVES } from './audioEngine';
+import { generatePlateImpulsePcm, scheduleKarplusPluck } from './karplusStrong';
 
 export function normalizeAudioBufferInPlace(buffer: Pick<AudioBuffer, 'numberOfChannels' | 'getChannelData'>): number {
   let peak = 0;
@@ -76,8 +77,32 @@ function scheduleOfflineNote(
   reverbSend?: AudioNode
 ) {
   const freq = midiToFreq(midi);
+
+  // Guitar voices render through the same Karplus-Strong physical model as
+  // the real-time engine, so offline WAV tone matches live playback.
+  if (!isBass) {
+    scheduleKarplusPluck(ctx, dest, freq, {
+      at: t,
+      durationSec: dur,
+      volume: vol,
+      tone: 'clean-electric',
+      sendTo: reverbSend,
+    });
+    return;
+  }
+
+  // Bass: KS harmonic pluck attack over the sustained filtered sub.
+  scheduleKarplusPluck(ctx, dest, freq, {
+    at: t,
+    durationSec: Math.min(0.5, dur),
+    volume: vol * 0.5,
+    tone: 'clean-electric',
+    pickPosition: 0.3,
+    sendTo: reverbSend,
+  });
+
   const osc = ctx.createOscillator();
-  osc.type = isBass ? 'sawtooth' : 'triangle';
+  osc.type = 'sawtooth';
   osc.frequency.setValueAtTime(freq, t);
 
   const filter = ctx.createBiquadFilter();
@@ -121,28 +146,51 @@ function scheduleOfflineDrum(
     if (reverbSend) g.connect(reverbSend);
     osc.start(t);
     osc.stop(t + 0.27);
+
+    // Beater click transient (matches the real-time kit).
+    const click = ctx.createBufferSource();
+    click.buffer = noiseBuf;
+    const clickHp = ctx.createBiquadFilter();
+    clickHp.type = 'highpass';
+    clickHp.frequency.value = 2600;
+    const clickGain = ctx.createGain();
+    clickGain.gain.setValueAtTime(0.0001, t);
+    clickGain.gain.linearRampToValueAtTime(vel * 0.4, t + 0.002);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, t + 0.016);
+    click.connect(clickHp);
+    clickHp.connect(clickGain);
+    clickGain.connect(dest);
+    click.start(t);
+    click.stop(t + 0.03);
   } else if (type === 'snare') {
-    const src = ctx.createBufferSource();
-    src.buffer = noiseBuf;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 1100;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(vel * 0.35, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-    src.connect(hp);
-    hp.connect(g);
-    g.connect(dest);
-    if (reverbSend) g.connect(reverbSend);
-    src.start(t);
-    src.stop(t + 0.18);
+    const layers: { type: BiquadFilterType; freq: number; gain: number; decay: number }[] = [
+      { type: 'bandpass', freq: 1900, gain: 0.22, decay: 0.09 },
+      { type: 'highpass', freq: 1400, gain: 0.35, decay: 0.16 },
+    ];
+    for (const layer of layers) {
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = layer.type;
+      filter.frequency.value = layer.freq;
+      if (layer.type === 'bandpass') filter.Q.value = 0.9;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vel * layer.gain, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, t + layer.decay);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(dest);
+      if (reverbSend) g.connect(reverbSend);
+      src.start(t);
+      src.stop(t + layer.decay + 0.02);
+    }
   } else {
     const src = ctx.createBufferSource();
     src.buffer = noiseBuf;
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 7000;
+    hp.frequency.value = 7800;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(vel * 0.18, t + 0.003);
@@ -186,14 +234,10 @@ export async function renderSongToWavBlob(song: SongProject, stringsMidi: number
   const master = ctx.createGain();
   master.gain.value = 0.8;
   master.connect(comp);
-  const impulseLength = sampleRate * 3;
-  const impulse = ctx.createBuffer(2, impulseLength, sampleRate);
-  for (let channel = 0; channel < impulse.numberOfChannels; channel++) {
-    const data = impulse.getChannelData(channel);
-    for (let i = 0; i < data.length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3.2);
-    }
-  }
+  const plate = generatePlateImpulsePcm(sampleRate, 3, 3.2);
+  const impulse = ctx.createBuffer(2, plate.left.length, sampleRate);
+  impulse.copyToChannel(plate.left, 0);
+  impulse.copyToChannel(plate.right, 1);
   const convolver = ctx.createConvolver();
   convolver.buffer = impulse;
   const reverbWet = ctx.createGain();

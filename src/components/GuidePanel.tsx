@@ -77,8 +77,11 @@ export const GuidePanel: React.FC = () => {
           </div>
           <ul className="space-y-1 text-zinc-300 font-mono">
             <li>Space — Play / Stop backing track</li>
-            <li>[ / ] — Previous / Next CAGED shape</li>
+            <li>M — Metronome · T — Tap tempo</li>
+            <li>[ / ] — BPM −5 / +5</li>
+            <li>1–9, 0 — Jump to studio rooms</li>
             <li>← / → — Jump Prev / Next chord bar</li>
+            <li>Ctrl/Cmd+K — Command palette · ? — This shortcut list</li>
           </ul>
         </div>
       </div>

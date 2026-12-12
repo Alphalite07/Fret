@@ -69,8 +69,21 @@
     visibility: hidden !important;
   }
 
+  /* Outside Song Maker there is no lead sheet in the DOM: show the room
+     cards (light-styled below) instead of printing a blank page. */
+  body:not(:has(.song-print-sheet)) * {
+    visibility: visible !important;
+  }
+
+  /* Fullscreen overlays (command palette, share, MIDI Learn, shortcuts,
+     Stage Mode) never print. */
+  .fixed.inset-0 {
+    display: none !important;
+  }
+
   aside,
   header,
+  nav,
   .no-print {
     display: none !important;
   }

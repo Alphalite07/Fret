@@ -904,6 +904,8 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
             <div key={ch.label} className="flex items-center gap-3">
               <button
                 onClick={ch.toggleMute}
+                aria-pressed={ch.muted}
+                title={`${ch.label} ${ch.muted ? 'muted' : 'unmuted'}`}
                 className={`w-14 shrink-0 rounded-md px-2 py-1 text-[11px] font-medium border transition cursor-pointer ${
                   ch.muted
                     ? 'border-rose-500/30 bg-rose-500/10 text-rose-300 line-through'

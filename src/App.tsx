@@ -573,7 +573,14 @@ export function App() {
         return;
       }
       if (e.altKey || e.ctrlKey || e.metaKey) return;
+      // Modals own the keyboard while open (Esc/backdrop close); transport
+      // keys must not fire behind them. Stage Mode intentionally allows
+      // Space so performers can start/stop playback live.
+      if (commandPaletteOpen || shareModalUrl !== null || midiLearnOpen || shortcutsOpen) return;
       if (e.code === 'Space') {
+        // Let a focused button receive its native Space activation instead
+        // of hijacking the keystroke for global play/pause.
+        if (target?.tagName === 'BUTTON') return;
         e.preventDefault();
         audioEngine.ensureContext();
         setIsPlaying((p) => !p);
@@ -598,7 +605,17 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cagedWindows.length, bars.length, handleTapTempo]);
+  }, [cagedWindows.length, bars.length, handleTapTempo, commandPaletteOpen, shareModalUrl, midiLearnOpen, shortcutsOpen]);
+
+  // Share modal dismissal via Esc (backdrop click is wired on the modal itself)
+  useEffect(() => {
+    if (!shareModalUrl) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShareModalUrl(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [shareModalUrl]);
 
   const formattedTime = `${String(Math.floor(practiceSeconds / 60)).padStart(2, '0')}:${String(
     practiceSeconds % 60
@@ -690,6 +707,7 @@ export function App() {
                 audioEngine.setGuitarTone(t);
               }}
               title="Amp Character"
+              aria-label="Amp character"
               className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
             >
               <option value="clean">Amp: Clean</option>
@@ -700,6 +718,7 @@ export function App() {
 
             <button
               onClick={handleToggleDrone}
+              aria-pressed={droneActive}
               title="Sustained Root + 5th Modal Drone"
               className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                 droneActive
@@ -717,6 +736,7 @@ export function App() {
                 if (found) handleSelectTuningPreset(found);
               }}
               title="Instrument & Tuning"
+              aria-label="Instrument tuning"
               className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none cursor-pointer max-w-[195px]"
             >
               {(['Standard & Drop', 'Open & Folk', 'Low / Extended', 'Other Instruments'] as const).map(
@@ -830,6 +850,7 @@ export function App() {
                 setShareModalUrl(nextUrl);
               }}
               title="Share QR Code & URL Preset"
+              aria-label="Share jam session QR code"
               className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
             >
               {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}
@@ -839,6 +860,7 @@ export function App() {
             <button
               onClick={() => window.print()}
               title="Print current view or Save as PDF Sheet"
+              aria-label="Print or save as PDF"
               className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
             >
               <Printer className="h-3.5 w-3.5 text-zinc-400" />
@@ -849,6 +871,7 @@ export function App() {
               <Volume2 className="h-3.5 w-3.5 text-zinc-400" />
               <input
                 type="range"
+                aria-label="Master volume"
                 min={0}
                 max={1}
                 step={0.05}
@@ -941,6 +964,7 @@ export function App() {
 
               <div className="flex flex-wrap items-center gap-3">
                 <select
+                  aria-label="Scale"
                   value={scaleId}
                   onChange={(e) => setScaleId(e.target.value)}
                   className="rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-zinc-100 focus:border-amber-500/60 focus:outline-none cursor-pointer"
@@ -1176,7 +1200,7 @@ export function App() {
                   if (event.key === 'Escape') setCommandPaletteOpen(false);
                   if (event.key === 'Enter') {
                     const match = STUDIO_NAV.find((item) =>
-                      item.label.toLowerCase().includes(commandQuery.trim().toLowerCase())
+                      `${item.label} ${item.subtitle}`.toLowerCase().includes(commandQuery.trim().toLowerCase())
                     );
                     if (match) setRoom(match.id);
                     setCommandPaletteOpen(false);
@@ -1189,7 +1213,7 @@ export function App() {
             <div className="max-h-80 overflow-y-auto p-2">
               {STUDIO_NAV.filter((item) =>
                 `${item.label} ${item.subtitle}`.toLowerCase().includes(commandQuery.trim().toLowerCase())
-              ).map((item, index) => {
+              ).map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
@@ -1204,7 +1228,7 @@ export function App() {
                     <Icon className="h-4 w-4 text-amber-400" />
                     <span className="flex-1">{item.label}</span>
                     <kbd className="rounded border border-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
-                      {index === 9 ? '0' : index + 1}
+                      {STUDIO_NAV.indexOf(item) === 9 ? '0' : STUDIO_NAV.indexOf(item) + 1}
                     </kbd>
                   </button>
                 );
@@ -1212,7 +1236,10 @@ export function App() {
               {commandQuery.trim() && (
                 <button
                   type="button"
-                  onClick={handleExportProject}
+                  onClick={() => {
+                    setCommandPaletteOpen(false);
+                    handleExportProject();
+                  }}
                   className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-zinc-300 hover:bg-white/[0.05]"
                 >
                   <Copy className="h-4 w-4 text-sky-400" />
@@ -1229,8 +1256,14 @@ export function App() {
         const matrix = generateQrMatrix(shareModalUrl);
         const dim = matrix.length;
         return (
-          <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-            <div className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#0f1014] p-5 shadow-2xl space-y-4">
+          <div className="no-print fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" onMouseDown={() => setShareModalUrl(null)}>
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Share jam session"
+              className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#0f1014] p-5 shadow-2xl space-y-4"
+              onMouseDown={(event) => event.stopPropagation()}
+            >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <QrCode className="h-4 w-4 text-amber-400" />
@@ -1240,6 +1273,7 @@ export function App() {
                 </div>
                 <button
                   onClick={() => setShareModalUrl(null)}
+                  aria-label="Close share dialog"
                   className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer"
                 >
                   <X className="h-4 w-4" />

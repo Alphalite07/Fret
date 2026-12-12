@@ -592,6 +592,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
           <button
             onClick={onToggleChordSkeleton}
+            aria-pressed={showChordSkeleton}
             className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
               showChordSkeleton
                 ? 'border-white/25 bg-white/[0.08] text-white'

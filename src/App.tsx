@@ -112,40 +112,31 @@ function parseInitialShareHash(): {
   return {};
 }
 
-/** FretLab brand mark — mirrors public/favicon.svg: obsidian tile, amber-gold guitar pick, bold dark "F" + root dot. Gradient IDs are per-instance (useId) so multiple marks never collide. */
+/** FretLab brand mark — mirrors public/favicon.svg: jet-black tile, single solid-gold 351 pick. Gradient ID is per-instance (useId) so multiple marks never collide. */
 function FretLabMark({ className = 'h-8 w-8' }: { className?: string }) {
   const uid = useId().replace(/:/g, '');
-  const tileId = `fl-tile-${uid}`;
-  const pickId = `fl-pick-${uid}`;
-  const shadowId = `fl-shadow-${uid}`;
+  const goldId = `fl-gold-${uid}`;
   const pickPath =
     'M18 10C24 8.6 40 8.6 46 10C53 12.2 55.2 18 54 26C52.2 38.5 42.2 48.8 32 55.2C21.8 48.8 11.8 38.5 10 26C8.8 18 11 12.2 18 10Z';
   return (
     <svg viewBox="0 0 64 64" className={className} role="img" aria-label="FretLab Ultimate">
       <defs>
-        <linearGradient id={tileId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#1e232d" />
-          <stop offset="1" stopColor="#090b10" />
+        <linearGradient id={goldId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#fff1b8" />
+          <stop offset="0.55" stopColor="#f5c451" />
+          <stop offset="1" stopColor="#b88214" />
         </linearGradient>
-        <linearGradient id={pickId} x1="0" y1="0" x2="0.6" y2="1">
-          <stop offset="0" stopColor="#fde68a" />
-          <stop offset="0.55" stopColor="#f59e0b" />
-          <stop offset="1" stopColor="#d97706" />
-        </linearGradient>
-        <filter id={shadowId} x="-20%" y="-20%" width="140%" height="160%">
-          <feGaussianBlur stdDeviation="1.1" />
-        </filter>
       </defs>
-      <rect x="2" y="2" width="60" height="60" rx="15" fill={`url(#${tileId})`} />
-      <rect x="2.5" y="2.5" width="59" height="59" rx="14.5" fill="none" stroke="#ffffff" strokeOpacity="0.08" strokeWidth="1" />
-      <path d={pickPath} fill="#000000" opacity="0.38" transform="translate(0 2.2)" filter={`url(#${shadowId})`} />
-      <path d={pickPath} fill={`url(#${pickId})`} />
-      <g fill="#0d1117">
-        <rect x="25" y="16.5" width="5.5" height="18" rx="1.6" />
-        <rect x="25" y="16.5" width="15" height="5.5" rx="1.6" />
-        <rect x="25" y="25" width="11.5" height="5.5" rx="1.6" />
-        <circle cx="40.8" cy="27.75" r="3.3" />
-      </g>
+      <rect x="2" y="2" width="60" height="60" rx="14" fill="#050507" />
+      <path d={pickPath} fill={`url(#${goldId})`} />
+      <path
+        d={pickPath}
+        fill="none"
+        stroke="#fffadc"
+        strokeOpacity="0.35"
+        strokeWidth="1"
+        transform="translate(32 32) scale(0.9) translate(-32 -32)"
+      />
     </svg>
   );
 }

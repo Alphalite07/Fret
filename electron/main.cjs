@@ -44,7 +44,8 @@ function createWindow() {
     minHeight: MIN_HEIGHT,
     backgroundColor: '#09090b',
     autoHideMenuBar: true,
-    title: 'FretLab Ultimate - Guitar Theory, CAGED, Backing Studio & Tuner',
+    title: 'FretLab Ultimate — Guitar Workstation',
+    icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
       // No preload bridge and no IPC surface: the renderer runs fully sandboxed
       // with context isolation, so there is nothing privileged to expose.

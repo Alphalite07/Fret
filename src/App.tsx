@@ -6,7 +6,6 @@ import {
   Copy,
   Disc3,
   FileMusic,
-  Guitar,
   HelpCircle,
   Keyboard,
   Layers,
@@ -111,6 +110,32 @@ function parseInitialShareHash(): {
     // ignore malformed URL hashes
   }
   return {};
+}
+
+/** FretLab brand mark — mirrors public/favicon.svg (dark studio tile, fretboard, amber root dot). */
+function FretLabMark({ className = 'h-8 w-8' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} role="img" aria-label="FretLab Ultimate">
+      <rect x="2" y="2" width="60" height="60" rx="14" fill="#0d1117" />
+      <rect x="3" y="3" width="58" height="58" rx="13" fill="none" stroke="#f59e0b" strokeOpacity="0.45" strokeWidth="1.5" />
+      <rect x="20" y="9" width="24" height="46" rx="4" fill="#1b1f27" />
+      <g stroke="#454c59" strokeWidth="2">
+        <line x1="20" y1="19" x2="44" y2="19" />
+        <line x1="20" y1="28" x2="44" y2="28" />
+        <line x1="20" y1="37" x2="44" y2="37" />
+        <line x1="20" y1="46" x2="44" y2="46" />
+      </g>
+      <line x1="20" y1="11.5" x2="44" y2="11.5" stroke="#e4e4e7" strokeWidth="3" />
+      <g stroke="#c9ced6" strokeWidth="1.8" strokeLinecap="round">
+        <line x1="25" y1="12" x2="25" y2="53" />
+        <line x1="31" y1="12" x2="31" y2="53" />
+        <line x1="37" y1="12" x2="37" y2="53" />
+        <line x1="43" y1="12" x2="43" y2="53" />
+      </g>
+      <circle cx="31" cy="32.5" r="7" fill="#f59e0b" opacity="0.22" />
+      <circle cx="31" cy="32.5" r="5.5" fill="#f59e0b" stroke="#10b981" strokeWidth="1.6" />
+    </svg>
+  );
 }
 
 export function App() {
@@ -631,9 +656,7 @@ export function App() {
         <div className="space-y-6">
           {/* Brand */}
           <div className="flex items-center gap-2.5 px-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-950">
-              <Guitar className="h-4 w-4" />
-            </div>
+            <FretLabMark className="h-8 w-8 shrink-0" />
             <div>
               <div className="font-display text-sm font-bold tracking-tight text-white">FretLab</div>
               <div className="text-[10px] text-zinc-500">Ultimate Studio</div>
@@ -686,9 +709,7 @@ export function App() {
         <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#07080a]/90 backdrop-blur-md px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           {/* Mobile Brand + Active Room Title */}
           <div className="flex items-center gap-3">
-            <div className="lg:hidden flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-950">
-              <Guitar className="h-4 w-4" />
-            </div>
+            <FretLabMark className="h-8 w-8 shrink-0 lg:hidden" />
             <div>
               <h1 className="font-display text-sm font-bold text-white leading-tight">
                 {activeRoomMeta.label}

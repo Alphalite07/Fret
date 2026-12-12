@@ -48,7 +48,17 @@ import type { GuitarTone } from './engine/audioEngine';
 import { setMidiActionHandlers } from './engine/midi';
 import { generateQrMatrix } from './engine/qrCode';
 import { RoomErrorBoundary } from './components/RoomErrorBoundary';
-import { readStoredObject, writeStoredObject } from './engine/storage';
+import {
+  buildWorkspaceBundle,
+  isSavedJam,
+  isSavedSong,
+  isSupportedStringsMidi,
+  parseWorkspaceBundle,
+  readStoredArray,
+  readStoredObject,
+  writeStoredArray,
+  writeStoredObject,
+} from './engine/storage';
 import { MidiLearnModal } from './components/MidiLearnModal';
 import { StageMode } from './components/StageMode';
 import { ShortcutsCheatSheet } from './components/ShortcutsCheatSheet';
@@ -101,13 +111,6 @@ function parseInitialShareHash(): {
     // ignore malformed URL hashes
   }
   return {};
-}
-
-function isSupportedStringsMidi(value: unknown): value is number[] {
-  return Array.isArray(value) &&
-    value.length >= 4 &&
-    value.length <= 8 &&
-    value.every((midi) => typeof midi === 'number' && Number.isFinite(midi) && midi >= 0 && midi <= 127);
 }
 
 export function App() {
@@ -432,11 +435,8 @@ export function App() {
   };
 
   const handleExportProject = useCallback(() => {
-    const bundle = {
-      format: 'fretlab-project',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      workspace: {
+    const bundle = buildWorkspaceBundle(
+      {
         rootPc,
         scaleId,
         selectedTuningId,
@@ -455,7 +455,12 @@ export function App() {
         masterVol,
         guitarTone,
       },
-    };
+      {
+        savedJams: readStoredArray('fretlab_saved_jams', isSavedJam),
+        savedSongs: readStoredArray('fretlab_saved_songs', isSavedSong),
+        masteredKeys: readStoredArray('fretlab_mastered_keys', (value): value is string => typeof value === 'string'),
+      },
+    );
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -485,15 +490,11 @@ export function App() {
 
   const handleImportProject = async (file: File) => {
     try {
-      const parsed = JSON.parse(await file.text()) as {
-        format?: string;
-        version?: number;
-        workspace?: Record<string, unknown>;
-      };
-      if (parsed.format !== 'fretlab-project' || parsed.version !== 1 || !parsed.workspace) {
+      const parsedBundle = parseWorkspaceBundle(JSON.parse(await file.text()));
+      if (!parsedBundle) {
         throw new Error('This is not a supported FretLab project bundle.');
       }
-      const w = parsed.workspace;
+      const w = parsedBundle.workspace;
       if (typeof w.rootPc === 'number') setRootPc(mod12(w.rootPc));
       if (typeof w.scaleId === 'string') setScaleId(w.scaleId);
       if (typeof w.selectedTuningId === 'string') setSelectedTuningId(w.selectedTuningId);
@@ -526,6 +527,11 @@ export function App() {
         const tone = w.guitarTone as GuitarTone;
         setGuitarTone(tone);
         audioEngine.setGuitarTone(tone);
+      }
+      if (parsedBundle.libraries) {
+        writeStoredArray('fretlab_saved_jams', parsedBundle.libraries.savedJams);
+        writeStoredArray('fretlab_saved_songs', parsedBundle.libraries.savedSongs);
+        writeStoredArray('fretlab_mastered_keys', parsedBundle.libraries.masteredKeys);
       }
       setCommandPaletteOpen(false);
     } catch (error) {

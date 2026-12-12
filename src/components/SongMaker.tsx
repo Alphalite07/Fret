@@ -48,7 +48,7 @@ import {
 import { DRUM_GROOVES, audioEngine } from '../engine/audioEngine';
 import { buildSongMidiBlob } from '../engine/midiExport';
 import { renderSongToWavBlob } from '../engine/wavExport';
-import { isRecordValue, readStoredArray, writeStoredArray } from '../engine/storage';
+import { isSavedSong, readStoredArray, writeStoredArray } from '../engine/storage';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 import { useUndoableState } from '../hooks/useUndoableState';
 import { SpeedTrainer } from './SpeedTrainer';
@@ -94,12 +94,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
   }));
   const [selectedSectionId, setSelectedSectionId] = useState<string>(SONG_BLUEPRINTS[0].sections[0].id);
   const [savedSongs, setSavedSongs] = useState<SongProject[]>(() =>
-    readStoredArray('fretlab_saved_songs', (value): value is SongProject =>
-      isRecordValue(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
-      typeof value.bpm === 'number' && Array.isArray(value.sections) &&
-      value.sections.every((section) => isRecordValue(section) && Array.isArray(section.chords) &&
-        section.chords.every((chord) => typeof chord === 'string'))
-    )
+    readStoredArray('fretlab_saved_songs', isSavedSong)
   );
 
   const [isPlayingSong, setIsPlayingSong] = useState(false);

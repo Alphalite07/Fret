@@ -89,15 +89,15 @@ flowchart TD
 
 | Room | Focus | Key Capabilities & Outputs |
 | :--- | :--- | :--- |
-| **1. Fretboard & Jam** | Soloing & Grooves | Interactive 24-fret neck, 6 CAGED auto-switch modes, 12 lick generators (`Pick & Fingers`), Hooktheory chord timeline, Improvis.io scale analyzer, `Trade 4s`, 7 drum grooves, selectable band voices, offline `.WAV` export |
+| **1. Fretboard & Jam** | Soloing & Grooves | Interactive 24-fret neck, 6 CAGED auto-switch modes, 12 lick generators (`Pick & Fingers`), Hooktheory chord timeline, Improvis.io scale analyzer, `Trade 4s`, **Speed Trainer** (auto-ramp BPM per loop), 7 drum grooves, selectable band voices, offline `.WAV` export |
 | **2. Live Sound AI** | Real-Time Listening | Live dual Note/Chord detector, 16-fret live highlight map, Auto Progression Capturer, `Sound / Hum → TAB`, `Clap / Tap → BPM`, Call & Harmony Echo, Target Pitch Match trainer |
-| **3. Song Maker** | Full Composition | `Intro / Verse / Pre-Chorus / Chorus / Bridge / Solo / Outro` blocks, Smart Next-Chord Suggester, Reharm (`Jazz / Neo-Soul / Rock`), interactive Strum & Pick patterns, per-section 8-step Riff Sequencer, Lyrics & Rhyme Finder, `.TXT`, `.MID`, `.WAV`, clean **Print PDF** |
+| **3. Song Maker** | Full Composition | `Intro / Verse / Pre-Chorus / Chorus / Bridge / Solo / Outro` blocks, Smart Next-Chord Suggester, Reharm (`Jazz / Neo-Soul / Rock`), interactive Strum & Pick patterns, per-section 8-step Riff Sequencer, Lyrics & Rhyme Finder, **Speed Trainer**, `.TXT`, `.MID`, `.WAV`, printable **Songbook Lead Sheet / PDF** (title, key, tempo, capo, chord grid, strum pattern, lyrics) |
 | **4. TAB Studio** | Riff Authoring | 16/32-step multitrack guitar TAB across `4–8` strings, Fret brush (`0–22`), techniques (`h p / b ~ x`), scale riff generator, live loop playback, ASCII export |
 | **5. Scale & Key Finder** | Discovery & Audio Study | Reverse fret-click chord & scale ID, Hum-to-Key mic recorder, **Audio Track Transcriber** (`0.5x–1.25x` pitch-preserved slowdown, waveform seek, `A–B` loop, FFT chords), Note Memory Drill, Arpeggio Machine |
 | **6. Looper & Practice** | Tone, Loops & Timing | **Live Guitar Amp Sim** (`3-Band EQ` + `Clean Twin / Vintage 4x12 / Acoustic` Cab + OD/Chorus/Delay/Reverb), `1/2/4`-bar quantized Audio Looper, Ghost Metronome (`3+1` / `2+2`), Chord-Change Sight Trainer, 12-Key Mastery tracker |
 | **7. Theory & Modes** | Harmony & Reading | Open / Barre / **Drop-2** / **Shell (`1-3-7`)** / Triad chord fingerings, interactive Circle of Fifths, Modes Brightness Spectrum + Modal Drone, CAGED Atlas, 2-Octave Piano Sync, **Treble-Clef Sight Reading (`8vb`)**, Ear & Neck Quizzes |
 | **8. Tuner & Rig** | Intonation & Setup | Real-time autocorrelation tuner (`±5¢` zone), `A4` calibration (`432 / 440 / 444 Hz`), `20+` presets (`6/7/8-string Guitar`, `Baritone`, `4/5-string Bass`, `Ukulele`, `Mandolin`) & per-string peg customization |
-| **9. Global Studio Bar** | Session & Sharing | Amp tone character (`Clean / Warm / Crunch / Lead OD`), Root+5th Modal Drone, Capo (`0–11`), WebMIDI hardware monitor, **Offline SVG QR Code** preset sharing (`#jam=...`), **Print / Save PDF** |
+| **9. Global Studio Bar** | Session & Sharing | Amp tone character (`Clean / Warm / Crunch / Lead OD`), Root+5th Modal Drone, **Capo (`0–12`)**, **Left-handed mirror**, **String-order flip**, WebMIDI live note monitor + **MIDI Learn** (map CC/note → transport actions), fullscreen **Stage Mode** (giant current/next chord + tempo), **Portable `.fretlab.json` projects** (workspace + saved jams/songs/mastered keys), **Offline SVG QR Code** preset sharing (`#jam=...`), **Print / Save PDF**, Shortcuts cheat sheet (`?`) |
 | **10. Field Manual** | Built-in Docs | In-app quick reference card deck inside the workspace |
 
 ---
@@ -158,6 +158,11 @@ E Key:  [=== E-Shape ===]
 - **Selectable Band Voices:** Swap comping instruments (`Clean Guitar`, `Acoustic Steel`, `Rhodes EP`, `Rock Power 5ths`) and bass (`Fingered`, `Picked`, `Synth Sub`) across `4/4`, `3/4`, `5/4`, `6/8`, `7/8`, and `12/8` grooves with Swing %, Count-In, and Auto Speed Ramp.
 - **Song Maker Studio:** Chain `Intro → Verse → Pre-Chorus → Chorus → Bridge → Solo → Outro`, get **Diatonic / Borrowed / Secondary Dominant / Slash Bass** next-chord suggestions, write lyrics with live syllable counters & offline **Rhyme Finder**, and export `.TXT`, multi-track **`.MID`**, offline **`OfflineAudioContext` `.WAV`**, or **Print-Ready PDF Sheets**.
 - **Offline QR Sharing:** Generates Reed-Solomon SVG QR codes right in the browser (`src/engine/qrCode.ts`) encoding your exact key, scale, tuning, BPM, and chords via `#jam=...`.
+- **Speed Trainer:** Progressive practice ramp in Fretboard & Jam and Song Maker — set start/target BPM, step size, and loops-per-ramp; the studio BPM advances each loop until target, holds, then restarts (pure progression math in `src/engine/speedTrainerMath.ts`, unit-tested).
+- **Web MIDI Learn & Stage Mode:** Plug in any Web MIDI controller, click **MIDI** in the top bar, and learn-map CC/note messages to transport actions (play/pause, looper record/overdub, next/prev section, tap tempo). **Stage Mode** expands to a fullscreen, glanceable current/next chord + tempo display (`Esc` to exit) — safe-area aware on mobile.
+- **Capo / Left-handed / String Flip:** Global capo `0–12` (relative fret shapes, sounding pitches everywhere), left-handed neck mirroring, and low-string/high-string display flip — all persisted in the workspace and included in portable projects.
+- **Portable Projects (`.fretlab.json`):** Export/Import one JSON bundle containing the full workspace **plus room libraries** (saved jams, saved songs, mastered keys), schema-validated on import (`src/engine/storage.ts`); legacy bundles without libraries import safely without wiping existing data.
+- **Printable Songbook:** Song Maker's **Lead Sheet / PDF** prints a clean songbook page (title, key, tempo, capo, per-section chord grid, strum pattern, lyrics) via print-only styles.
 
 ---
 
@@ -167,11 +172,13 @@ E Key:  [=== E-Shape ===]
 | :---: | :--- |
 | <kbd>Space</kbd> | Play / Stop backing track |
 | <kbd>Ctrl/Cmd+K</kbd> | Open command palette |
-| <kbd>M</kbd> | Play / Stop transport |
-| <kbd>T</kbd> | Open Looper & Practice |
+| <kbd>M</kbd> | Metronome toggle |
+| <kbd>T</kbd> | Tap tempo |
 | <kbd>[</kbd> / <kbd>]</kbd> | BPM −5 / +5 |
 | <kbd>1–9,0</kbd> | Jump to Studio Rooms |
 | <kbd>←</kbd> / <kbd>→</kbd> | Jump Previous / Next chord bar |
+| <kbd>?</kbd> | Open Shortcuts cheat sheet |
+| <kbd>Ctrl/Cmd+Z</kbd> / <kbd>Ctrl/Cmd+Shift+Z</kbd> | Undo / Redo (Song Maker, TAB Studio, jam timeline) |
 
 ---
 
@@ -185,6 +192,20 @@ See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for step-by-step practice workflows
 | **Single-File Offline HTML** | `npm run build:html` | `release/FretLab-Standalone.html` (double-click to run offline) |
 | **Windows Portable Desktop** | `npm run build:exe` | `release/FretLab-Ultimate-Portable.exe` (Electron portable build) |
 | **Android APK (Capacitor)** | `npm run cap:sync` | Syncs `android/` project (`./gradlew assembleDebug` or GitHub Actions CI) |
+
+### Release Verification (v1.0)
+
+Every CI job (HTML / Windows EXE / Android APK) runs the full gate set before packaging. Locally:
+
+```bash
+npx tsc -b --pretty false   # 0 errors
+npm run lint                # 0 errors, 0 warnings (oxlint)
+npm test                    # 58 tests: engine 8 · theory 24 · DSP 13 (synthesized PCM: NSDF ±2¢, 8192-pt FFT chromagram, click-train BPM) · exporter/MIDI/persistence 13
+npm run build               # web build clean
+npm run build:html          # single-file offline HTML, zero external asset references
+```
+
+See [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md) for the closed-out v1.0 audit (0 open gaps).
 
 <details>
 <summary><strong>Automated GitHub Actions CI & Android Local Build Commands</strong></summary>

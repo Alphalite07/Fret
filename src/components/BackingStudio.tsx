@@ -31,7 +31,7 @@ import {
 import { DRUM_GROOVES, audioEngine } from '../engine/audioEngine';
 import type { BassVoice, ChordVoice, DrumGroove } from '../engine/audioEngine';
 import { renderSongToWavBlob } from '../engine/wavExport';
-import { isRecordValue, readStoredArray, writeStoredArray } from '../engine/storage';
+import { isSavedJam, readStoredArray, writeStoredArray } from '../engine/storage';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 import { SpeedTrainer } from './SpeedTrainer';
 
@@ -102,11 +102,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   const [newChordInput, setNewChordInput] = useState('Am7');
   const [quickProgressText, setQuickProgressText] = useState('');
   const [savedJams, setSavedJams] = useState<ProgressionPreset[]>(() =>
-    readStoredArray('fretlab_saved_jams', (value): value is ProgressionPreset =>
-      isRecordValue(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
-      typeof value.bpm === 'number' && Array.isArray(value.bars) &&
-      value.bars.every((bar) => isRecordValue(bar) && typeof bar.chord === 'string' && typeof bar.beats === 'number')
-    )
+    readStoredArray('fretlab_saved_jams', isSavedJam)
   );
   const tapTimesRef = useRef<number[]>([]);
 

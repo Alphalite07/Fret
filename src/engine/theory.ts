@@ -560,7 +560,7 @@ export function getCagedWindows(
         { stringOffset: 2, fret: isMinorScale ? a - 2 : a - 1, interval: isMinorScale ? 3 : 4 },
         { stringOffset: 3, fret: a - 3, interval: 7 },
         { stringOffset: 4, fret: a - 2, interval: 0 },
-        { stringOffset: 5, fret: isMinorScale ? a - 3 : a - 3, interval: isMinorScale ? 3 : 4 },
+        { stringOffset: 5, fret: isMinorScale ? a - 4 : a - 3, interval: isMinorScale ? 3 : 4 },
       ],
     },
     {
@@ -590,7 +590,7 @@ export function getCagedWindows(
         { stringOffset: 1, fret: isMinorScale ? a - 2 : a - 1, interval: isMinorScale ? 3 : 4 },
         { stringOffset: 2, fret: a - 3, interval: 7 },
         { stringOffset: 3, fret: a - 3, interval: 0 },
-        { stringOffset: 4, fret: isMinorScale ? a - 2 : a - 3, interval: isMinorScale ? 7 : 4 },
+        { stringOffset: 4, fret: isMinorScale ? a : a - 3, interval: isMinorScale ? 7 : 4 },
         { stringOffset: 5, fret: a, interval: 0 },
       ],
     },

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Play, Pause, Square, RefreshCw } from 'lucide-react';
+import { advanceSpeedTrainer } from '../engine/speedTrainerMath';
 
 interface SpeedTrainerProps {
   bpm: number;
@@ -45,37 +46,23 @@ export const SpeedTrainer: React.FC<SpeedTrainerProps> = ({
   const rampReachedRef = useRef(false);
 
   const tick = useCallback(() => {
-    const { start, target, step, interval } = config;
-    const prevBpm = Math.min(300, Math.max(30, start + step * countRef.current));
+    const next = advanceSpeedTrainer(
+      { count: countRef.current, completed: completedRef.current, bpm: currentRef.current },
+      config,
+    );
 
-    let nextCount = countRef.current + 1;
-    let nextBpm = Math.min(300, Math.max(30, start + step * nextCount));
-    if (nextBpm > target) nextBpm = target;
+    countRef.current = next.count;
+    completedRef.current = next.completed;
+    currentRef.current = next.bpm;
+    rampReachedRef.current = next.justReached;
 
-    const justReached = prevBpm < target && nextBpm >= target;
+    setLoopCount(next.count);
+    setCompletedLoops(next.completed);
+    setCurrentBpm(next.bpm);
 
-    let nextCompleted = completedRef.current;
-    if (justReached) {
-      nextCompleted = completedRef.current + 1;
-      if (nextCompleted >= interval) {
-        nextCompleted = 0;
-        nextCount = 0;
-        nextBpm = start;
-      }
-    }
-
-    countRef.current = nextCount;
-    completedRef.current = nextCompleted;
-    currentRef.current = nextBpm;
-    rampReachedRef.current = justReached;
-
-    setLoopCount(nextCount);
-    setCompletedLoops(nextCompleted);
-    setCurrentBpm(nextBpm);
-
-    if (lastBpmRef.current !== nextBpm) {
-      lastBpmRef.current = nextBpm;
-      onChangeBpm(nextBpm);
+    if (lastBpmRef.current !== next.bpm) {
+      lastBpmRef.current = next.bpm;
+      onChangeBpm(next.bpm);
     }
   }, [config, onChangeBpm]);
 

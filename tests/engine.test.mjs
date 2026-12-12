@@ -17,6 +17,8 @@ import {
   generatePlateImpulsePcm,
   getKarplusPcm,
 } from '../src/engine/karplusStrong.ts';
+import { timeStretchPcmAsync } from '../src/engine/audioStretch.ts';
+import { analyzeTrackPcm } from '../src/engine/trackAnalyzer.ts';
 import { buildSongMidiBlob } from '../src/engine/midiExport.ts';
 import { ChordStabilityVoter, PitchStabilizer, median } from '../src/engine/audioDsp.ts';
 import { encodeWavFromAudioBuffer, normalizeAudioBufferInPlace } from '../src/engine/wavExport.ts';
@@ -250,4 +252,143 @@ test('legacy guitar tones normalize into the Karplus-Strong preset set', () => {
   assert.equal(normalizeGuitarTone('overdrive-9000'), 'clean');
   assert.equal(normalizeGuitarTone(undefined), 'clean');
   assert.equal(normalizeGuitarTone(42), 'clean');
+});
+
+/* ------------------------------------------------------------------ */
+/* WSOLA slowdowner: time-stretch + pitch-shift                        */
+/* ------------------------------------------------------------------ */
+
+function sinePcm(freq, sec, sampleRate = 44100, amp = 0.5) {
+  const buf = new Float32Array(Math.floor(sec * sampleRate));
+  for (let i = 0; i < buf.length; i++) buf[i] = amp * Math.sin((2 * Math.PI * freq * i) / sampleRate);
+  return buf;
+}
+
+test('WSOLA time-stretch hits 50% and 125% duration targets with pitch preserved', async () => {
+  const sr = 44100;
+  const input = sinePcm(220, 1, sr);
+
+  const slowed = await timeStretchPcmAsync([input], { speed: 0.5 });
+  assert.equal(slowed.length, 1);
+  assert.ok(Math.abs(slowed[0].length / input.length - 2) < 0.06, `50% -> ${(slowed[0].length / input.length).toFixed(3)}x`);
+  assert.ok(slowed[0].every(Number.isFinite));
+  let peak = 0;
+  for (const v of slowed[0]) peak = Math.max(peak, Math.abs(v));
+  assert.ok(peak <= 1.0, `no clipping beyond 0 dBFS (peak ${peak.toFixed(3)})`);
+  assert.ok(peak > 0.3, 'slowed output is non-silent');
+  const detSlowed = detectPitchAutocorrelation(slowed[0], sr);
+  assert.ok(Math.abs(detSlowed / 220 - 1) < 0.02, `slowed pitch ${detSlowed.toFixed(1)}Hz`);
+
+  const sped = await timeStretchPcmAsync([input], { speed: 1.25 });
+  assert.ok(Math.abs(sped[0].length / input.length - 0.8) < 0.06, `125% -> ${(sped[0].length / input.length).toFixed(3)}x`);
+  const detSped = detectPitchAutocorrelation(sped[0], sr);
+  assert.ok(Math.abs(detSped / 220 - 1) < 0.02, `sped pitch ${detSped.toFixed(1)}Hz`);
+});
+
+test('pitch shift is independent of speed (±6 semitones, duration restored)', async () => {
+  const sr = 44100;
+  const input = sinePcm(220, 1, sr);
+
+  const up = await timeStretchPcmAsync([input], { pitchSemitones: 6 });
+  assert.ok(Math.abs(up[0].length / input.length - 1) < 0.05, 'duration preserved at +6st');
+  const detUp = detectPitchAutocorrelation(up[0], sr);
+  assert.ok(Math.abs(detUp / 311.13 - 1) < 0.02, `+6st -> ${detUp.toFixed(1)}Hz`);
+
+  const down = await timeStretchPcmAsync([input], { pitchSemitones: -6 });
+  const detDown = detectPitchAutocorrelation(down[0], sr);
+  assert.ok(Math.abs(detDown / 155.56 - 1) < 0.02, `-6st -> ${detDown.toFixed(1)}Hz`);
+
+  const both = await timeStretchPcmAsync([input], { speed: 0.75, pitchSemitones: 3 });
+  assert.ok(Math.abs(both[0].length / input.length - 1 / 0.75) < 0.06, 'combined duration follow speed');
+  const detBoth = detectPitchAutocorrelation(both[0], sr);
+  assert.ok(Math.abs(detBoth / 261.63 - 1) < 0.02, `+3st @75% -> ${detBoth.toFixed(1)}Hz`);
+});
+
+test('stretch rendering honors cancellation and clamps speed range', async () => {
+  const input = sinePcm(220, 1);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    timeStretchPcmAsync([input], { speed: 0.5, signal: controller.signal }),
+    (err) => err.name === 'AbortError',
+  );
+  // Out-of-range speed clamps to the 1.25 ceiling (0.8x duration).
+  const clamped = await timeStretchPcmAsync([input], { speed: 3 });
+  assert.ok(Math.abs(clamped[0].length / input.length - 0.8) < 0.06);
+  const progress = [];
+  await timeStretchPcmAsync([input], { speed: 0.5, onProgress: (p) => progress.push(p) });
+  assert.ok(progress.length >= 1 && progress[progress.length - 1] === 1);
+});
+
+/* ------------------------------------------------------------------ */
+/* Offline track analyzer: synthesized multi-chord track               */
+/* ------------------------------------------------------------------ */
+
+function synthTestTrack() {
+  const sr = 44100;
+  const dur = 8;
+  const mono = new Float32Array(sr * dur);
+  const addTone = (freq, t0, t1, amp) => {
+    const s0 = Math.floor(t0 * sr);
+    const s1 = Math.floor(t1 * sr);
+    for (let i = s0; i < s1; i++) {
+      const t = (i - s0) / sr;
+      const env = Math.min(1, t / 0.03) * Math.min(1, (t1 - t0 - t) / 0.05);
+      let v = amp * Math.sin(2 * Math.PI * freq * t);
+      v += amp * 0.4 * Math.sin(2 * Math.PI * freq * 2 * t);
+      v += amp * 0.18 * Math.sin(2 * Math.PI * freq * 3 * t);
+      mono[i] += v * Math.max(0, env);
+    }
+  };
+  // C – Am – F – G, two seconds each.
+  const chords = [
+    [130.81, 164.81, 196.0],
+    [110.0, 130.81, 164.81],
+    [87.31, 110.0, 130.81],
+    [98.0, 123.47, 146.83],
+  ];
+  chords.forEach((freqs, idx) => freqs.forEach((f) => addTone(f, idx * 2, idx * 2 + 2, 0.22)));
+  // Kick bursts at exactly 120 BPM.
+  for (let t = 0.25; t < dur; t += 0.5) {
+    const s0 = Math.floor(t * sr);
+    for (let i = 0; i < sr * 0.12 && s0 + i < mono.length; i++) {
+      const tt = i / sr;
+      const f = 120 * Math.exp(-tt * 22) + 45;
+      mono[s0 + i] += 0.55 * Math.exp(-tt * 18) * Math.sin(2 * Math.PI * f * tt);
+    }
+  }
+  // Quiet hats on eighth notes.
+  let seed = 42;
+  const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return (seed / 0xffffffff) * 2 - 1; };
+  for (let t = 0; t < dur; t += 0.25) {
+    const s0 = Math.floor(t * sr);
+    for (let i = 0; i < sr * 0.03 && s0 + i < mono.length; i++) {
+      mono[s0 + i] += 0.05 * Math.exp(-i / (sr * 0.008)) * rand();
+    }
+  }
+  return { mono, sr };
+}
+
+test('track analyzer detects BPM, key, and the chord timeline from synthesized PCM', async () => {
+  const { mono, sr } = synthTestTrack();
+  const analysis = await analyzeTrackPcm([mono], sr);
+  assert.ok(Math.abs(analysis.bpm - 120) <= 3, `bpm ${analysis.bpm}`);
+  assert.ok(analysis.bpmConfidence >= 40, `bpm confidence ${analysis.bpmConfidence}`);
+  assert.equal(analysis.keyRootPc, 0);
+  assert.equal(analysis.keyIsMinor, false);
+  assert.equal(analysis.keyName, 'C major');
+  assert.ok(analysis.chords.length >= 3, `segments ${analysis.chords.length}`);
+  assert.ok(analysis.chords[0].chord.startsWith('C'), `first chord ${analysis.chords[0].chord}`);
+  assert.ok(analysis.chords[analysis.chords.length - 1].chord.startsWith('G'), 'last chord is G');
+  const names = new Set(analysis.chords.map((c) => c.chord.replace(/[^A-G#bm]/g, '')));
+  assert.ok(names.has('C') && names.has('Am'), `progression coverage ${[...names].join(',')}`);
+  for (let i = 1; i < analysis.chords.length; i++) {
+    assert.ok(analysis.chords[i].startSec >= analysis.chords[i - 1].startSec, 'segments ordered');
+  }
+  assert.ok(Math.abs(analysis.durationSec - 8) < 0.01);
+});
+
+test('track analyzer rejects empty and too-short inputs', async () => {
+  await assert.rejects(analyzeTrackPcm([], 44100), RangeError);
+  await assert.rejects(analyzeTrackPcm([new Float32Array(4410)], 44100), RangeError);
 });

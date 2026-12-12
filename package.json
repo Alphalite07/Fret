@@ -1,7 +1,7 @@
 {
   "name": "fret",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "FretLab Ultimate — Minimalist Guitar Theory, CAGED Switcher, Lick Generator, Backing Studio & Chromatic Tuner",
   "author": "Alphalite07",
   "main": "electron/main.cjs",

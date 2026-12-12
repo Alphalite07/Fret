@@ -32,6 +32,7 @@ Every guitar chord and scale repeats across five interlocking shapes in the orde
 - Use the top-bar **Left-handed** and **string order** toggles to mirror the neck and flip string rows across fretboard views. Tuning presets and custom tunings support 4–8 strings.
 - Click **`Neck Tools ▾`** to access Capo, Scale Overlay Comparison, Triad String-Set Filters (`1-2-3`, `2-3-4`, `3-4-5`), String Flip, `15/22/24 Frets`, and **Record Riff**.
 - Select **`Bridge`** view mode to display two neighboring shapes at once with their **shared overlap frets** highlighted. Slide across the middle strings inside that overlap zone to connect boxes seamlessly.
+- **Luthier skins (Neck Tools):** Pick a **Finish** — Obsidian, Ebony, Rosewood, or Roasted Maple (pure-CSS woodgrain, no downloads) — and **Fret Inlays** — Dots, Trapezoids, or Sharkfins with a pearloid sheen. Strings render at proportional gauges (thick wound lows, thin highs) and visibly vibrate when plucked or played back. Turn on **Voice Arcs** to see glowing guide-tone resolution curves to the next chord during playback. Finish, inlays, and arcs persist between sessions.
 
 ### Chord-Based Auto-Switching Modes
 When playing over a progression where chords move (`E → A → C → D`), staying in one static pentatonic box often misses chord changes. Use **Auto-Switch** to practice targeting every chord:
@@ -143,3 +144,13 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 - **Stage Mode:** Click **Stage** in the top bar for a fullscreen, high-contrast performance view: giant current chord (with quality and root), next chord, tempo, and a 15-fret neck map color-coded root (amber) / chord tones (emerald) / next-chord tones (cyan). It honors mobile safe areas. Close with <kbd>Esc</kbd>, the × button, or tapping the backdrop.
 - **Printable Songbook:** In Song Maker, click **Lead Sheet / PDF**. The print stylesheet emits a clean songbook page — title, key, tempo, capo, per-section chord grid, strum pattern, and lyrics — with all app chrome hidden. Save as PDF from the print dialog for sharing or gigging. The top-bar **Print** button instead prints the current room view.
 - **Shortcuts Cheat Sheet:** Press <kbd>?</kbd> anywhere (outside text fields) to open the full shortcut reference, including the `1–9,0` room-jump keys and undo/redo. <kbd>Esc</kbd> closes it.
+- **Studio Knobs:** Amp/EQ, pedalboard, layer-volume, and mixer levels are tactile rotary knobs — drag vertically (hold <kbd>Shift</kbd> for fine), scroll-wheel over a knob, double-click to reset, or focus it and use arrow keys.
+
+## 14. Song Slowdowner & Auto-Chord Transcriber (`Song Slowdowner` Room)
+
+- **Load a track:** Click **Load Track** or drag-and-drop an `.mp3`, `.wav`, `.ogg`, or `.m4a` file. Decoding and all processing happen 100% locally in your browser — nothing is uploaded.
+- **Slow down / pitch shift:** Use **Speed** (`50%–125%`, pitch preserved via WSOLA time-stretching) and **Pitch** (`−6 to +6` semitones — jam along with Eb / Drop-D songs without retuning). Rendering is chunked with a progress bar and **Cancel**; the track re-renders shortly after you release a slider.
+- **Waveform & A–B loop:** Click the waveform to seek, click a chord marker to jump to that change, or drag the amber **A**/**B** handles (or press **Set A** / **Set B** at the playhead) and enable **A–B Loop** to drill a passage. **Clear** removes the loop.
+- **Analyze Key, BPM & Chords:** Runs an offline sliding-window FFT chromagram, onset-flux tempo estimation, and key-profile matching, producing the estimated **BPM**, **musical key**, and a timestamped **chord timeline** with confidence values. Click any timeline row to seek.
+- **Jam Along on Fretboard:** Enable **Jam Along**, press play, then open **Fretboard & Jam** — the neck highlights the song's live chord tones, CAGED shape, and your solo scale in sync with the audio. The slowdowner keeps playing while you jam.
+- **Send it onward:** **Send Progression to Jam** loads the detected chords + BPM into the Jam timeline (with the detected key/scale), and **Send to Song Maker** builds a multi-section song from the transcription so you can arrange, riff, and export it.

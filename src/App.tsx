@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  AudioWaveform,
   BookOpen,
   Check,
   Clock,
@@ -26,6 +27,7 @@ import type {
   CagedAutoMode,
   CagedShapeName,
   ProgressionBar,
+  SongProject,
   TuningPreset,
 } from './engine/theory';
 import {
@@ -73,8 +75,9 @@ const SongMaker = lazy(() => import('./components/SongMaker').then((module) => (
 const PracticeLooper = lazy(() => import('./components/PracticeLooper').then((module) => ({ default: module.PracticeLooper })));
 const TabStudio = lazy(() => import('./components/TabStudio').then((module) => ({ default: module.TabStudio })));
 const LiveAudioLab = lazy(() => import('./components/LiveAudioLab').then((module) => ({ default: module.LiveAudioLab })));
+const AudioTranscriber = lazy(() => import('./components/AudioTranscriber').then((module) => ({ default: module.AudioTranscriber })));
 
-type StudioRoom = 'jam' | 'live' | 'song' | 'tab' | 'finder' | 'looper' | 'theory' | 'tuner' | 'guide';
+type StudioRoom = 'jam' | 'live' | 'song' | 'tab' | 'finder' | 'looper' | 'theory' | 'tuner' | 'guide' | 'slowdowner';
 
 const STUDIO_NAV: {
   id: StudioRoom;
@@ -91,6 +94,7 @@ const STUDIO_NAV: {
   { id: 'theory', label: 'Theory & Modes', subtitle: 'Drop-2/Shell chords, Circle of Fifths, modes drone, piano & quiz', icon: BookOpen },
   { id: 'tuner', label: 'Tuner & Rig', subtitle: 'Chromatic mic tuner, bass/ukulele/8-string & custom tunings', icon: Radio },
   { id: 'guide', label: 'Field Manual', subtitle: 'Complete workflow guide, CAGED switching & shortcuts', icon: HelpCircle },
+  { id: 'slowdowner', label: 'Song Slowdowner', subtitle: 'Local MP3/WAV slowdowner, pitch shift & auto chord transcriber', icon: AudioWaveform },
 ];
 
 function parseInitialShareHash(): {
@@ -264,6 +268,14 @@ export function App() {
     barIdx: number;
   }>({ chord: null, nextChord: null, barIdx: 0 });
 
+  // Song Slowdowner jam-along: live chord from the playing track.
+  const [jamAlongChord, setJamAlongChord] = useState<string | null>(null);
+  const [jamAlongActive, setJamAlongActive] = useState(false);
+  const [transcriberSongImport, setTranscriberSongImport] = useState<{
+    song: SongProject;
+    nonce: number;
+  } | null>(null);
+
   // WebMIDI hardware input listener
   useEffect(() => {
     const nav = navigator as unknown as {
@@ -416,7 +428,7 @@ export function App() {
 
   const activeBar = bars[activeBarIndex % Math.max(1, bars.length)];
   const nextBar = bars[(activeBarIndex + 1) % Math.max(1, bars.length)];
-  const activeChordSymbol = songLiveState.chord ?? activeBar?.chord ?? null;
+  const activeChordSymbol = jamAlongChord ?? songLiveState.chord ?? activeBar?.chord ?? null;
   const nextChordSymbol = songLiveState.nextChord ?? nextBar?.chord ?? null;
   const effectiveBarIndex = songLiveState.chord ? songLiveState.barIdx : activeBarIndex;
 
@@ -1148,8 +1160,9 @@ export function App() {
                 handleSelectScaleAndRoot(r, sId);
                 setRoom('jam');
               }}
-              onApplyScale={handleSelectScaleAndRoot}
-            />
+            onApplyScale={handleSelectScaleAndRoot}
+            importedSong={transcriberSongImport}
+          />
           )}
 
           {room === 'finder' && (
@@ -1207,6 +1220,36 @@ export function App() {
           )}
 
           {room === 'guide' && <GuidePanel />}
+
+          {/* Song Slowdowner: kept mounted (hidden) while jam-along is live so
+              playback + chord sync continue over the Fretboard & Jam neck. */}
+          {(room === 'slowdowner' || jamAlongActive) && (
+            <div className={room === 'slowdowner' ? undefined : 'hidden'} aria-hidden={room !== 'slowdowner'}>
+              <Suspense fallback={<div className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-8 text-center text-sm text-zinc-400">Loading Song Slowdowner…</div>}>
+                <AudioTranscriber
+                  onJamAlong={(chord, active) => {
+                    setJamAlongChord(chord);
+                    setJamAlongActive(active);
+                  }}
+                  onSendToJam={(chords, detectedBpm, r, isMinor) => {
+                    setBars(chords.map((ch, idx) => ({ id: `transcribed-${Date.now()}-${idx}`, chord: ch, beats: 4 })));
+                    setBpm(Math.max(30, Math.min(300, Math.round(detectedBpm) || 120)));
+                    setActiveBarIndex(0);
+                    handleSelectScaleAndRoot(r, isMinor ? 'natural-minor' : 'major');
+                    setJamAlongChord(null);
+                    setJamAlongActive(false);
+                    setRoom('jam');
+                  }}
+                  onSendToSong={(song) => {
+                    setTranscriberSongImport({ song, nonce: Date.now() });
+                    setJamAlongChord(null);
+                    setJamAlongActive(false);
+                    setRoom('song');
+                  }}
+                />
+              </Suspense>
+            </div>
+          )}
           </Suspense>
           </RoomErrorBoundary>
         </main>

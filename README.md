@@ -9,6 +9,7 @@
 [![Web Audio DSP](https://img.shields.io/badge/Audio-Web%20Audio%20%2B%20FFT%20DSP-09090b?style=flat-square&logo=webaudio&logoColor=fbbf24)](#2-live-sound-ai--dsp-pipeline)
 [![Standalone HTML](https://img.shields.io/badge/Build-Offline%20HTML-09090b?style=flat-square&colorA=09090b&colorB=f59e0b)](#building--running-all-targets)
 [![Windows Portable EXE](https://img.shields.io/badge/Desktop-Windows%20.exe-09090b?style=flat-square&logo=electron&logoColor=34d399)](#building--running-all-targets)
+[![Version](https://img.shields.io/badge/Version-v1.2.0-09090b?style=flat-square&logo=github&logoColor=fbbf24)](https://github.com/Alphalite07/Fret/releases/tag/v1.2.0)
 [![Android Capacitor](https://img.shields.io/badge/Mobile-Android%20APK-09090b?style=flat-square&logo=android&logoColor=3ddc84)](#building--running-all-targets)
 
 <br />
@@ -105,8 +106,9 @@ flowchart TD
 | **6. Looper & Practice** | Tone, Loops & Timing | **Live Guitar Amp Sim** (`3-Band EQ` + `Clean Twin / Vintage 4x12 / Acoustic` Cab + OD/Chorus/Delay/Reverb), `1/2/4`-bar quantized Audio Looper, Ghost Metronome (`3+1` / `2+2`), Chord-Change Sight Trainer, 12-Key Mastery tracker |
 | **7. Theory & Modes** | Harmony & Reading | Open / Barre / **Drop-2** / **Shell (`1-3-7`)** / Triad chord fingerings, interactive Circle of Fifths, Modes Brightness Spectrum + Modal Drone, CAGED Atlas, 2-Octave Piano Sync, **Treble-Clef Sight Reading (`8vb`)**, Ear & Neck Quizzes |
 | **8. Tuner & Rig** | Intonation & Setup | Real-time autocorrelation tuner (`±5¢` zone), `A4` calibration (`432 / 440 / 444 Hz`), `20+` presets (`6/7/8-string Guitar`, `Baritone`, `4/5-string Bass`, `Ukulele`, `Mandolin`) & per-string peg customization |
-| **9. Global Studio Bar** | Session & Sharing | Amp tone character (`Clean / Warm / Crunch / Lead OD`), Root+5th Modal Drone, **Capo (`0–12`)**, **Left-handed mirror**, **String-order flip**, WebMIDI live note monitor + **MIDI Learn** (map CC/note → transport actions), fullscreen **Stage Mode** (giant current/next chord + tempo), **Portable `.fretlab.json` projects** (workspace + saved jams/songs/mastered keys), **Offline SVG QR Code** preset sharing (`#jam=...`), **Print / Save PDF**, Shortcuts cheat sheet (`?`) |
-| **10. Field Manual** | Built-in Docs | In-app quick reference card deck inside the workspace |
+| **9. Global Studio Bar** | Session & Sharing | Karplus-Strong amp presets (`Acoustic Steel / Clean Electric / Warm Jazz / Crunch Lead`), Root+5th Modal Drone, **Capo (`0–12`)**, **Left-handed mirror**, **String-order flip**, WebMIDI live note monitor + **MIDI Learn** (map CC/note → transport actions), fullscreen **Stage Mode** (giant current/next chord + tempo), **Portable `.fretlab.json` projects** (workspace + saved jams/songs/mastered keys), **Offline SVG QR Code** preset sharing (`#jam=...`), **Print / Save PDF**, Shortcuts cheat sheet (`?`) |
+| **10. Song Slowdowner** | Learn by Ear | Local MP3/WAV/OGG/M4A **WSOLA slowdowner** (50–125% speed, ±6 st pitch, chunked rendering), waveform + A–B loop, **auto chord/key/BPM transcription**, **Jam-Along live chord sync to Fretboard**, one-click send to Jam / Song Maker |
+| **11. Field Manual** | Built-in Docs | In-app quick reference card deck inside the workspace |
 
 ---
 
@@ -171,6 +173,10 @@ E Key:  [=== E-Shape ===]
 - **Capo / Left-handed / String Flip:** Global capo `0–12` (relative fret shapes, sounding pitches everywhere), left-handed neck mirroring, and low-string/high-string display flip — all persisted in the workspace and included in portable projects.
 - **Portable Projects (`.fretlab.json`):** Export/Import one JSON bundle containing the full workspace **plus room libraries** (saved jams, saved songs, mastered keys), schema-validated on import (`src/engine/storage.ts`); legacy bundles without libraries import safely without wiping existing data.
 - **Printable Songbook:** Song Maker's **Lead Sheet / PDF** prints a clean songbook page (title, key, tempo, capo, per-section chord grid, strum pattern, lyrics) via print-only styles.
+- **Karplus-Strong Guitar Engine:** Every plucked note is physical-modeling waveguide synthesis generated in pure TypeScript (`src/engine/karplusStrong.ts`) — fractional-delay pitch accuracy within ~1 cent, pick-position comb filtering, four amp presets (Acoustic Steel / Clean Electric / Warm Jazz / Crunch Lead), palm-mute damping, and an LRU PCM cache for zero-latency playback. Works identically in live playback and offline WAV export, with a generated stereo plate reverb and upgraded bass/drums.
+- **Luthier Fretboard Skins:** Persisted neck finishes (Obsidian, Ebony, Rosewood, Roasted Maple — pure CSS woodgrain, no image assets), pearloid inlay styles (Dots / Trapezoids / Sharkfins), proportional string gauges with live pluck-vibration animation, and toggleable animated voice-leading arcs during playback.
+- **Tactile Studio Knobs:** VST-style rotary knobs (`src/components/StudioKnob.tsx`) with drag/wheel/keyboard control and ARIA slider semantics replace sliders across the Looper amp sim, pedalboard, layer volumes, and Backing Studio mixer.
+- **Song Slowdowner & Auto-Chord Transcriber (v1.2):** Load any local audio file, slow it to 50% or speed to 125% with pitch preserved (WSOLA), shift ±6 semitones, loop A–B regions on a canvas waveform — then auto-detect **key, BPM, and a timestamped chord timeline** offline. **Jam Along** streams the live chord into Fretboard & Jam as the track plays; one click sends the progression to Jam or Song Maker.
 
 ---
 
@@ -201,16 +207,17 @@ See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for step-by-step practice workflows
 | **Windows Portable Desktop** | `npm run build:exe` | `release/FretLab-Ultimate-Portable.exe` (Electron portable build) |
 | **Android APK (Capacitor)** | `npm run cap:sync` | Syncs `android/` project (`./gradlew assembleDebug` or GitHub Actions CI) |
 
-### Release Verification (v1.0)
+### Release Verification (v1.2.0)
 
 Every CI job (HTML / Windows EXE / Android APK) runs the full gate set before packaging. Locally:
 
 ```bash
 npx tsc -b --pretty false   # 0 errors
 npm run lint                # 0 errors, 0 warnings (oxlint)
-npm test                    # 58 tests: engine 8 · theory 24 · DSP 13 (synthesized PCM: NSDF ±2¢, 8192-pt FFT chromagram, click-train BPM) · exporter/MIDI/persistence 13
+npm test                    # 70 tests: engine 20 (Karplus-Strong + WSOLA + analyzer) · theory 24 · DSP 13 (synthesized PCM: NSDF ±2¢, 8192-pt FFT chromagram, click-train BPM) · exporter/MIDI/persistence 13
 npm run build               # web build clean
 npm run build:html          # single-file offline HTML, zero external asset references
+npm run build:exe           # Windows portable EXE packaged clean
 ```
 
 See [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md) for the closed-out v1.0 audit (0 open gaps).

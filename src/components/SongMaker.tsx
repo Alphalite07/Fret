@@ -61,6 +61,8 @@ interface SongMakerProps {
   onSyncLiveChord: (chordSymbol: string | null, nextChordSymbol: string | null, sectionBarIdx: number) => void;
   onSendSectionToJam: (bars: ProgressionBar[], rootPc: number, scaleId: string) => void;
   onApplyScale: (rootPc: number, scaleId: string) => void;
+  /** Song handed over from the Slowdowner transcriber (nonce-guarded load). */
+  importedSong?: { song: SongProject; nonce: number } | null;
 }
 
 const SECTION_TYPES: SongSectionType[] = [
@@ -87,6 +89,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
   onSyncLiveChord,
   onSendSectionToJam,
   onApplyScale,
+  importedSong = null,
 }) => {
   const [song, setSong, undoSong, redoSong] = useUndoableState<SongProject>(() => ({
     ...SONG_BLUEPRINTS[0],
@@ -342,6 +345,16 @@ export const SongMaker: React.FC<SongMakerProps> = ({
     setSelectedSectionId(bp.sections[0]?.id ?? '');
     onChangeBpm(bp.bpm);
   };
+
+  // Load a song handed over from the Slowdowner transcriber (once per nonce).
+  const importedNonceRef = useRef(0);
+  useEffect(() => {
+    if (importedSong && importedSong.nonce !== importedNonceRef.current) {
+      importedNonceRef.current = importedSong.nonce;
+      handleLoadBlueprint(importedSong.song);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [importedSong]);
 
   const handleSaveSong = () => {
     const copy: SongProject = {

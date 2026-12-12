@@ -8,9 +8,12 @@ import {
   FileMusic,
   Guitar,
   HelpCircle,
+  Keyboard,
   Layers,
+  Maximize2,
   Mic,
   Music4,
+  Plug,
   Printer,
   QrCode,
   Radio,
@@ -42,9 +45,13 @@ import {
 import { useUndoableState } from './hooks/useUndoableState';
 import { audioEngine } from './engine/audioEngine';
 import type { GuitarTone } from './engine/audioEngine';
+import { setMidiActionHandlers } from './engine/midi';
 import { generateQrMatrix } from './engine/qrCode';
 import { RoomErrorBoundary } from './components/RoomErrorBoundary';
 import { readStoredObject, writeStoredObject } from './engine/storage';
+import { MidiLearnModal } from './components/MidiLearnModal';
+import { StageMode } from './components/StageMode';
+import { ShortcutsCheatSheet } from './components/ShortcutsCheatSheet';
 import type { FretboardViewMode } from './components/Fretboard';
 
 const Fretboard = lazy(() => import('./components/Fretboard').then((module) => ({ default: module.Fretboard })));
@@ -203,6 +210,10 @@ export function App() {
   const [shareModalUrl, setShareModalUrl] = useState<string | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
+  const [midiLearnOpen, setMidiLearnOpen] = useState(false);
+  const [stageModeOpen, setStageModeOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [metroOn, setMetroOn] = useState(false);
   const projectInputRef = useRef<HTMLInputElement | null>(null);
   const [finderImport, setFinderImport] = useState<{ id: number; query: string } | null>(null);
   const [tabImport, setTabImport] = useState<{
@@ -250,6 +261,64 @@ export function App() {
       active = false;
     };
   }, []);
+
+  // Tap tempo (shared by the T shortcut and MIDI Learn "Tap Tempo")
+  const tapTimesRef = useRef<number[]>([]);
+  const handleTapTempo = useCallback(() => {
+    const now = performance.now();
+    const taps = tapTimesRef.current.filter((t) => now - t < 2500);
+    taps.push(now);
+    tapTimesRef.current = taps;
+    if (taps.length >= 2) {
+      const diffs = taps.slice(1).map((t, i) => t - taps[i]);
+      const avg = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+      const nextBpm = Math.max(40, Math.min(220, Math.round(60000 / avg)));
+      setBpm(nextBpm);
+    }
+  }, []);
+
+  // Global metronome (M shortcut)
+  useEffect(() => {
+    if (!metroOn) return;
+    const ctx = audioEngine.ensureContext();
+    let nextTime = ctx.currentTime + 0.05;
+    let beat = 0;
+    const tick = () => {
+      if (ctx.currentTime >= nextTime) {
+        audioEngine.playMetronomeClick(beat % 4 === 0, 0.5, nextTime);
+        beat += 1;
+        nextTime += 60 / bpm / 1;
+      }
+    };
+    const id = window.setInterval(tick, 25);
+    return () => window.clearInterval(id);
+  }, [metroOn, bpm]);
+
+  // Looper controls registration (MIDI Learn: Looper Record / Overdub)
+  const looperControlsRef = useRef<{ recordLayer: () => void; overdubLayer: () => void } | null>(null);
+
+  // WebMIDI action handlers
+  useEffect(() => {
+    setMidiActionHandlers({
+      'play-pause': () => {
+        audioEngine.ensureContext();
+        setIsPlaying((p) => !p);
+      },
+      'looper-record': () => {
+        looperControlsRef.current?.recordLayer();
+      },
+      'looper-overdub': () => {
+        looperControlsRef.current?.overdubLayer();
+      },
+      'next-section': () => {
+        setActiveBarIndex((prev) => (prev + 1) % Math.max(1, bars.length));
+      },
+      'prev-section': () => {
+        setActiveBarIndex((prev) => (prev - 1 + Math.max(1, bars.length)) % Math.max(1, bars.length));
+      },
+      'tap-tempo': () => handleTapTempo(),
+    });
+  }, [bars.length, handleTapTempo]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -503,9 +572,9 @@ export function App() {
         audioEngine.ensureContext();
         setIsPlaying((p) => !p);
       } else if (e.key.toLowerCase() === 'm') {
-        setIsPlaying((p) => !p);
+        setMetroOn((prev) => !prev);
       } else if (e.key.toLowerCase() === 't') {
-        setRoom('looper');
+        handleTapTempo();
       } else if (e.key === ']' || e.key === '}') {
         setBpm((value) => Math.min(300, value + 5));
       } else if (e.key === '[' || e.key === '{') {
@@ -514,7 +583,7 @@ export function App() {
         const index = e.key === '0' ? 9 : Number(e.key) - 1;
         if (STUDIO_NAV[index]) setRoom(STUDIO_NAV[index].id);
       } else if (e.key === '?') {
-        setRoom('guide');
+        setShortcutsOpen(true);
       } else if (e.key === 'ArrowLeft') {
         setActiveBarIndex((prev) => (prev - 1 + Math.max(1, bars.length)) % Math.max(1, bars.length));
       } else if (e.key === 'ArrowRight') {
@@ -523,7 +592,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cagedWindows.length, bars.length]);
+  }, [cagedWindows.length, bars.length, handleTapTempo]);
 
   const formattedTime = `${String(Math.floor(practiceSeconds / 60)).padStart(2, '0')}:${String(
     practiceSeconds % 60
@@ -581,8 +650,9 @@ export function App() {
           </div>
           <div className="text-[10px] text-zinc-600 leading-relaxed">
             <span className="font-mono text-zinc-400">Space</span> Play ·{' '}
-            <span className="font-mono text-zinc-400">[ ]</span> CAGED ·{' '}
-            <span className="font-mono text-zinc-400">← →</span> Bars
+            <span className="font-mono text-zinc-400">[ ]</span> BPM ±5 ·{' '}
+            <span className="font-mono text-zinc-400">← →</span> Bars ·{' '}
+            <span className="font-mono text-zinc-400">?</span> Shortcuts
           </div>
         </div>
       </aside>
@@ -784,6 +854,39 @@ export function App() {
                 }}
                 className="w-14 accent-zinc-200"
               />
+            </div>
+
+            <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5">
+              <Maximize2 className="h-3.5 w-3.5 text-zinc-400" />
+              <button
+                onClick={() => setStageModeOpen(true)}
+                title="Stage / Focus Mode (Fretboard & Jam, Song Maker)"
+                className="flex items-center gap-1 rounded-lg px-1 py-1 text-xs text-zinc-300 hover:text-white cursor-pointer"
+              >
+                Stage / Focus
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5">
+              <Plug className="h-3.5 w-3.5 text-zinc-400" />
+              <button
+                onClick={() => setMidiLearnOpen(true)}
+                title="MIDI Learn (Web MIDI controllers)"
+                className="flex items-center gap-1 rounded-lg px-1 py-1 text-xs text-zinc-300 hover:text-white cursor-pointer"
+              >
+                MIDI
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5">
+              <Keyboard className="h-3.5 w-3.5 text-zinc-400" />
+              <button
+                onClick={() => setShortcutsOpen(true)}
+                title="Keyboard Shortcuts Cheat Sheet"
+                className="flex items-center gap-1 rounded-lg px-1 py-1 text-xs text-zinc-300 hover:text-white cursor-pointer"
+              >
+                Shortcuts
+              </button>
             </div>
           </div>
 
@@ -1010,6 +1113,9 @@ export function App() {
               bpm={bpm}
               onChangeBpm={setBpm}
               stringsMidi={stringsMidi}
+              onRegisterLooperControls={(controls) => {
+                looperControlsRef.current = controls;
+              }}
             />
           )}
 
@@ -1203,6 +1309,23 @@ export function App() {
           </div>
         );
       })()}
+
+      {/* MIDI Learn Modal */}
+      {midiLearnOpen && <MidiLearnModal open={midiLearnOpen} onClose={() => setMidiLearnOpen(false)} />}
+
+      {/* Keyboard Shortcuts Cheat Sheet */}
+      {shortcutsOpen && <ShortcutsCheatSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />}
+
+      {/* Stage / Focus Mode */}
+      {stageModeOpen && (
+        <StageMode
+          stringsMidi={stringsMidi}
+          activeChord={activeChord}
+          nextChord={nextChord}
+          bpm={bpm}
+          onClose={() => setStageModeOpen(false)}
+        />
+      )}
     </div>
   );
 }

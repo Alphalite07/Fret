@@ -13,6 +13,7 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
@@ -23,6 +24,13 @@ function createWindow() {
       return;
     }
     callback(false);
+  });
+
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+    if (permission === 'media' || permission === 'audioCapture') {
+      return true;
+    }
+    return false;
   });
 
   if (process.env.VITE_DEV_SERVER_URL) {

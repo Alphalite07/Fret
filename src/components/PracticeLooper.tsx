@@ -27,6 +27,10 @@ interface PracticeLooperProps {
   bpm: number;
   onChangeBpm: (bpm: number) => void;
   stringsMidi: number[];
+  onRegisterLooperControls?: (controls: {
+    recordLayer: () => void;
+    overdubLayer: () => void;
+  }) => void;
 }
 
 interface LoopLayer {
@@ -106,6 +110,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
   bpm,
   onChangeBpm,
   stringsMidi,
+  onRegisterLooperControls,
 }) => {
   const [subTab, setSubTab] = useState<PracticeSubTab>('amp');
 
@@ -193,7 +198,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
   const [layers, setLayers] = useState<LoopLayer[]>([]);
   const [isLooperPlaying, setIsLooperPlaying] = useState(false);
   const [isRecordingLayer, setIsRecordingLayer] = useState(false);
-  const [loopProgress, setLoopProgress] = useState(0);
+  const loopProgressRef = useRef<HTMLDivElement | null>(null);
   const [looperMetronome, setLooperMetronome] = useState(true);
   const [looperError, setLooperError] = useState<string | null>(null);
   const [inputLatencyMs, setInputLatencyMs] = useState(0);
@@ -270,7 +275,9 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
       const elapsed = Math.max(0, audioTime - (cycleStart - latencySec));
       const duration = (60 / bpmRef.current) * 4 * loopBars;
       const progress = (elapsed % duration) / duration;
-      setLoopProgress(progress);
+      if (loopProgressRef.current) {
+        loopProgressRef.current.style.width = `${Math.round(progress * 100)}%`;
+      }
     });
 
     return () => {
@@ -345,6 +352,26 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
       }
     }
   };
+
+  // Ref mirror of handleRecordLayer for external MIDI action dispatch
+  const handleRecordLayerRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    handleRecordLayerRef.current = () => {
+      void handleRecordLayer();
+    };
+  });
+
+  useEffect(() => {
+    if (!onRegisterLooperControls) return;
+    onRegisterLooperControls({
+      recordLayer: () => {
+        void handleRecordLayerRef.current?.();
+      },
+      overdubLayer: () => {
+        void handleRecordLayerRef.current?.();
+      },
+    });
+  }, [onRegisterLooperControls]);
 
   // 3. Ghost Metronome & Subdivision Trainer
   const [ghostRunning, setGhostRunning] = useState(false);
@@ -742,8 +769,8 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
 
             <div className="h-2.5 rounded-full bg-zinc-900 overflow-hidden">
               <div
-                className="h-full bg-emerald-400 transition-all duration-75"
-                style={{ width: `${Math.round((isLooperPlaying ? loopProgress : 0) * 100)}%` }}
+                ref={loopProgressRef}
+                className="h-full bg-emerald-400"
               />
             </div>
 

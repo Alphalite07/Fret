@@ -45,6 +45,16 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
   const micGenerationRef = useRef(0);
   const referenceTimeoutsRef = useRef<number[]>([]);
 
+  const needleRef = useRef<HTMLDivElement | null>(null);
+  const a4FreqRef = useRef(a4Freq);
+  const lastCentsRef = useRef<number>(0);
+  const lastNoteRef = useRef<string>('—');
+  const lastFreqBucketRef = useRef<number>(0);
+
+  useEffect(() => {
+    a4FreqRef.current = a4Freq;
+  }, [a4Freq]);
+
   const stopMic = (updateState = true) => {
     micGenerationRef.current += 1;
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -108,12 +118,30 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
         analyser.getFloatTimeDomainData(buffer);
         const freq = detectPitchAutocorrelation(buffer, ctx.sampleRate);
         if (freq > 0) {
-          const exactMidi = freqToMidi(freq, a4Freq);
+          const exactMidi = freqToMidi(freq, a4FreqRef.current);
           const nearestMidi = Math.round(exactMidi);
           const diffCents = (exactMidi - nearestMidi) * 100;
-          setDetectedFreq(freq);
-          setDetectedNote(midiToNoteName(nearestMidi, false));
-          setCents(Math.max(-50, Math.min(50, diffCents)));
+          const nextCents = Math.max(-50, Math.min(50, Math.round(diffCents)));
+          const nextNote = midiToNoteName(nearestMidi, false);
+          const nextFreqBucket = Math.round(freq * 10);
+
+          if (nextCents !== lastCentsRef.current) {
+            lastCentsRef.current = nextCents;
+            setCents(nextCents);
+          }
+          if (nextNote !== lastNoteRef.current) {
+            lastNoteRef.current = nextNote;
+            setDetectedNote(nextNote);
+          }
+          if (nextFreqBucket !== lastFreqBucketRef.current) {
+            lastFreqBucketRef.current = nextFreqBucket;
+            setDetectedFreq(freq);
+          }
+
+          const needlePercent = Math.max(0, Math.min(100, 50 + nextCents));
+          if (needleRef.current) {
+            needleRef.current.style.left = needlePercent + '%';
+          }
         }
         rafRef.current = requestAnimationFrame(update);
       };
@@ -176,7 +204,6 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
   }, [detectedFreq, micActive, stringsMidi, capo, a4Freq]);
 
   const inTune = micActive && detectedFreq !== null && Math.abs(cents) <= 0.5;
-  const needlePercent = Math.max(0, Math.min(100, 50 + cents));
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -243,10 +270,10 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
               <div className="absolute left-1/2 top-0 bottom-0 w-px bg-zinc-500/60 -translate-x-1/2" />
               {micActive && detectedFreq && (
                 <div
-                  className={`absolute top-0.5 bottom-0.5 w-2 -translate-x-1/2 rounded-full transition-all duration-75 ${
+                  ref={needleRef}
+                  className={`absolute top-0.5 bottom-0.5 w-2 -translate-x-1/2 rounded-full ${
                     inTune ? 'bg-emerald-400' : 'bg-amber-400'
                   }`}
-                  style={{ left: `${needlePercent}%` }}
                 />
               )}
             </div>

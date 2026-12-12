@@ -10,7 +10,6 @@ import {
   Play,
   Plus,
   Trash2,
-  TrendingUp,
   Volume2,
   Wand2,
 } from 'lucide-react';
@@ -34,6 +33,7 @@ import type { BassVoice, ChordVoice, DrumGroove } from '../engine/audioEngine';
 import { renderSongToWavBlob } from '../engine/wavExport';
 import { isRecordValue, readStoredArray, writeStoredArray } from '../engine/storage';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
+import { SpeedTrainer } from './SpeedTrainer';
 
 interface BackingStudioProps {
   bars: ProgressionBar[];
@@ -88,7 +88,6 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   const [showRoman, setShowRoman] = useState(true);
   const [countInEnabled, setCountInEnabled] = useState(false);
   const [countInBeat, setCountInBeat] = useState<number | null>(null);
-  const [speedTrainer, setSpeedTrainer] = useState(false);
   const [timeSigBeats, setTimeSigBeats] = useState<number>(4);
   const [swingPct, setSwingPct] = useState<number>(0);
   const [tradingMode, setTradingMode] = useState<boolean>(false);
@@ -122,7 +121,6 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
     muteDrums,
     muteBass,
     muteComp,
-    speedTrainer,
     timeSigBeats,
     swingPct,
     tradingMode,
@@ -133,7 +131,6 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   });
   const barIdxRef = useRef(activeBarIndex);
   const onAdvanceCagedRef = useRef(onAdvanceCagedIfEnabled);
-  const onChangeBpmRef = useRef(onChangeBpm);
 
   useEffect(() => {
     stateRef.current = {
@@ -147,7 +144,6 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
       muteDrums,
       muteBass,
       muteComp,
-      speedTrainer,
       timeSigBeats,
       swingPct,
       tradingMode,
@@ -167,7 +163,6 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
     muteDrums,
     muteBass,
     muteComp,
-    speedTrainer,
     timeSigBeats,
     swingPct,
     tradingMode,
@@ -184,10 +179,6 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
   useEffect(() => {
     onAdvanceCagedRef.current = onAdvanceCagedIfEnabled;
   }, [onAdvanceCagedIfEnabled]);
-
-  useEffect(() => {
-    onChangeBpmRef.current = onChangeBpm;
-  }, [onChangeBpm]);
 
   const handleSelectGroove = (id: string) => {
     setSelectedGrooveId(id);
@@ -262,7 +253,6 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
       beat: number;
       ai: boolean;
       newBar: boolean;
-      completedLoop: boolean;
       tradingBarsRemaining: number;
     }[] = [];
     const stopScheduler = startLookaheadScheduler(ctx, (horizon) => {
@@ -275,10 +265,9 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
         compVol: cVol,
         metroVol: mVol,
         muteDrums: mD,
-        muteBass: mB,
-        muteComp: mC,
-        speedTrainer: sTrainer,
-        timeSigBeats: sigBeats,
+      muteBass: mB,
+      muteComp: mC,
+      timeSigBeats: sigBeats,
         swingPct: swPct,
         tradingMode: tMode,
         currentRootPc: cRoot,
@@ -371,7 +360,6 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
         const uiStep = gIdx;
         const uiBeat = Math.floor(stepIndex / stepsPerBeat);
         const isNewBar = stepIndex === 0;
-        const completedLoop = isNewBar && localBarIndex === 0 && sTrainer;
         const tradingBarsRemaining = 4 - (tradeBarIndex % 4);
         pendingVisuals.push({
           at: nextNoteTime,
@@ -380,7 +368,6 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
           beat: uiBeat,
           ai: isAiTurn,
           newBar: isNewBar,
-          completedLoop,
           tradingBarsRemaining,
         });
 
@@ -403,7 +390,6 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
           setTradingBarsRemaining(visual.tradingBarsRemaining);
         }
         if (visual.newBar) onAdvanceCagedRef.current();
-        if (visual.completedLoop) onChangeBpmRef.current(Math.min(200, stateRef.current.bpm + 2));
       }
     });
 
@@ -529,6 +515,8 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
               </button>
             </div>
 
+            <SpeedTrainer bpm={bpm} onChangeBpm={onChangeBpm} />
+
             <select
               value={timeSigBeats}
               onChange={(e) => setTimeSigBeats(Number(e.target.value))}
@@ -572,19 +560,6 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
               }`}
             >
               Count-In
-            </button>
-
-            <button
-              onClick={() => setSpeedTrainer((v) => !v)}
-              title="Auto-increment +2 BPM after each progression loop"
-              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] transition cursor-pointer ${
-                speedTrainer
-                  ? 'border-emerald-400/50 bg-emerald-500/10 text-emerald-300'
-                  : 'border-white/[0.06] text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              <TrendingUp className="h-3 w-3" />
-              Ramp
             </button>
 
             {/* Minimal Beat Dots */}

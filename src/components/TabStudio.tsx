@@ -17,6 +17,7 @@ import { generateLickInWindow, midiToNoteName, noteName, shouldUseFlats } from '
 import { audioEngine } from '../engine/audioEngine';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 import { useUndoableState } from '../hooks/useUndoableState';
+import { SpeedTrainer } from './SpeedTrainer';
 
 type Articulation = '' | 'h' | 'p' | '/' | 'b' | '~' | 'x';
 
@@ -416,6 +417,8 @@ export const TabStudio: React.FC<TabStudioProps> = ({
             />
             <span className="font-mono text-xs font-bold text-amber-400">{bpm}</span>
           </div>
+
+          <SpeedTrainer bpm={bpm} onChangeBpm={onChangeBpm} />
 
           <button
             onClick={() => setStepsCount((c) => (c === 16 ? 32 : c === 32 ? 64 : 16))}

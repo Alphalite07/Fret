@@ -51,6 +51,7 @@ import { renderSongToWavBlob } from '../engine/wavExport';
 import { isRecordValue, readStoredArray, writeStoredArray } from '../engine/storage';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 import { useUndoableState } from '../hooks/useUndoableState';
+import { SpeedTrainer } from './SpeedTrainer';
 
 interface SongMakerProps {
   bpm: number;
@@ -547,6 +548,8 @@ export const SongMaker: React.FC<SongMakerProps> = ({
             />
             <span className="font-mono text-xs font-bold text-amber-400">{bpm}</span>
           </div>
+
+          <SpeedTrainer bpm={bpm} onChangeBpm={onChangeBpm} />
         </div>
 
         <div className="no-print flex flex-wrap items-center gap-1.5">

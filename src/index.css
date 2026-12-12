@@ -204,3 +204,19 @@
     font: 10pt/1.5 Georgia, "Times New Roman", serif;
   }
 }
+
+/* Mobile safe-area utilities & touch targets */
+@media (pointer: coarse) {
+  button,
+  [role="button"] {
+    min-height: 44px;
+  }
+}
+
+.safe-area-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}

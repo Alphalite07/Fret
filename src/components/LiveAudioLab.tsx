@@ -386,6 +386,10 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
   const rootRef = useRef<number>(rootPc);
   const flatsRef = useRef<boolean>(preferFlats);
 
+  const levelBarRef = useRef<HTMLDivElement | null>(null);
+  const levelRef = useRef<number>(0);
+  const lastLevelClassRef = useRef<string>('');
+
   const stableChordCandidateRef = useRef<{ sym: string; since: number }>({ sym: '', since: 0 });
   const lastCommittedChordRef = useRef<string>('');
   const stableNoteCandidateRef = useRef<{ midi: number; count: number; lastEmitAt: number }>({
@@ -557,7 +561,15 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
           }
         }
         const lvl = Math.min(100, Math.round((rms / 0.18) * 100));
-        setInputLevelPct(lvl);
+        levelRef.current = lvl;
+        if (levelBarRef.current) {
+          levelBarRef.current.style.width = lvl + '%';
+        }
+        const levelClass = lvl > 75 ? 'bg-rose-400' : lvl > 25 ? 'bg-emerald-400' : 'bg-amber-400';
+        if (levelClass !== lastLevelClassRef.current) {
+          lastLevelClassRef.current = levelClass;
+          setInputLevelPct(lvl);
+        }
 
         // Draw crisp oscilloscope if visible
         const canvas = scopeCanvasRef.current;
@@ -896,21 +908,21 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
         {/* Input Level Meter + Gate Slider + Sub-Tab Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-white/[0.06]">
           <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-mono text-zinc-500">LEVEL</span>
-              <div className="w-28 h-2 rounded-full bg-zinc-900 overflow-hidden border border-white/[0.06]">
-                <div
-                  className={`h-full transition-all duration-75 ${
-                    inputLevelPct > 75
-                      ? 'bg-rose-400'
-                      : inputLevelPct > 25
-                        ? 'bg-emerald-400'
-                        : 'bg-amber-400'
-                  }`}
-                  style={{ width: `${inputLevelPct}%` }}
-                />
-              </div>
-            </div>
+             <div className="flex items-center gap-2">
+               <span className="text-[11px] font-mono text-zinc-500">LEVEL</span>
+               <div className="w-28 h-2 rounded-full bg-zinc-900 overflow-hidden border border-white/[0.06]">
+                 <div
+                   ref={levelBarRef}
+                   className={`h-full ${
+                     inputLevelPct > 75
+                       ? 'bg-rose-400'
+                       : inputLevelPct > 25
+                       ? 'bg-emerald-400'
+                       : 'bg-amber-400'
+                   }`}
+                 />
+               </div>
+             </div>
 
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-mono text-zinc-500">GATE</span>
@@ -1142,14 +1154,14 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                     <div key={pc} className="flex flex-col items-center justify-end h-full gap-1">
                       <div className="w-full flex-1 flex items-end">
                         <div
-                          className={`w-full rounded-t transition-all duration-75 ${
+                          className={`w-full rounded-t ${
                             isRoot
                               ? 'bg-amber-400'
                               : inChord
-                                ? 'bg-emerald-400'
-                                : pct > 35
-                                  ? 'bg-zinc-500'
-                                  : 'bg-zinc-800'
+                              ? 'bg-emerald-400'
+                              : pct > 35
+                              ? 'bg-zinc-500'
+                              : 'bg-zinc-800'
                           }`}
                           style={{ height: `${Math.max(6, pct)}%` }}
                         />

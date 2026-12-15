@@ -456,7 +456,7 @@ export const AudioTranscriber: React.FC<AudioTranscriberProps> = ({ onJamAlong, 
 
   return (
     <section className="space-y-4">
-      <div className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-5 space-y-4">
+      <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
@@ -497,7 +497,7 @@ export const AudioTranscriber: React.FC<AudioTranscriberProps> = ({ onJamAlong, 
         </div>
 
         <div
-          className={`rounded-xl border border-dashed p-2 transition ${dragOver ? 'border-amber-400/60 bg-amber-500/5' : 'border-white/[0.08]'}`}
+          className={`rounded-xl border border-dashed p-2 transition ${dragOver ? 'border-amber-400/60 bg-amber-500/5' : 'border-white/[0.07]'}`}
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
           onDragLeave={() => setDragOver(false)}
           onDrop={(e) => {
@@ -597,7 +597,7 @@ export const AudioTranscriber: React.FC<AudioTranscriberProps> = ({ onJamAlong, 
                   renderAbortRef.current?.abort();
                   analyzeAbortRef.current?.abort();
                 }}
-                className="flex items-center gap-1 rounded-md border border-white/[0.08] px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                className="flex items-center gap-1 rounded-md border border-white/[0.07] px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
               >
                 <X className="h-3 w-3" /> Cancel
               </button>
@@ -677,14 +677,14 @@ export const AudioTranscriber: React.FC<AudioTranscriberProps> = ({ onJamAlong, 
               disabled={!loopValid}
               aria-pressed={loopOn}
               className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold disabled:opacity-40 cursor-pointer ${
-                loopOn ? 'border-amber-400 bg-amber-500 text-zinc-950' : 'border-white/[0.08] text-zinc-300 hover:bg-zinc-800'
+                loopOn ? 'border-amber-400 bg-amber-500 text-zinc-950' : 'border-white/[0.07] text-zinc-300 hover:bg-zinc-800'
               }`}
             >
               <Repeat className="h-3 w-3" /> A–B Loop
             </button>
             <button
               onClick={() => { setLoopA(null); setLoopB(null); setLoopOn(false); }}
-              className="rounded-md border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-400 hover:bg-zinc-800 cursor-pointer"
+              className="rounded-md border border-white/[0.07] px-2 py-1 text-[11px] text-zinc-400 hover:bg-zinc-800 cursor-pointer"
             >
               Clear
             </button>
@@ -693,7 +693,7 @@ export const AudioTranscriber: React.FC<AudioTranscriberProps> = ({ onJamAlong, 
       </div>
 
       {analysis && (
-        <div className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-5 space-y-4">
+        <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h4 className="font-display text-sm font-bold text-white">Auto-Transcription</h4>
             <div className="flex flex-wrap gap-2">

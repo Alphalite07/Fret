@@ -177,7 +177,7 @@ export const FocusFretboard: React.FC<FocusFretboardProps> = ({
   const mmY = (stringIdx: number) => 8 + (numStrings - 1 - stringIdx) * mmRowGap;
 
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-[#0c0d11] overflow-hidden">
+    <div className="rounded-2xl border border-white/[0.07] bg-[#0c0d11] overflow-hidden">
       {/* Phrase contour header */}
       {(phraseLabel || contourPoints.length > 1 || effectiveBoxLabel) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-4 py-2.5">
@@ -543,30 +543,30 @@ export const FocusFretboard: React.FC<FocusFretboardProps> = ({
       </div>
 
       {/* Bottom live telemetry bar */}
-      <div className="grid grid-cols-2 md:grid-cols-4 border-t border-white/[0.07] bg-[#090a0d]">
-        <div className="px-4 py-2.5 border-r border-b md:border-b-0 border-white/[0.06]">
-          <div className="text-[9px] font-semibold tracking-[0.16em] text-zinc-500">STRING · FRET</div>
-          <div className="mt-0.5 font-mono text-sm font-bold text-white truncate">
+      <div className="grid grid-cols-2 md:grid-cols-4 border-t border-white/[0.07] bg-[#0c0e13]">
+        <div className="px-4 py-2.5 border-r border-b md:border-b-0 border-white/[0.07]">
+          <div className="text-[9px] font-semibold tracking-[0.16em] text-[#64748b]">STRING · FRET</div>
+          <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#f4f4f6] truncate">
             {activeNote
               ? `${stringLabel(activeNote.stringIndex, stringsMidi)} · ${activeNote.fret}`
               : '—'}
           </div>
         </div>
-        <div className="px-4 py-2.5 border-r border-b md:border-b-0 border-white/[0.06]">
-          <div className="text-[9px] font-semibold tracking-[0.16em] text-zinc-500">NOTE / TARGET</div>
-          <div className="mt-0.5 font-mono text-sm font-bold text-emerald-300 truncate">
+        <div className="px-4 py-2.5 border-r border-b md:border-b-0 border-white/[0.07]">
+          <div className="text-[9px] font-semibold tracking-[0.16em] text-[#64748b]">NOTE / TARGET</div>
+          <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#f5b942] truncate">
             {targetDesc ? targetDesc.label : '—'}
           </div>
         </div>
-        <div className="px-4 py-2.5 border-r border-white/[0.06]">
-          <div className="text-[9px] font-semibold tracking-[0.16em] text-zinc-500">TECHNIQUE</div>
-          <div className="mt-0.5 font-mono text-sm font-bold text-amber-300 truncate">
+        <div className="px-4 py-2.5 border-r border-white/[0.07]">
+          <div className="text-[9px] font-semibold tracking-[0.16em] text-[#64748b]">TECHNIQUE</div>
+          <div className="mt-0.5 font-mono text-sm font-semibold text-[#f4f4f6] truncate">
             {activeNote ? techniqueLabel(activeNote) : '—'}
           </div>
         </div>
         <div className="px-4 py-2.5">
-          <div className="text-[9px] font-semibold tracking-[0.16em] text-zinc-500">CHORD</div>
-          <div className="mt-0.5 font-mono text-sm font-bold text-sky-300 truncate">
+          <div className="text-[9px] font-semibold tracking-[0.16em] text-[#64748b]">CHORD</div>
+          <div className="mt-0.5 font-mono text-sm font-bold text-[#10b981] truncate">
             {chordLabel ?? activeNote?.chord ?? '—'}
           </div>
         </div>

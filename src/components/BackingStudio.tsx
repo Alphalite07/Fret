@@ -477,7 +477,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
         </div>
       )}
       {/* Left: Progression Timeline & Scale Analyzer (7 cols) */}
-      <div className="xl:col-span-7 rounded-2xl border border-white/[0.08] bg-[#111115] p-4 flex flex-col gap-4">
+      <div className="xl:col-span-7 rounded-2xl border border-white/[0.07] bg-[#101218] p-4 flex flex-col gap-4">
         {/* Clean Transport Header */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.07] pb-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -493,7 +493,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
               {countInBeat !== null ? `Count ${countInBeat}` : isPlaying ? 'Stop' : 'Play'}
             </button>
 
-            <div className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-zinc-950 px-2.5 py-1">
+            <div className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-zinc-950 px-2.5 py-1">
               <span className="text-[10px] font-mono uppercase text-zinc-500">BPM</span>
               <input
                 type="range"
@@ -518,7 +518,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
               value={timeSigBeats}
               onChange={(e) => setTimeSigBeats(Number(e.target.value))}
               title="Time Signature"
-              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 font-mono text-xs text-zinc-300 focus:outline-none"
+              className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2 py-1 font-mono text-xs text-zinc-300 focus:outline-none"
             >
               <option value={4}>4/4</option>
               <option value={3}>3/4</option>
@@ -583,7 +583,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
                 const p = allPresets.find((x) => x.id === e.target.value);
                 if (p) handleLoadPreset(p);
               }}
-              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500/60 max-w-[200px]"
+              className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500/60 max-w-[200px]"
             >
               {allPresets.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -594,7 +594,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
             <button
               onClick={handleSaveCurrentJam}
               title="Save current chord progression locally"
-              className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+              className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
             >
               <BookmarkPlus className="h-3.5 w-3.5 text-amber-400" />
             </button>
@@ -638,7 +638,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
                 }
               }}
               title="Render Backing Track to .WAV audio file"
-              className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1.5 text-xs text-emerald-300 hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+              className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2 py-1.5 text-xs text-emerald-300 hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               {renderingWav ? '...' : 'WAV'}
@@ -678,7 +678,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
                     }))
                   );
                 }}
-                className="rounded-md border border-white/[0.08] bg-zinc-950 px-2 py-0.5 text-[11px] text-amber-300 cursor-pointer"
+                className="rounded-md border border-white/[0.07] bg-zinc-950 px-2 py-0.5 text-[11px] text-amber-300 cursor-pointer"
               >
                 <option value="" disabled>
                   Reharm ▾
@@ -695,11 +695,11 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
                 value={quickProgressText}
                 onChange={(e) => setQuickProgressText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleParseQuickProgression()}
-                className="w-36 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none"
+                className="w-36 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none"
               />
               <button
                 onClick={handleParseQuickProgression}
-                className="rounded-lg border border-white/[0.08] bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                className="rounded-lg border border-white/[0.07] bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
               >
                 Load
               </button>
@@ -816,7 +816,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
       </div>
 
       {/* Right: Drum Machine & Mixer (5 cols) */}
-      <div className="xl:col-span-5 rounded-2xl border border-white/[0.08] bg-[#111115] p-4 flex flex-col gap-4">
+      <div className="xl:col-span-5 rounded-2xl border border-white/[0.07] bg-[#101218] p-4 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-3">
           <span className="text-xs font-semibold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
             <Drum className="h-4 w-4 text-zinc-400" />
@@ -825,7 +825,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
           <select
             value={selectedGrooveId}
             onChange={(e) => handleSelectGroove(e.target.value)}
-            className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none"
+            className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none"
           >
             {DRUM_GROOVES.map((g) => (
               <option key={g.id} value={g.id}>
@@ -913,7 +913,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
                 className={`w-14 shrink-0 rounded-md px-2 py-1 text-[11px] font-medium border transition cursor-pointer ${
                   ch.muted
                     ? 'border-rose-500/30 bg-rose-500/10 text-rose-300 line-through'
-                    : 'border-white/[0.08] bg-zinc-900 text-zinc-300 hover:text-white'
+                    : 'border-white/[0.07] bg-zinc-900 text-zinc-300 hover:text-white'
                 }`}
               >
                 {ch.label}
@@ -983,7 +983,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
                 setChordVoice(v);
                 audioEngine.setChordVoice(v);
               }}
-              className="rounded-md border border-white/[0.08] bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300"
+              className="rounded-md border border-white/[0.07] bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300"
             >
               <option value="clean-elec">Chords: Clean Guitar</option>
               <option value="acoustic-steel">Chords: Acoustic Steel</option>
@@ -997,7 +997,7 @@ export const BackingStudio: React.FC<BackingStudioProps> = ({
                 setBassVoice(v);
                 audioEngine.setBassVoice(v);
               }}
-              className="rounded-md border border-white/[0.08] bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300"
+              className="rounded-md border border-white/[0.07] bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300"
             >
               <option value="finger">Bass: Fingered</option>
               <option value="picked">Bass: Picked</option>

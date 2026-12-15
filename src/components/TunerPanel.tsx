@@ -208,7 +208,7 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Precision Chromatic Meter */}
-      <div className="lg:col-span-6 rounded-2xl border border-white/[0.08] bg-[#111115] p-5 flex flex-col justify-between gap-5">
+      <div className="lg:col-span-6 rounded-2xl border border-white/[0.07] bg-[#101218] p-5 flex flex-col justify-between gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-base font-bold text-white flex items-center gap-2">
@@ -280,7 +280,7 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
           </div>
 
           {closestStringIdx !== -1 && (
-            <div className="rounded-lg border border-white/[0.08] bg-zinc-900 px-3 py-1 text-xs text-zinc-300">
+            <div className="rounded-lg border border-white/[0.07] bg-zinc-900 px-3 py-1 text-xs text-zinc-300">
               String {stringsMidi.length - closestStringIdx} ·{' '}
               <span className="font-mono font-bold text-amber-400">
                 {midiToNoteName(stringsMidi[closestStringIdx] + capo)}
@@ -294,7 +294,7 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
             <span>A4 Calibration (430–450 Hz)</span>
             <button
               onClick={() => setA4Freq(Math.max(430, Math.round((a4Freq - 0.1) * 10) / 10))}
-              className="rounded bg-zinc-900 border border-white/[0.08] p-1 hover:bg-zinc-800 cursor-pointer"
+              className="rounded bg-zinc-900 border border-white/[0.07] p-1 hover:bg-zinc-800 cursor-pointer"
             >
               <Minus className="h-3 w-3" />
             </button>
@@ -313,7 +313,7 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
             />
             <button
               onClick={() => setA4Freq(Math.min(450, Math.round((a4Freq + 0.1) * 10) / 10))}
-              className="rounded bg-zinc-900 border border-white/[0.08] p-1 hover:bg-zinc-800 cursor-pointer"
+              className="rounded bg-zinc-900 border border-white/[0.07] p-1 hover:bg-zinc-800 cursor-pointer"
             >
               <Plus className="h-3 w-3" />
             </button>
@@ -337,7 +337,7 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
       </div>
 
       {/* Right: All Tunings & Pegs */}
-      <div className="lg:col-span-6 rounded-2xl border border-white/[0.08] bg-[#111115] p-5 flex flex-col gap-4">
+      <div className="lg:col-span-6 rounded-2xl border border-white/[0.07] bg-[#101218] p-5 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-base font-bold text-white">Tunings & Reference Pegs</h3>
@@ -347,7 +347,7 @@ export const TunerPanel: React.FC<TunerPanelProps> = ({
           </div>
           <button
             onClick={handlePlayAllStrings}
-            className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition cursor-pointer"
+            className="flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition cursor-pointer"
           >
             <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
             Arpeggiate

@@ -69,6 +69,10 @@ interface FretboardProps {
   leftHanded: boolean;
   stringOrientationFlip: boolean;
   onChangeStringOrientationFlip: (flip: boolean) => void;
+  fretboardFinish?: FretboardFinishId;
+  onChangeFretboardFinish?: (finish: FretboardFinishId) => void;
+  fretInlay?: FretboardInlayStyle;
+  onChangeFretInlay?: (inlay: FretboardInlayStyle) => void;
   /** Transport playing state (enables voice-leading arcs during playback). */
   isPlaying?: boolean;
 }
@@ -134,6 +138,10 @@ export const Fretboard: React.FC<FretboardProps> = ({
   leftHanded,
   stringOrientationFlip,
   onChangeStringOrientationFlip,
+  fretboardFinish: controlledFinish,
+  onChangeFretboardFinish,
+  fretInlay: controlledInlay,
+  onChangeFretInlay,
   isPlaying = false,
 }) => {
   const [maxFrets, setMaxFrets] = useState<15 | 22 | 24>(22);
@@ -168,12 +176,22 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
   // Persisted luthier preferences: neck finish, inlay style, voice arcs.
   const [savedFinishPrefs] = useState(() => readStoredObject('fretlab_fretboard_finish', {}));
-  const [fretboardFinish, setFretboardFinish] = useState<FretboardFinishId>(() =>
+  const [internalFinish, setInternalFinish] = useState<FretboardFinishId>(() =>
     isFretboardFinishId(savedFinishPrefs.finish) ? savedFinishPrefs.finish : 'obsidian',
   );
-  const [fretInlay, setFretInlay] = useState<FretboardInlayStyle>(() =>
+  const [internalInlay, setInternalInlay] = useState<FretboardInlayStyle>(() =>
     isFretboardInlayStyle(savedFinishPrefs.inlay) ? savedFinishPrefs.inlay : 'dots',
   );
+  const fretboardFinish = controlledFinish ?? internalFinish;
+  const setFretboardFinish = (f: FretboardFinishId) => {
+    setInternalFinish(f);
+    onChangeFretboardFinish?.(f);
+  };
+  const fretInlay = controlledInlay ?? internalInlay;
+  const setFretInlay = (inlay: FretboardInlayStyle) => {
+    setInternalInlay(inlay);
+    onChangeFretInlay?.(inlay);
+  };
   const [showVoiceArcs, setShowVoiceArcs] = useState<boolean>(savedFinishPrefs.voiceArcs === true);
   const [pluckNonce, setPluckNonce] = useState<Record<number, number>>({});
   useEffect(() => {
@@ -760,36 +778,60 @@ export const Fretboard: React.FC<FretboardProps> = ({
   const activeLickMeta = LICK_STYLE_META.find((m) => m.id === lickStyle) ?? LICK_STYLE_META[0];
 
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-[#111115] overflow-hidden">
-      {/* Row 1: Studio Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-950/90 p-0.5 border border-white/[0.06]">
-          {(
-            [
-              { id: 'full', label: 'Full Neck' },
-              { id: 'caged', label: 'CAGED' },
-              { id: 'bridge', label: 'Bridge' },
-              { id: '3nps', label: '3NPS' },
-              { id: 'custom', label: 'Range' },
-            ] as { id: FretboardViewMode; label: string }[]
-          ).map((mode) => (
+    <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] overflow-hidden shadow-[0_12px_32px_-18px_rgba(0,0,0,0.72)]">
+      {/* Row 1: Clean Studio Fretboard Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Primary Hero Toggle: Full Neck | Focus Box */}
+          <div className="flex items-center rounded-lg bg-[#08090c] p-0.5 border border-white/[0.07]">
             <button
-              key={mode.id}
-              onClick={() => onChangeViewMode(mode.id)}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
-                viewMode === mode.id
-                  ? 'bg-zinc-100 text-zinc-950 font-semibold'
-                  : 'text-zinc-400 hover:text-zinc-100'
+              type="button"
+              onClick={() => setFocusBoxMode(false)}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                !focusBoxMode ? 'bg-[#f5b942] text-[#08090c]' : 'text-[#9ca3af] hover:text-[#f4f4f6]'
               }`}
             >
-              {mode.label}
+              Full Neck
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setFocusBoxMode(true)}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                focusBoxMode ? 'bg-[#10b981] text-[#08090c]' : 'text-[#9ca3af] hover:text-[#f4f4f6]'
+              }`}
+            >
+              Focus Box
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#08090c] p-0.5 border border-white/[0.07]">
+            {(
+              [
+                { id: 'full', label: 'All Frets' },
+                { id: 'caged', label: 'CAGED' },
+                { id: 'bridge', label: 'Bridge' },
+                { id: '3nps', label: '3NPS' },
+                { id: 'custom', label: 'Range' },
+              ] as { id: FretboardViewMode; label: string }[]
+            ).map((mode) => (
+              <button
+                key={mode.id}
+                onClick={() => onChangeViewMode(mode.id)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                  viewMode === mode.id
+                    ? 'bg-[#171a23] text-[#f4f4f6] font-semibold'
+                    : 'text-[#9ca3af] hover:text-[#f4f4f6]'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Labels */}
-          <div className="flex rounded-lg bg-zinc-950 p-0.5 border border-white/[0.06]">
+          <div className="flex rounded-lg bg-[#08090c] p-0.5 border border-white/[0.07]">
             {(
               [
                 { id: 'notes', label: 'Note' },
@@ -801,7 +843,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
                 key={m.id}
                 onClick={() => setLabelMode(m.id)}
                 className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
-                  labelMode === m.id ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'
+                  labelMode === m.id ? 'bg-[#171a23] text-[#f4f4f6]' : 'text-[#64748b] hover:text-[#9ca3af]'
                 }`}
               >
                 {m.label}
@@ -814,8 +856,8 @@ export const Fretboard: React.FC<FretboardProps> = ({
             aria-pressed={showChordSkeleton}
             className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
               showChordSkeleton
-                ? 'border-white/25 bg-white/[0.08] text-white'
-                : 'border-white/[0.06] text-zinc-500 hover:text-zinc-300'
+                ? 'border-[#10b981]/45 bg-[#10b981]/10 text-[#10b981]'
+                : 'border-white/[0.07] text-[#9ca3af] hover:text-[#f4f4f6]'
             }`}
           >
             Chord Shape
@@ -825,24 +867,11 @@ export const Fretboard: React.FC<FretboardProps> = ({
             onClick={() => setShowLickBar((v) => !v)}
             className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
               showLickBar
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                : 'border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+                ? 'border-[#f5b942]/45 bg-[#f5b942]/10 text-[#f5b942]'
+                : 'border-white/[0.07] text-[#9ca3af] hover:text-[#f4f4f6]'
             }`}
           >
-            Licks & TAB
-          </button>
-
-          <button
-            onClick={() => setFocusBoxMode((v) => !v)}
-            aria-pressed={focusBoxMode}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
-              focusBoxMode
-                ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
-                : 'border-white/[0.06] text-zinc-400 hover:text-zinc-200'
-            }`}
-            title="Switch between zoomed Focus Box and Full Neck"
-          >
-            Focus Box / Full Neck
+            Licks &amp; TAB
           </button>
 
           <button
@@ -886,7 +915,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
             <select
               value={focusMode}
               onChange={(e) => setFocusMode(e.target.value as NoteFocusMode)}
-              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none"
+              className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none"
             >
               <option value="scale">Show: Full Scale</option>
               <option value="arpeggio">Show: Chord Arpeggio (1-3-5-7)</option>
@@ -898,7 +927,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
             <select
               value={compareScaleId}
               onChange={(e) => setCompareScaleId(e.target.value)}
-              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300 focus:outline-none max-w-[170px]"
+              className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300 focus:outline-none max-w-[170px]"
             >
               <option value="none">+ Overlay Compare Scale</option>
               {SCALES.filter((s) => s.id !== scale.id).map((s) => (
@@ -912,7 +941,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
               aria-label="Fretboard finish"
               value={fretboardFinish}
               onChange={(e) => setFretboardFinish(e.target.value as FretboardFinishId)}
-              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none cursor-pointer"
+              className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none cursor-pointer"
             >
               {(Object.keys(FRETBOARD_FINISHES) as FretboardFinishId[]).map((id) => (
                 <option key={id} value={id}>
@@ -925,7 +954,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
               aria-label="Fret inlays"
               value={fretInlay}
               onChange={(e) => setFretInlay(e.target.value as FretboardInlayStyle)}
-              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none cursor-pointer"
+              className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 focus:outline-none cursor-pointer"
             >
               <option value="dots">Inlays: Dots</option>
               <option value="trapezoids">Inlays: Trapezoids</option>
@@ -948,7 +977,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
             <select
               value={capo}
               onChange={(e) => onChangeCapo(Number(e.target.value))}
-              className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs font-mono text-amber-400 focus:outline-none cursor-pointer"
+              className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 text-xs font-mono text-amber-400 focus:outline-none cursor-pointer"
             >
               {Array.from({ length: 13 }, (_, i) => (
                 <option key={i} value={i} className="bg-zinc-900">
@@ -1068,7 +1097,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
                 max={customRange[1]}
                 value={customRange[0]}
                 onChange={(e) => setCustomRange([Math.max(0, Number(e.target.value)), customRange[1]])}
-                className="w-10 rounded bg-zinc-900 border border-white/[0.08] px-1 py-0.5 text-center font-mono text-[11px]"
+                className="w-10 rounded bg-zinc-900 border border-white/[0.07] px-1 py-0.5 text-center font-mono text-[11px]"
               />
               <span className="text-zinc-600">–</span>
               <input
@@ -1077,7 +1106,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
                 max={maxFrets}
                 value={customRange[1]}
                 onChange={(e) => setCustomRange([customRange[0], Math.min(maxFrets, Number(e.target.value))])}
-                className="w-10 rounded bg-zinc-900 border border-white/[0.08] px-1 py-0.5 text-center font-mono text-[11px]"
+                className="w-10 rounded bg-zinc-900 border border-white/[0.07] px-1 py-0.5 text-center font-mono text-[11px]"
               />
             </div>
           )}
@@ -1107,7 +1136,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
               className={`rounded-md border px-2 py-0.5 text-[11px] font-medium focus:outline-none cursor-pointer ${
                 cagedAutoMode !== 'off'
                   ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
-                  : 'border-white/[0.08] bg-zinc-950 text-zinc-400'
+                  : 'border-white/[0.07] bg-zinc-950 text-zinc-400'
               }`}
             >
               <option value="off">Auto-Switch: Off (Manual)</option>
@@ -1228,7 +1257,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
           </div>
 
           <div
-            className="relative rounded-xl border border-white/[0.08] py-3"
+            className="relative rounded-xl border border-white/[0.07] py-3"
             style={{ background: FRETBOARD_FINISHES[fretboardFinish].background }}
           >
             <div className="pointer-events-none absolute inset-0 flex pl-12">
@@ -1361,7 +1390,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
                             className={`relative flex-1 h-full flex items-center justify-center ${
                               fret === 0
                                 ? 'max-w-[50px] border-r-[4px] border-zinc-300/75 bg-black/30'
-                                : 'border-r border-white/[0.08]'
+                                : 'border-r border-white/[0.07]'
                             }`}
                             style={
                               fret > 0
@@ -1474,7 +1503,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
               <select
                 value={lickStyle}
                 onChange={(e) => setLickStyle(e.target.value as LickStyle)}
-                className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs font-medium text-amber-300 focus:outline-none cursor-pointer"
+                className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 text-xs font-medium text-amber-300 focus:outline-none cursor-pointer"
               >
                 {LICK_STYLE_META.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -1505,14 +1534,14 @@ export const Fretboard: React.FC<FretboardProps> = ({
 
               <button
                 onClick={() => setLickSeed((s) => s + 1)}
-                className="rounded-md border border-white/[0.08] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                className="rounded-md border border-white/[0.07] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
               >
                 New Variation
               </button>
 
               <button
                 onClick={handleCopyTab}
-                className="flex items-center gap-1 rounded-md border border-white/[0.08] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                className="flex items-center gap-1 rounded-md border border-white/[0.07] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
               >
                 {copiedTab ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                 {copiedTab ? 'Copied' : 'Copy TAB'}
@@ -1523,7 +1552,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
                 className={`rounded-md border px-2.5 py-1 text-[11px] cursor-pointer ${
                   showPickAndFingers
                     ? 'border-sky-400/50 bg-sky-500/15 text-sky-300'
-                    : 'border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                    : 'border-white/[0.07] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 Pick &amp; Fingers
@@ -1537,7 +1566,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
                 className={`flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] cursor-pointer ${
                   loopLick
                     ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
-                    : 'border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                    : 'border-white/[0.07] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 <Repeat className="h-3 w-3" /> Loop

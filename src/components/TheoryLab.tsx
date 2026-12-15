@@ -290,7 +290,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
   };
 
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-[#111115] overflow-hidden">
+    <div className="rounded-2xl border border-white/[0.07] bg-[#101218] overflow-hidden">
       {/* Sub-navigation */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-950/90 p-0.5 border border-white/[0.06]">
@@ -347,12 +347,12 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                   placeholder="Lookup chord (e.g. Bm7b5)"
                   value={customChordQuery}
                   onChange={(e) => setCustomChordQuery(e.target.value)}
-                  className="w-48 rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none"
+                  className="w-48 rounded-lg border border-white/[0.07] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none"
                 />
                 {customChordQuery && (
                   <button
                     onClick={() => setCustomChordQuery('')}
-                    className="rounded-lg border border-white/[0.08] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                    className="rounded-lg border border-white/[0.07] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
                   >
                     Clear
                   </button>
@@ -535,7 +535,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                 className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                   droneActive
                     ? 'border-amber-400/60 bg-amber-500/15 text-amber-300'
-                    : 'border-white/[0.08] bg-zinc-950 text-zinc-300 hover:bg-zinc-900'
+                    : 'border-white/[0.07] bg-zinc-950 text-zinc-300 hover:bg-zinc-900'
                 }`}
               >
                 <Volume2 className="h-3.5 w-3.5" />
@@ -609,7 +609,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => onJumpToCagedShape(idx, false)}
-                      className="flex-1 rounded-lg border border-white/[0.08] bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                      className="flex-1 rounded-lg border border-white/[0.07] bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
                     >
                       Solo Box
                     </button>
@@ -676,7 +676,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                     </button>
                     <button
                       onClick={nextEarQuestion}
-                      className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                      className="rounded-lg border border-white/[0.07] px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
                     >
                       Next
                     </button>
@@ -721,7 +721,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                   </div>
                   <button
                     onClick={nextFretQuestion}
-                    className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                    className="rounded-lg border border-white/[0.07] px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
                   >
                     Next Fret
                   </button>
@@ -765,7 +765,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
               </p>
             </div>
             <div className="overflow-x-auto pb-2">
-              <div className="relative flex h-36 min-w-[680px] select-none rounded-xl border border-white/[0.08] bg-zinc-950 p-2">
+              <div className="relative flex h-36 min-w-[680px] select-none rounded-xl border border-white/[0.07] bg-zinc-950 p-2">
                 {Array.from({ length: 24 }, (_, offset) => {
                   const midi = 48 + offset; // C3..B4
                   const pc = mod12(midi);
@@ -854,7 +854,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
 
           return (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 space-y-4">
+              <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
@@ -871,7 +871,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                       className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer transition ${
                         sightAccidentals
                           ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
-                          : 'border-white/[0.08] bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                          : 'border-white/[0.07] bg-zinc-950 text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
                       {sightAccidentals ? 'Chromatic (# / b)' : 'Natural Notes Only'}
@@ -881,14 +881,14 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                       className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer transition ${
                         sightShowLabels
                           ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
-                          : 'border-white/[0.08] bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                          : 'border-white/[0.07] bg-zinc-950 text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
                       {sightShowLabels ? 'Hints: On' : 'Hints: Off'}
                     </button>
                     <button
                       onClick={() => audioEngine.playGuitarNote(sightTargetMidi, 1.0, 0.4)}
-                      className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                      className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
                     >
                       <Volume2 className="h-3.5 w-3.5 text-emerald-400" /> Hear
                     </button>
@@ -898,7 +898,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                     >
                       Next Note
                     </button>
-                    <div className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 font-mono text-xs text-amber-300">
+                    <div className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 font-mono text-xs text-amber-300">
                       {sightStreak.hit}/{sightStreak.total}
                     </div>
                   </div>
@@ -998,11 +998,11 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                       Staff Reference
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="rounded-lg border border-white/[0.06] bg-[#111115] px-3 py-2">
+                      <div className="rounded-lg border border-white/[0.06] bg-[#101218] px-3 py-2">
                         <div className="text-zinc-500 text-[10px]">Lines (Bottom → Top)</div>
                         <div className="font-mono font-semibold text-zinc-200">E4 · G4 · B4 · D5 · F5</div>
                       </div>
-                      <div className="rounded-lg border border-white/[0.06] bg-[#111115] px-3 py-2">
+                      <div className="rounded-lg border border-white/[0.06] bg-[#101218] px-3 py-2">
                         <div className="text-zinc-500 text-[10px]">Spaces (Bottom → Top)</div>
                         <div className="font-mono font-semibold text-zinc-200">F4 · A4 · C5 · E5</div>
                       </div>
@@ -1063,7 +1063,7 @@ export const TheoryLab: React.FC<TheoryLabProps> = ({
                                     ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200 font-bold'
                                     : fret === 0
                                       ? 'border-white/[0.12] bg-zinc-900 text-zinc-300 hover:border-amber-400/60'
-                                      : 'border-white/[0.06] bg-[#111115] text-zinc-400 hover:border-amber-400/60 hover:text-amber-200'
+                                      : 'border-white/[0.06] bg-[#101218] text-zinc-400 hover:border-amber-400/60 hover:text-amber-200'
                                 }`}
                               >
                                 {sightShowLabels ? midiToNoteName(midi, preferFlats) : '•'}

@@ -155,7 +155,7 @@ export function MidiLearnModal({ open, onClose }: MidiLearnModalProps) {
           role="dialog"
           aria-modal="true"
           aria-label="MIDI Learn"
-          className="w-full max-w-sm overflow-hidden rounded-2xl border border-white/[0.1] bg-[#111115] shadow-2xl"
+          className="w-full max-w-sm overflow-hidden rounded-2xl border border-white/[0.1] bg-[#101218] shadow-2xl"
           onMouseDown={(event) => event.stopPropagation()}
         >
           <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
@@ -188,7 +188,7 @@ export function MidiLearnModal({ open, onClose }: MidiLearnModalProps) {
   }
 
   const selectClassName =
-    'rounded-md border border-white/[0.1] bg-[#111115] px-2 py-1 text-xs text-zinc-200 focus:border-amber-400/50 focus:outline-none';
+    'rounded-md border border-white/[0.1] bg-[#101218] px-2 py-1 text-xs text-zinc-200 focus:border-amber-400/50 focus:outline-none';
   const labelClassName =
     'flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-zinc-500';
 
@@ -201,7 +201,7 @@ export function MidiLearnModal({ open, onClose }: MidiLearnModalProps) {
         role="dialog"
         aria-modal="true"
         aria-label="MIDI Learn"
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-white/[0.1] bg-[#111115] shadow-2xl"
+        className="w-full max-w-xl overflow-hidden rounded-2xl border border-white/[0.1] bg-[#101218] shadow-2xl"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
@@ -242,7 +242,7 @@ export function MidiLearnModal({ open, onClose }: MidiLearnModalProps) {
                 return (
                   <div
                     key={input.id}
-                    className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-zinc-950/60 px-3 py-2"
+                    className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.07] bg-zinc-950/60 px-3 py-2"
                   >
                     <span
                       className="min-w-0 flex-1 truncate text-xs font-medium text-zinc-200"
@@ -301,7 +301,7 @@ export function MidiLearnModal({ open, onClose }: MidiLearnModalProps) {
                               : 0,
                           });
                         }}
-                        className="w-16 rounded-md border border-white/[0.1] bg-[#111115] px-2 py-1 text-xs text-zinc-200 focus:border-amber-400/50 focus:outline-none"
+                        className="w-16 rounded-md border border-white/[0.1] bg-[#101218] px-2 py-1 text-xs text-zinc-200 focus:border-amber-400/50 focus:outline-none"
                       />
                     </label>
                     <label className="flex cursor-pointer items-center gap-1.5 text-xs text-zinc-300">

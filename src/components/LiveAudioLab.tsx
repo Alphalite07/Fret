@@ -619,7 +619,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
   return (
     <div className="space-y-4">
       {/* Studio Mic & Signal Calibration Header */}
-      <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-4 space-y-3">
+      <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -652,7 +652,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Mode Toggle */}
-            <div className="flex rounded-lg border border-white/[0.08] bg-zinc-950 p-0.5 text-[11px]">
+            <div className="flex rounded-lg border border-white/[0.07] bg-zinc-950 p-0.5 text-[11px]">
               {(
                 [
                   { id: 'auto', label: 'Auto Note/Chord' },
@@ -681,7 +681,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
               className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium cursor-pointer transition ${
                 rawInstrumentAudio
                   ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
-                  : 'border-white/[0.08] bg-zinc-950 text-zinc-400'
+                  : 'border-white/[0.07] bg-zinc-950 text-zinc-400'
               }`}
             >
               {rawInstrumentAudio ? 'Raw Instrument DSP' : 'Voice Filter'}
@@ -729,7 +729,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                   calibrationRef.current = { active: true, started: performance.now(), samples: [] };
                   setCalibratingNoiseGate(true);
                 }}
-                className="rounded-md border border-white/[0.08] px-2 py-1 text-[10px] text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
+                className="rounded-md border border-white/[0.07] px-2 py-1 text-[10px] text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
               >
                 {calibratingNoiseGate ? 'Listening…' : 'Auto-Calibrate Room Noise'}
               </button>
@@ -782,9 +782,9 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
         <div className="space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Left: Main Pitch & Chord Readout */}
-            <div className="lg:col-span-5 rounded-2xl border border-white/[0.08] bg-[#111115] p-5 flex flex-col justify-between space-y-4">
+            <div className="lg:col-span-5 rounded-2xl border border-white/[0.07] bg-[#101218] p-5 flex flex-col justify-between space-y-4">
               <div className="flex items-center justify-between">
-                <span className="rounded-md border border-white/[0.08] bg-zinc-950 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                <span className="rounded-md border border-white/[0.07] bg-zinc-950 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
                   {isPolyDisplay ? 'Chord / Strum Detection' : 'Single Note / Pitch'}
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -803,7 +803,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                           audioEngine.playGuitarNote(liveNote.midi, 1.1, 0.38);
                         }
                       }}
-                      className="flex items-center gap-1 rounded-md border border-white/[0.08] bg-zinc-950 px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-zinc-800 cursor-pointer"
+                      className="flex items-center gap-1 rounded-md border border-white/[0.07] bg-zinc-950 px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-zinc-800 cursor-pointer"
                     >
                       <Volume2 className="h-3 w-3" /> Audition
                     </button>
@@ -852,7 +852,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                       · Clarity {Math.round(liveNote.clarity * 100)}%
                     </div>
                     {/* Precision Cents Bar */}
-                    <div className="mt-3 mx-auto w-56 h-2 rounded-full bg-zinc-900 border border-white/[0.08] relative">
+                    <div className="mt-3 mx-auto w-56 h-2 rounded-full bg-zinc-900 border border-white/[0.07] relative">
                       <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-zinc-500 -translate-x-1/2" />
                       <div
                         className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3 w-2 rounded-sm ${
@@ -911,7 +911,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
             </div>
 
             {/* Right: Live Oscilloscope + 12-Bin Harmonic Chromagram */}
-            <div className="lg:col-span-7 rounded-2xl border border-white/[0.08] bg-[#111115] p-5 space-y-3">
+            <div className="lg:col-span-7 rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
                   <Activity className="h-4 w-4 text-emerald-400" />
@@ -969,7 +969,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
           </div>
 
           {/* Live Fretboard Tone Mapper */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-4 space-y-2.5">
+          <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-4 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
                 <Guitar className="h-4 w-4 text-amber-400" />
@@ -1034,7 +1034,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                                   ? 'bg-amber-500/80 text-zinc-950 font-bold'
                                   : isMember
                                     ? 'bg-emerald-500/75 text-zinc-950 font-semibold'
-                                    : 'bg-[#111115] text-zinc-700 hover:text-zinc-300'
+                                    : 'bg-[#101218] text-zinc-700 hover:text-zinc-300'
                             }`}
                           >
                             {isExact || isRoot || isMember ? noteName(pc, preferFlats) : '·'}
@@ -1048,7 +1048,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
           </div>
 
           {/* Sound-to-Progression Auto-Capturer & Scale Matcher */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-4 space-y-3">
+          <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h4 className="font-display text-sm font-bold text-white flex items-center gap-1.5">
@@ -1065,7 +1065,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                   className={`rounded-lg border px-2.5 py-1 text-xs font-medium cursor-pointer ${
                     autoCaptureChords
                       ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
-                      : 'border-white/[0.08] bg-zinc-950 text-zinc-400'
+                      : 'border-white/[0.07] bg-zinc-950 text-zinc-400'
                   }`}
                 >
                   {autoCaptureChords ? 'Auto-Capture: ON' : 'Auto-Capture: OFF'}
@@ -1075,7 +1075,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                     setCapturedChords([]);
                     lastCommittedChordRef.current = '';
                   }}
-                  className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-400 hover:text-white cursor-pointer"
+                  className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-400 hover:text-white cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" /> Clear
                 </button>
@@ -1119,7 +1119,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => onSendChordsToFinder(capturedChords.join(' - '))}
-                    className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                    className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 cursor-pointer"
                   >
                     <Search className="h-3.5 w-3.5 text-sky-400" /> Open in Scale Finder
                   </button>
@@ -1145,7 +1145,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
 
       {/* TAB 2: SOUND / HUM -> GUITAR TAB */}
       {subTab === 'riff' && (
-        <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 space-y-4">
+        <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
@@ -1163,7 +1163,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                 className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
                   riffListenArmed
                     ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
-                    : 'border-white/[0.08] bg-zinc-950 text-zinc-400'
+                    : 'border-white/[0.07] bg-zinc-950 text-zinc-400'
                 }`}
               >
                 {riffListenArmed ? 'Capture: ARMED' : 'Capture: PAUSED'}
@@ -1171,14 +1171,14 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
               <button
                 onClick={() => setCapturedRiff((prev) => prev.slice(0, -1))}
                 disabled={capturedRiff.length === 0}
-                className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+                className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
               >
                 Undo
               </button>
               <button
                 onClick={() => setCapturedRiff([])}
                 disabled={capturedRiff.length === 0}
-                className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-400 hover:text-white disabled:opacity-40 cursor-pointer"
+                className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-400 hover:text-white disabled:opacity-40 cursor-pointer"
               >
                 <RotateCcw className="h-3.5 w-3.5" /> Clear
               </button>
@@ -1204,7 +1204,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                   window.setTimeout(() => setCopiedRiffTab(false), 1500);
                 }}
                 disabled={capturedRiff.length === 0}
-                className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+                className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
               >
                 {copiedRiffTab ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                 {copiedRiffTab ? 'Copied' : 'Copy'}
@@ -1247,7 +1247,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
 
       {/* TAB 3: CLAP / TAP / AUDIO -> TEMPO BPM */}
       {subTab === 'tempo' && (
-        <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 space-y-5">
+        <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
@@ -1267,7 +1267,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                   setDetectedBpm(null);
                   setBpmStability(0);
                 }}
-                className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
               >
                 <RotateCcw className="h-3.5 w-3.5" /> Reset Buffer
               </button>
@@ -1284,7 +1284,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
-            <div className="rounded-xl border border-white/[0.08] bg-zinc-950 p-5 text-center space-y-2">
+            <div className="rounded-xl border border-white/[0.07] bg-zinc-950 p-5 text-center space-y-2">
               <div className="flex items-center justify-center gap-2">
                 <span
                   className={`h-3 w-3 rounded-full transition-transform ${
@@ -1303,7 +1303,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
               </div>
             </div>
 
-            <div className="md:col-span-2 rounded-xl border border-white/[0.08] bg-zinc-950 p-4 space-y-2">
+            <div className="md:col-span-2 rounded-xl border border-white/[0.07] bg-zinc-950 p-4 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-zinc-300">Transient Onset Beats ({tapTimestamps.length})</span>
                 <span className="font-mono text-zinc-500">Current Studio: {bpm} BPM</span>
@@ -1320,7 +1320,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                     return (
                       <div
                         key={t}
-                        className="rounded-lg border border-white/[0.07] bg-[#111115] px-2.5 py-1.5 text-center"
+                        className="rounded-lg border border-white/[0.07] bg-[#101218] px-2.5 py-1.5 text-center"
                       >
                         <div className="font-mono text-xs font-bold text-emerald-300">{instBpm} BPM</div>
                         <div className="font-mono text-[10px] text-zinc-500">{Math.round(deltaMs)} ms</div>
@@ -1338,7 +1338,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
       {subTab === 'interactive' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Card A: AI Harmony Echo */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 space-y-4">
+          <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
@@ -1354,7 +1354,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                 className={`rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
                   echoEnabled
                     ? 'border-violet-400/60 bg-violet-500/20 text-violet-200'
-                    : 'border-white/[0.08] bg-zinc-950 text-zinc-400'
+                    : 'border-white/[0.07] bg-zinc-950 text-zinc-400'
                 }`}
               >
                 {echoEnabled ? 'Echo: ACTIVE' : 'Echo: OFF'}
@@ -1395,7 +1395,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
           </div>
 
           {/* Card B: Play & Match Target Note */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 space-y-4">
+          <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
@@ -1406,7 +1406,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                   Play or sing the target note within ±20¢ to score a streak.
                 </p>
               </div>
-              <div className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 font-mono text-xs text-amber-300">
+              <div className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 font-mono text-xs text-amber-300">
                 Streak {matchStreak.hit}/{matchStreak.total}
               </div>
             </div>
@@ -1425,7 +1425,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => audioEngine.playGuitarNote(targetQuizMidi, 1.0, 0.38)}
-                  className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                  className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
                 >
                   <Volume2 className="h-3.5 w-3.5 text-emerald-400" /> Hear
                 </button>

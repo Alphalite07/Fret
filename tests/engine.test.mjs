@@ -620,15 +620,17 @@ test('phrase classifier identifies all eight editorial contour types', () => {
   assert.match(coaching, /supported by fingers 2\+3/);
 });
 
-test('all three built-in study etudes have valid bounds, monotonic timestamps, chords, shapes and callouts', () => {
-  assert.equal(STUDY_ETUDES.length, 3);
-  assert.deepEqual(STUDY_ETUDES.map((e) => e.title), ['Velvet Wing', 'Numb Sky', 'Midnight Pocket']);
-  assert.deepEqual(STUDY_ETUDES.map((e) => e.tuningLabel), ['E♭', 'Standard', 'Standard']);
+test('flagship Comfortably Numb solo study has valid bounds, Box 1 shift, 21b22~ bend, chords and callouts', () => {
+  assert.equal(STUDY_ETUDES.length, 1);
+  assert.deepEqual(STUDY_ETUDES.map((e) => e.title), ['Comfortably Numb']);
+  assert.deepEqual(STUDY_ETUDES.map((e) => e.tuningLabel), ['Standard']);
   for (const doc of STUDY_ETUDES) {
     assert.ok(doc.durationSec > 5, doc.title);
+    assert.equal(doc.bpm, 127);
+    assert.equal(doc.keyName, 'B minor');
+    assert.deepEqual(doc.chords.map((c) => c.chord), ['Bm', 'A', 'G', 'Em']);
     assert.ok(doc.notes.length >= 15, doc.title);
     assert.ok(doc.phrases.length >= 3, doc.title);
-    assert.ok(doc.chords.length >= 1, doc.title);
     for (const note of doc.notes) {
       assert.ok(note.startSec >= 0 && note.endSec <= doc.durationSec, `${doc.title} ${note.id} bounds`);
       assert.ok(note.endSec > note.startSec, `${doc.title} ${note.id} duration`);
@@ -657,21 +659,18 @@ test('all three built-in study etudes have valid bounds, monotonic timestamps, c
       assert.ok(c.text.length > 3);
     }
   }
-  // Content spot-checks: E♭ tuning chord-melody, 21b22~ pulsing bend, double-stops.
-  const velvet = getStudyEtude('etude-velvet-wing');
-  assert.ok(velvet && velvet.notes.some((n) => n.finger === 'T'));
-  assert.ok(velvet && velvet.tuningLabel === 'E♭');
-  const numb = getStudyEtude('etude-numb-sky');
-  assert.ok(numb && numb.notes.some((n) => n.bend === 1 && n.vibrato && n.fret === 21));
-  assert.ok(numb && numb.notes.some((n) => n.fret === 19 || n.fret === 22));
-  const midnight = getStudyEtude('etude-midnight-pocket');
-  assert.ok(midnight && midnight.phrases.some((p) => p.contour === 'chord-double-stop'));
+  const numb = getStudyEtude('etude-comfortably-numb');
+  assert.ok(numb);
+  assert.ok(numb.notes.some((n) => n.fret === 8 && n.stringIndex === 1), 'A-string fret 8 (F) blue note');
+  assert.ok(numb.notes.some((n) => n.fret === 7 || n.fret === 10), 'lower Box 1 (7-10) notes');
+  assert.ok(numb.notes.some((n) => n.fret === 19 || n.fret === 22), 'upper Box 1 (19-22) notes');
+  assert.ok(numb.notes.some((n) => n.bend === 1 && n.vibrato && n.fret === 21), '21b22~ pulsing bend');
   // Clones are independent editable copies.
-  assert.notEqual(getStudyEtude('etude-numb-sky'), numb);
+  assert.notEqual(getStudyEtude('etude-comfortably-numb'), numb);
 });
 
 test('.fretstudy.json packs round-trip and reject malformed payloads', () => {
-  const doc = getStudyEtude('etude-numb-sky');
+  const doc = getStudyEtude('etude-comfortably-numb');
   assert.ok(doc);
   const json = serializeStudyPack(doc);
   const parsed = JSON.parse(json);

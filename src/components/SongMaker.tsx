@@ -490,7 +490,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
   return (
     <div className="space-y-4">
       {/* Top Song Control Bar */}
-      <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => {
@@ -511,12 +511,12 @@ export const SongMaker: React.FC<SongMakerProps> = ({
             type="text"
             value={song.title}
             onChange={(e) => setSong((p) => ({ ...p, title: e.target.value }))}
-            className="w-48 rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 font-display text-xs font-semibold text-white focus:border-amber-400/60 focus:outline-none"
+            className="w-48 rounded-lg border border-white/[0.07] bg-zinc-950 px-3 py-1.5 font-display text-xs font-semibold text-white focus:border-amber-400/60 focus:outline-none"
             placeholder="Song Title"
           />
 
           {/* Key & Transpose */}
-          <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 text-xs">
+          <div className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2 py-1 text-xs">
             <span className="text-zinc-500 mr-1">Key</span>
             <span className="font-mono font-bold text-amber-400">
               {noteName(song.keyRootPc, preferFlats)}
@@ -544,7 +544,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1">
+          <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1">
             <span className="font-mono text-[10px] text-zinc-500">BPM</span>
             <input
               type="range"
@@ -567,7 +567,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
               const found = allSongLibraries.find((b) => b.id === e.target.value);
               if (found) handleLoadBlueprint(found);
             }}
-            className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
+            className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
           >
             <option value="" disabled>
               Load Song Blueprint...
@@ -582,14 +582,14 @@ export const SongMaker: React.FC<SongMakerProps> = ({
           <button
             onClick={handleSaveSong}
             title="Save song locally"
-            className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+            className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
           >
             <BookmarkPlus className="h-3.5 w-3.5 text-amber-400" /> Save
           </button>
 
           <button
             onClick={handleCopySongSheet}
-            className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+            className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
           >
             {copiedSheet ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
             {copiedSheet ? 'Copied' : 'Copy Chart'}
@@ -597,7 +597,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
 
           <button
             onClick={handleDownloadSongSheet}
-            className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+            className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5 text-sky-400" /> .TXT
           </button>
@@ -638,15 +638,15 @@ export const SongMaker: React.FC<SongMakerProps> = ({
           <button
             onClick={() => window.print()}
             title="Print the formatted songbook lead sheet or save as PDF"
-            className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+            className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
           >
             <Printer className="h-3.5 w-3.5 text-zinc-300" /> Lead Sheet / PDF
           </button>
 
-          <button type="button" onClick={undoSong} title="Undo (Ctrl/Cmd+Z)" className="rounded-lg border border-white/[0.08] p-1.5 text-zinc-400 hover:text-white">
+          <button type="button" onClick={undoSong} title="Undo (Ctrl/Cmd+Z)" className="rounded-lg border border-white/[0.07] p-1.5 text-zinc-400 hover:text-white">
             <Undo2 className="h-3.5 w-3.5" />
           </button>
-          <button type="button" onClick={redoSong} title="Redo (Ctrl/Cmd+Shift+Z)" className="rounded-lg border border-white/[0.08] p-1.5 text-zinc-400 hover:text-white">
+          <button type="button" onClick={redoSong} title="Redo (Ctrl/Cmd+Shift+Z)" className="rounded-lg border border-white/[0.07] p-1.5 text-zinc-400 hover:text-white">
             <Redo2 className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -684,7 +684,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
         {/* Left: Song Structure & Active Section Editor */}
         <div className="xl:col-span-7 space-y-4">
           {/* Arrangement Strip */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-4 space-y-3">
+          <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
                 <FileMusic className="h-4 w-4 text-amber-400" />
@@ -800,14 +800,14 @@ export const SongMaker: React.FC<SongMakerProps> = ({
 
           {/* Selected Section Deep Editor */}
           {selectedSection && (
-            <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-4 space-y-4">
+            <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-3">
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
                     value={selectedSection.label}
                     onChange={(e) => updateSection(selectedSection.id, { label: e.target.value })}
-                    className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 font-display text-sm font-bold text-white focus:border-amber-400/60 focus:outline-none"
+                    className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 font-display text-sm font-bold text-white focus:border-amber-400/60 focus:outline-none"
                   />
                   <select
                     value={selectedSection.energy}
@@ -816,13 +816,13 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                         energy: e.target.value as SongSection['energy'],
                       })
                     }
-                    className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 text-xs text-zinc-300"
+                    className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2 py-1 text-xs text-zinc-300"
                   >
                     <option value="low">Energy: Low</option>
                     <option value="medium">Energy: Medium</option>
                     <option value="high">Energy: High</option>
                   </select>
-                  <label className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 font-mono text-xs text-zinc-400">
+                  <label className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2 py-1 font-mono text-xs text-zinc-400">
                     ×
                     <input
                       type="number"
@@ -877,7 +877,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                           ),
                         });
                       }}
-                      className="rounded-md border border-white/[0.08] bg-zinc-950 px-2 py-0.5 text-[11px] text-amber-300 cursor-pointer"
+                      className="rounded-md border border-white/[0.07] bg-zinc-950 px-2 py-0.5 text-[11px] text-amber-300 cursor-pointer"
                     >
                       <option value="" disabled>
                         Reharm Section ▾
@@ -903,7 +903,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                   {selectedSection.chords.map((ch, idx) => (
                     <div
                       key={`${ch}-${idx}`}
-                      className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1"
+                      className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1"
                     >
                       <button
                         onClick={() => audioEngine.playChordComp(ch, 1.1, 0.5, 'strum')}
@@ -954,7 +954,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                     onChange={(e) =>
                       updateSection(selectedSection.id, { strumPatternId: e.target.value })
                     }
-                    className="rounded-md border border-white/[0.08] bg-zinc-900 px-2 py-1 text-xs text-zinc-200"
+                    className="rounded-md border border-white/[0.07] bg-zinc-900 px-2 py-1 text-xs text-zinc-200"
                   >
                     {STRUM_PATTERNS.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -994,7 +994,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={handleAutoFillSectionRiff}
-                      className="rounded-md border border-white/[0.08] bg-zinc-900 px-2 py-1 text-[11px] text-amber-300 hover:bg-zinc-800 cursor-pointer"
+                      className="rounded-md border border-white/[0.07] bg-zinc-900 px-2 py-1 text-[11px] text-amber-300 hover:bg-zinc-800 cursor-pointer"
                     >
                       Auto-Fill Riff
                     </button>
@@ -1008,7 +1008,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                         </button>
                         <button
                           onClick={() => updateSection(selectedSection.id, { riffSteps: undefined })}
-                          className="rounded-md border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-500 hover:text-white cursor-pointer"
+                          className="rounded-md border border-white/[0.07] px-2 py-1 text-[11px] text-zinc-500 hover:text-white cursor-pointer"
                         >
                           Clear
                         </button>
@@ -1034,7 +1034,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                           const s = next[idx];
                           if (s) audioEngine.playGuitarNote((stringsMidi[s.stringIndex] ?? 40) + capo + s.fret, 0.5, 0.36);
                         }}
-                        className="rounded border border-white/[0.08] bg-zinc-900 py-1.5 text-[10px] hover:border-amber-400/50 cursor-pointer"
+                        className="rounded border border-white/[0.07] bg-zinc-900 py-1.5 text-[10px] hover:border-amber-400/50 cursor-pointer"
                         title="Click to cycle fret"
                       >
                         {step ? (
@@ -1076,7 +1076,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                   value={selectedSection.lyrics}
                   onChange={(e) => updateSection(selectedSection.id, { lyrics: e.target.value })}
                   placeholder="e.g. [E]Sheets of empty canvas, [A]untouched sheets of clay..."
-                  className="w-full rounded-xl border border-white/[0.08] bg-zinc-950 p-3 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-amber-400/60 focus:outline-none"
+                  className="w-full rounded-xl border border-white/[0.07] bg-zinc-950 p-3 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-amber-400/60 focus:outline-none"
                 />
 
                 {/* Live Line Syllable Meter */}
@@ -1117,7 +1117,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
                         value={rhymeWord}
                         onChange={(e) => setRhymeWord(e.target.value)}
                         placeholder="Type a lyric word to find rhymes (e.g. night, fire, rain)"
-                        className="flex-1 rounded-lg border border-white/[0.08] bg-zinc-900 px-2.5 py-1 text-xs text-white focus:border-amber-400/60 focus:outline-none"
+                        className="flex-1 rounded-lg border border-white/[0.07] bg-zinc-900 px-2.5 py-1 text-xs text-white focus:border-amber-400/60 focus:outline-none"
                       />
                     </div>
                     {rhymeWord.trim() && (
@@ -1142,7 +1142,7 @@ export const SongMaker: React.FC<SongMakerProps> = ({
         </div>
 
         {/* Right: Smart Songwriter Harmony Suggester (5 cols) */}
-        <div className="xl:col-span-5 rounded-2xl border border-white/[0.08] bg-[#111115] p-4 flex flex-col gap-3">
+        <div className="xl:col-span-5 rounded-2xl border border-white/[0.07] bg-[#101218] p-4 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-3">
             <div>
               <h3 className="font-display text-sm font-bold text-white flex items-center gap-1.5">

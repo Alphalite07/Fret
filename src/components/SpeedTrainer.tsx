@@ -111,7 +111,7 @@ export const SpeedTrainer: React.FC<SpeedTrainerProps> = ({
   const roundedTarget = Number.isFinite(config.target) ? Math.round(config.target) : 0;
 
   return (
-    <section className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-5 space-y-4">
+    <section className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
       <div className="border-b border-white/[0.07] pb-3">
         <h2 className="font-display text-sm font-bold text-white flex items-center gap-2">
           <RefreshCw className="h-4 w-4 text-amber-400" /> Speed Trainer
@@ -130,7 +130,7 @@ export const SpeedTrainer: React.FC<SpeedTrainerProps> = ({
             max="300"
             value={config.start}
             onChange={(e) => handleInput('start', e.target.value)}
-            className="rounded border border-white/[0.08] bg-zinc-950 text-zinc-100 px-2 py-1.5 w-20"
+            className="rounded border border-white/[0.07] bg-zinc-950 text-zinc-100 px-2 py-1.5 w-20"
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -141,7 +141,7 @@ export const SpeedTrainer: React.FC<SpeedTrainerProps> = ({
             max="300"
             value={config.target}
             onChange={(e) => handleInput('target', e.target.value)}
-            className="rounded border border-white/[0.08] bg-zinc-950 text-zinc-100 px-2 py-1.5 w-20"
+            className="rounded border border-white/[0.07] bg-zinc-950 text-zinc-100 px-2 py-1.5 w-20"
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -152,7 +152,7 @@ export const SpeedTrainer: React.FC<SpeedTrainerProps> = ({
             step="0.01"
             value={config.step}
             onChange={(e) => handleInput('step', e.target.value)}
-            className="rounded border border-white/[0.08] bg-zinc-950 text-zinc-100 px-2 py-1.5 w-20"
+            className="rounded border border-white/[0.07] bg-zinc-950 text-zinc-100 px-2 py-1.5 w-20"
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -162,12 +162,12 @@ export const SpeedTrainer: React.FC<SpeedTrainerProps> = ({
             min="1"
             value={config.interval}
             onChange={(e) => handleInput('interval', e.target.value)}
-            className="rounded border border-white/[0.08] bg-zinc-950 text-zinc-100 px-2 py-1.5 w-20"
+            className="rounded border border-white/[0.07] bg-zinc-950 text-zinc-100 px-2 py-1.5 w-20"
           />
         </div>
       </div>
 
-      <div className="rounded-xl border border-white/[0.08] bg-[#0f1014]/60 p-3 space-y-2">
+      <div className="rounded-xl border border-white/[0.07] bg-[#101218]/60 p-3 space-y-2">
         <div className="text-sm font-mono text-amber-400 flex items-center gap-3">
           <span>Current {roundedBpm} / Target {roundedTarget} BPM</span>
           <span className="ml-auto text-zinc-400">

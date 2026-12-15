@@ -3,7 +3,7 @@ import { BookOpen, Compass, Drum, Guitar, Keyboard, Layers, Radio } from 'lucide
 
 export const GuidePanel: React.FC = () => {
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 space-y-5">
+    <div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-5">
       <div className="border-b border-white/[0.07] pb-3">
         <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
           <BookOpen className="h-5 w-5 text-amber-400" />

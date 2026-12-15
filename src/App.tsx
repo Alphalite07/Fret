@@ -12,14 +12,16 @@ import {
   Layers,
   Maximize2,
   Mic,
+  Minus,
   Music4,
   Plug,
+  Plus,
   Printer,
   QrCode,
   Radio,
   Search,
   Share2,
-  Sparkles,
+  SlidersHorizontal,
   Volume2,
   X,
 } from 'lucide-react';
@@ -31,7 +33,6 @@ import type {
   TuningPreset,
 } from './engine/theory';
 import {
-  INTERVAL_NAMES,
   NOTES_FLAT,
   NOTES_SHARP,
   PROGRESSION_PRESETS,
@@ -63,7 +64,7 @@ import {
 import { MidiLearnModal } from './components/MidiLearnModal';
 import { StageMode } from './components/StageMode';
 import { ShortcutsCheatSheet } from './components/ShortcutsCheatSheet';
-import type { FretboardViewMode } from './components/Fretboard';
+import type { FretboardFinishId, FretboardInlayStyle, FretboardViewMode } from './components/Fretboard';
 
 const Fretboard = lazy(() => import('./components/Fretboard').then((module) => ({ default: module.Fretboard })));
 const BackingStudio = lazy(() => import('./components/BackingStudio').then((module) => ({ default: module.BackingStudio })));
@@ -79,24 +80,28 @@ const AudioTranscriber = lazy(() => import('./components/AudioTranscriber').then
 const SoloCinema = lazy(() => import('./components/SoloCinema').then((module) => ({ default: module.SoloCinema })));
 
 type StudioRoom = 'jam' | 'live' | 'song' | 'tab' | 'finder' | 'looper' | 'theory' | 'tuner' | 'guide' | 'slowdowner';
+type NavGroup = 'PLAY & STUDY' | 'CREATE' | 'STUDIO TOOLS';
 
 const STUDIO_NAV: {
   id: StudioRoom;
+  group: NavGroup;
   label: string;
   subtitle: string;
   icon: typeof Layers;
 }[] = [
-  { id: 'jam', label: 'Fretboard & Jam', subtitle: 'Interactive neck, CAGED switcher, licks & backing studio', icon: Layers },
-  { id: 'live', label: 'Live Sound AI', subtitle: 'Detect live chords, notes, TABs & BPM from sound/mic', icon: Mic },
-  { id: 'song', label: 'Song Maker', subtitle: 'Multi-section arranger, smart harmony, riffs, lyrics, .MID & .WAV', icon: FileMusic },
-  { id: 'tab', label: 'TAB Studio', subtitle: 'Multitrack scrolling guitar TAB editor & player', icon: Music4 },
-  { id: 'finder', label: 'Scale & Key Finder', subtitle: 'Reverse neck finder, hum-to-key mic, Note & Arpeggio machines', icon: Search },
-  { id: 'looper', label: 'Looper & Practice', subtitle: 'Live amp sim, pedalboard FX, looper, ghost click & mastery', icon: Disc3 },
-  { id: 'theory', label: 'Theory & Modes', subtitle: 'Drop-2/Shell chords, Circle of Fifths, modes drone, piano & quiz', icon: BookOpen },
-  { id: 'tuner', label: 'Tuner & Rig', subtitle: 'Chromatic mic tuner, bass/ukulele/8-string & custom tunings', icon: Radio },
-  { id: 'guide', label: 'Field Manual', subtitle: 'Complete workflow guide, CAGED switching & shortcuts', icon: HelpCircle },
-  { id: 'slowdowner', label: 'Solo Cinema & Slowdowner', subtitle: 'Video/audio-to-TAB decoder, YouTube live capture, etudes & MP3 slowdowner', icon: AudioWaveform },
+  { id: 'jam', group: 'PLAY & STUDY', label: 'Fretboard & Jam', subtitle: 'Interactive neck, CAGED switcher, licks & backing studio', icon: Layers },
+  { id: 'slowdowner', group: 'PLAY & STUDY', label: 'Solo Cinema', subtitle: 'Focus-box solo study, YouTube capture & slowdowner', icon: AudioWaveform },
+  { id: 'live', group: 'PLAY & STUDY', label: 'Live Sound AI', subtitle: 'Detect live chords, notes, TABs & BPM from sound/mic', icon: Mic },
+  { id: 'theory', group: 'PLAY & STUDY', label: 'Theory & Modes', subtitle: 'Drop-2/Shell chords, Circle of Fifths, modes drone & sight reading', icon: BookOpen },
+  { id: 'song', group: 'CREATE', label: 'Song Maker', subtitle: 'Multi-section arranger, smart harmony, riffs, .MID & .WAV', icon: FileMusic },
+  { id: 'tab', group: 'CREATE', label: 'TAB Studio', subtitle: 'Multitrack scrolling guitar TAB editor & player', icon: Music4 },
+  { id: 'looper', group: 'CREATE', label: 'Looper & Practice', subtitle: 'Live amp sim, pedalboard FX, looper & ghost click', icon: Disc3 },
+  { id: 'finder', group: 'STUDIO TOOLS', label: 'Scale & Key Finder', subtitle: 'Reverse neck finder, hum-to-key mic, Note & Arpeggio machines', icon: Search },
+  { id: 'tuner', group: 'STUDIO TOOLS', label: 'Tuner & Rig', subtitle: 'Chromatic mic tuner, bass/ukulele/8-string & custom tunings', icon: Radio },
+  { id: 'guide', group: 'STUDIO TOOLS', label: 'Field Manual', subtitle: 'Complete workflow guide, CAGED switching & shortcuts', icon: HelpCircle },
 ];
+
+const NAV_GROUPS: NavGroup[] = ['PLAY & STUDY', 'CREATE', 'STUDIO TOOLS'];
 
 function parseInitialShareHash(): {
   r?: number;
@@ -254,6 +259,21 @@ export function App() {
   const [midiLearnOpen, setMidiLearnOpen] = useState(false);
   const [stageModeOpen, setStageModeOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [rigDrawerOpen, setRigDrawerOpen] = useState(false);
+  const [reverbMix, setReverbMix] = useState(0.18);
+  const [savedFinishPrefs] = useState(() => readStoredObject('fretlab_fretboard_finish', {}));
+  const [fretboardFinish, setFretboardFinish] = useState<FretboardFinishId>(() =>
+    savedFinishPrefs.finish === 'ebony' ||
+    savedFinishPrefs.finish === 'rosewood' ||
+    savedFinishPrefs.finish === 'maple'
+      ? savedFinishPrefs.finish
+      : 'obsidian'
+  );
+  const [fretInlay, setFretInlay] = useState<FretboardInlayStyle>(() =>
+    savedFinishPrefs.inlay === 'trapezoids' || savedFinishPrefs.inlay === 'sharkfins'
+      ? savedFinishPrefs.inlay
+      : 'dots'
+  );
   const [metroOn, setMetroOn] = useState(false);
   const projectInputRef = useRef<HTMLInputElement | null>(null);
   const [finderImport, setFinderImport] = useState<{ id: number; query: string } | null>(null);
@@ -666,13 +686,16 @@ export function App() {
 
   // Share modal dismissal via Esc (backdrop click is wired on the modal itself)
   useEffect(() => {
-    if (!shareModalUrl) return;
+    if (!shareModalUrl && !rigDrawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShareModalUrl(null);
+      if (e.key === 'Escape') {
+        setShareModalUrl(null);
+        setRigDrawerOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [shareModalUrl]);
+  }, [shareModalUrl, rigDrawerOpen]);
 
   const formattedTime = `${String(Math.floor(practiceSeconds / 60)).padStart(2, '0')}:${String(
     practiceSeconds % 60
@@ -682,21 +705,237 @@ export function App() {
   const showFretboard = room === 'jam' || room === 'song' || room === 'theory';
 
   return (
-    <div className="min-h-screen bg-[#07080a] text-zinc-100 flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#08090c] text-[#f4f4f6] flex flex-col lg:flex-row">
       {/* Left Studio Sidebar Rail (Desktop) */}
-      <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col border-r border-white/[0.06] bg-[#0b0c10] p-4 justify-between">
-        <div className="space-y-6">
+      <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col border-r border-white/[0.07] bg-[#0a0b10] px-3 py-4 justify-between">
+        <div className="space-y-5">
           {/* Brand */}
-          <div className="flex items-center gap-2.5 px-2">
-            <FretLabMark className="h-8 w-8 shrink-0" />
-            <div>
-              <div className="font-display text-sm font-bold tracking-tight text-white">FretLab</div>
-              <div className="text-[10px] text-zinc-500">Ultimate Studio</div>
+          <div className="flex items-center gap-2.5 px-2.5">
+            <FretLabMark className="h-7 w-7 shrink-0" />
+            <div className="leading-tight">
+              <div className="font-display text-sm font-bold tracking-tight text-[#f4f4f6]">FretLab</div>
+              <div className="font-mono text-[10px] text-[#64748b] uppercase tracking-wider">Studio v1.2</div>
             </div>
           </div>
 
-          {/* Navigation Rooms */}
-          <nav className="space-y-1">
+          {/* Grouped Navigation Rooms */}
+          <nav className="space-y-4">
+            {NAV_GROUPS.map((groupName) => (
+              <div key={groupName} className="space-y-1">
+                <div className="px-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#64748b]">
+                  {groupName}
+                </div>
+                <div className="space-y-0.5">
+                  {STUDIO_NAV.filter((item) => item.group === groupName).map((item) => {
+                    const Icon = item.icon;
+                    const active = room === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => setRoom(item.id)}
+                        className={`w-full flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition cursor-pointer border-l-2 ${
+                          active
+                            ? 'border-[#f5b942] bg-[#171a23] text-[#f4f4f6] font-semibold'
+                            : 'border-transparent text-[#9ca3af] hover:bg-white/[0.03] hover:text-[#f4f4f6]'
+                        }`}
+                      >
+                        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#f5b942]' : 'text-[#64748b]'}`} />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
+        </div>
+
+        {/* Sidebar Bottom Status */}
+        <div className="space-y-2 border-t border-white/[0.07] pt-3 text-[11px] text-[#64748b] px-2">
+          <div className="flex items-center justify-between">
+            <span>Session</span>
+            <span className="font-mono tabular-nums text-[#9ca3af] flex items-center gap-1">
+              <Clock className="h-3 w-3" /> {formattedTime}
+            </span>
+          </div>
+          <div className="text-[10px] text-[#64748b]">
+            <span className="font-mono text-[#9ca3af]">Space</span> Play ·{' '}
+            <span className="font-mono text-[#9ca3af]">⌘K</span> Jump ·{' '}
+            <span className="font-mono text-[#9ca3af]">?</span> Keys
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Studio Content Column */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Calm 56px Top Studio Bar */}
+        <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#08090c]/92 backdrop-blur-md">
+          <div className="h-14 px-4 lg:px-6 flex items-center justify-between gap-3">
+            {/* Left: Brand (mobile) + Room Label */}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <FretLabMark className="h-7 w-7 shrink-0 lg:hidden" />
+              <span className="font-display text-sm font-bold text-[#f4f4f6] lg:hidden">FretLab</span>
+              <span className="hidden lg:inline font-display text-sm font-semibold text-[#f4f4f6] truncate">
+                {activeRoomMeta.label}
+              </span>
+              <span className="hidden xl:inline text-xs text-[#64748b] truncate">
+                — {activeRoomMeta.subtitle}
+              </span>
+            </div>
+
+            {/* Center: Core Musical Rig Only (Key/Scale, Tuning, BPM) */}
+            <div className="hidden md:flex items-center gap-2">
+              <div className="flex items-center rounded-lg border border-white/[0.07] bg-[#101218] p-0.5">
+                <select
+                  aria-label="Key root"
+                  value={mod12(rootPc)}
+                  onChange={(e) => setRootPc(Number(e.target.value))}
+                  className="bg-transparent px-2 py-1 font-mono text-xs font-bold text-[#f5b942] focus:outline-none cursor-pointer"
+                >
+                  {notePalette.map((label, pc) => (
+                    <option key={pc} value={pc} className="bg-[#101218] text-[#f4f4f6]">
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <span className="h-4 w-px bg-white/[0.07]" />
+                <select
+                  aria-label="Scale"
+                  value={scaleId}
+                  onChange={(e) => setScaleId(e.target.value)}
+                  className="bg-transparent px-2 py-1 text-xs font-medium text-[#f4f4f6] focus:outline-none cursor-pointer max-w-[165px]"
+                >
+                  {(['Pentatonic & Blues', 'Major & Modes', 'Minor & Melodic', 'Exotic & Jazz'] as const).map(
+                    (cat) => (
+                      <optgroup key={cat} label={cat} className="bg-[#101218]">
+                        {SCALES.filter((s) => s.category === cat).map((s) => (
+                          <option key={s.id} value={s.id} className="bg-[#101218] text-[#f4f4f6]">
+                            {s.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )
+                  )}
+                </select>
+              </div>
+
+              <select
+                value={selectedTuningId}
+                onChange={(e) => {
+                  const found = TUNING_PRESETS.find((t) => t.id === e.target.value);
+                  if (found) handleSelectTuningPreset(found);
+                }}
+                title="Instrument & Tuning"
+                aria-label="Instrument tuning"
+                className="h-8 rounded-lg border border-white/[0.07] bg-[#101218] px-2.5 text-xs text-[#f4f4f6] focus:outline-none cursor-pointer max-w-[170px]"
+              >
+                {(['Standard & Drop', 'Open & Folk', 'Low / Extended', 'Other Instruments'] as const).map(
+                  (cat) => (
+                    <optgroup key={cat} label={cat} className="bg-[#101218]">
+                      {TUNING_PRESETS.filter((t) => t.category === cat).map((t) => (
+                        <option key={t.id} value={t.id} className="bg-[#101218] text-[#f4f4f6]">
+                          {t.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                )}
+                {selectedTuningId === 'custom' && <option value="custom">Custom Tuning</option>}
+              </select>
+
+              <div className="flex items-center h-8 rounded-lg border border-white/[0.07] bg-[#101218] px-1">
+                <button
+                  type="button"
+                  aria-label="Decrease BPM"
+                  onClick={() => setBpm((v) => Math.max(30, v - 1))}
+                  className="p-1 text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                >
+                  <Minus className="h-3 w-3" />
+                </button>
+                <span className="px-1.5 font-mono text-xs font-semibold tabular-nums text-[#f4f4f6]">
+                  {bpm}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Increase BPM"
+                  onClick={() => setBpm((v) => Math.min(300, v + 1))}
+                  className="p-1 text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
+                <span className="h-4 w-px bg-white/[0.07] mx-0.5" />
+                <button
+                  type="button"
+                  onClick={handleTapTempo}
+                  title="Tap Tempo (T)"
+                  className="px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#9ca3af] hover:text-[#f5b942] cursor-pointer"
+                >
+                  TAP
+                </button>
+              </div>
+            </div>
+
+            {/* Right: 4 Crisp Icon Controls */}
+            <div className="flex items-center gap-1.5">
+              {midiNoteLabel && (
+                <span className="hidden sm:inline rounded-md border border-[#10b981]/40 bg-[#10b981]/10 px-2 py-1 font-mono text-[11px] font-semibold text-[#10b981]">
+                  {midiNoteLabel}
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setStageModeOpen(true)}
+                title="Stage / Focus Mode"
+                aria-label="Stage mode"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.07] bg-[#101218] text-[#9ca3af] hover:bg-[#171a23] hover:text-[#f4f4f6] cursor-pointer transition"
+              >
+                <Maximize2 className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCommandPaletteOpen(true);
+                  setCommandQuery('');
+                }}
+                title="Command Palette (⌘K)"
+                aria-label="Command palette"
+                className="flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#101218] px-2.5 text-xs text-[#9ca3af] hover:bg-[#171a23] hover:text-[#f4f4f6] cursor-pointer transition"
+              >
+                <Search className="h-3.5 w-3.5" />
+                <kbd className="hidden sm:inline font-mono text-[10px] text-[#64748b]">⌘K</kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setRigDrawerOpen(true)}
+                title="Rig & Audio Drawer (Capo, Tone, Reverb, Finishes, Export)"
+                aria-label="Open Rig and Audio Drawer"
+                className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium cursor-pointer transition ${
+                  capo > 0 || droneActive || leftHanded
+                    ? 'border-[#f5b942]/45 bg-[#f5b942]/10 text-[#f5b942]'
+                    : 'border-white/[0.07] bg-[#101218] text-[#9ca3af] hover:bg-[#171a23] hover:text-[#f4f4f6]'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Rig</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(true)}
+                title="Keyboard Shortcuts (?)"
+                aria-label="Keyboard shortcuts"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.07] bg-[#101218] text-[#9ca3af] hover:bg-[#171a23] hover:text-[#f4f4f6] cursor-pointer transition"
+              >
+                <Keyboard className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile/Tablet Navigation Strip */}
+          <nav className="flex lg:hidden w-full overflow-x-auto gap-1 px-4 pb-2">
             {STUDIO_NAV.map((item) => {
               const Icon = item.icon;
               const active = room === item.id;
@@ -704,286 +943,10 @@ export function App() {
                 <button
                   key={item.id}
                   onClick={() => setRoom(item.id)}
-                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition cursor-pointer ${
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium shrink-0 cursor-pointer transition ${
                     active
-                      ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-sm'
-                      : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100'
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Sidebar Bottom Status */}
-        <div className="space-y-2 border-t border-white/[0.06] pt-4 text-[11px] text-zinc-500 px-1">
-          <div className="flex items-center justify-between">
-            <span>Session</span>
-            <span className="font-mono text-zinc-300 flex items-center gap-1">
-              <Clock className="h-3 w-3" /> {formattedTime}
-            </span>
-          </div>
-          <div className="text-[10px] text-zinc-600 leading-relaxed">
-            <span className="font-mono text-zinc-400">Space</span> Play ·{' '}
-            <span className="font-mono text-zinc-400">[ ]</span> BPM ±5 ·{' '}
-            <span className="font-mono text-zinc-400">← →</span> Bars ·{' '}
-            <span className="font-mono text-zinc-400">?</span> Shortcuts
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Studio Content Column */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Clean Studio Top Bar */}
-        <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#07080a]/90 backdrop-blur-md px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          {/* Mobile Brand + Active Room Title */}
-          <div className="flex items-center gap-3">
-            <FretLabMark className="h-8 w-8 shrink-0 lg:hidden" />
-            <div>
-              <h1 className="font-display text-sm font-bold text-white leading-tight">
-                {activeRoomMeta.label}
-              </h1>
-              <p className="text-[11px] text-zinc-500 hidden sm:block">{activeRoomMeta.subtitle}</p>
-            </div>
-          </div>
-
-          {/* Global Studio Rig Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={guitarTone}
-              onChange={(e) => {
-                const t = e.target.value as GuitarTone;
-                setGuitarTone(t);
-                audioEngine.setGuitarTone(t);
-              }}
-              title="Amp Character"
-              aria-label="Amp character"
-              className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
-            >
-              <option value="acoustic">Amp: Acoustic Steel</option>
-              <option value="clean">Amp: Clean Electric</option>
-              <option value="warm">Amp: Warm Jazz</option>
-              <option value="crunch">Amp: Crunch Lead</option>
-            </select>
-
-            <button
-              onClick={handleToggleDrone}
-              aria-pressed={droneActive}
-              title="Sustained Root + 5th Modal Drone"
-              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
-                droneActive
-                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
-                  : 'border-white/[0.08] bg-[#0f1014] text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Drone {droneActive ? `(${noteName(rootPc, preferFlats)})` : ''}
-            </button>
-
-            <select
-              value={selectedTuningId}
-              onChange={(e) => {
-                const found = TUNING_PRESETS.find((t) => t.id === e.target.value);
-                if (found) handleSelectTuningPreset(found);
-              }}
-              title="Instrument & Tuning"
-              aria-label="Instrument tuning"
-              className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none cursor-pointer max-w-[195px]"
-            >
-              {(['Standard & Drop', 'Open & Folk', 'Low / Extended', 'Other Instruments'] as const).map(
-                (cat) => (
-                  <optgroup key={cat} label={cat}>
-                    {TUNING_PRESETS.filter((t) => t.category === cat).map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )
-              )}
-              {selectedTuningId === 'custom' && <option value="custom">Custom Tuning</option>}
-            </select>
-
-            <select
-              aria-label="Global capo"
-              title="Global capo position"
-              value={capo}
-              onChange={(event) => setCapo(Number(event.target.value))}
-              className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-amber-300 focus:outline-none cursor-pointer"
-            >
-              {Array.from({ length: 13 }, (_, fret) => (
-                <option key={fret} value={fret}>
-                  {fret === 0 ? 'Capo: None' : `Capo: ${fret}`}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              aria-pressed={leftHanded}
-              onClick={() => setLeftHanded((value) => !value)}
-              title="Mirror neck for left-handed playing"
-              className={`rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
-                leftHanded
-                  ? 'border-amber-400/50 bg-amber-500/10 text-amber-300'
-                  : 'border-white/[0.08] bg-[#0f1014] text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              {leftHanded ? 'Left-handed' : 'Right-handed'}
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={stringOrientationFlip}
-              onClick={() => setStringOrientationFlip((value) => !value)}
-              title="Flip the displayed string order"
-              className={`rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
-                stringOrientationFlip
-                  ? 'border-amber-400/50 bg-amber-500/10 text-amber-300'
-                  : 'border-white/[0.08] bg-[#0f1014] text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              {stringOrientationFlip ? 'Low strings top' : 'High strings top'}
-            </button>
-
-            {midiNoteLabel && (
-              <span className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 font-mono text-[11px] font-bold text-emerald-300">
-                MIDI: {midiNoteLabel}
-              </span>
-            )}
-
-            <button
-              type="button"
-              onClick={() => projectInputRef.current?.click()}
-              title="Import .fretlab.json project"
-              className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
-            >
-              Import
-            </button>
-            <input
-              ref={projectInputRef}
-              type="file"
-              accept=".json,.fretlab.json,application/json"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                if (file) void handleImportProject(file);
-                event.currentTarget.value = '';
-              }}
-            />
-            <button
-              type="button"
-              onClick={handleExportProject}
-              title="Export portable .fretlab.json project"
-              className="rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
-            >
-              Export
-            </button>
-
-            <button
-              onClick={() => {
-                const payload = btoa(
-                  encodeURIComponent(
-                    JSON.stringify({
-                      r: rootPc,
-                      s: scaleId,
-                      t: selectedTuningId,
-                      b: bpm,
-                      c: bars.map((x) => x.chord),
-                    })
-                  )
-                );
-                const nextUrl = `${window.location.origin}${window.location.pathname}#jam=${payload}`;
-                window.history.replaceState(null, '', `#jam=${payload}`);
-                void navigator.clipboard?.writeText(nextUrl);
-                setCopiedShare(true);
-                window.setTimeout(() => setCopiedShare(false), 1600);
-                setShareModalUrl(nextUrl);
-              }}
-              title="Share QR Code & URL Preset"
-              aria-label="Share jam session QR code"
-              className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
-            >
-              {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{copiedShare ? 'Copied' : 'Share / QR'}</span>
-            </button>
-
-            <button
-              onClick={() => window.print()}
-              title="Print current view or Save as PDF Sheet"
-              aria-label="Print or save as PDF"
-              className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
-            >
-              <Printer className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="hidden md:inline">Print</span>
-            </button>
-
-            <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5">
-              <Volume2 className="h-3.5 w-3.5 text-zinc-400" />
-              <input
-                type="range"
-                aria-label="Master volume"
-                min={0}
-                max={1}
-                step={0.05}
-                value={masterVol}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setMasterVol(v);
-                  audioEngine.setMasterVolume(v);
-                }}
-                className="w-14 accent-zinc-200"
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5">
-              <Maximize2 className="h-3.5 w-3.5 text-zinc-400" />
-              <button
-                onClick={() => setStageModeOpen(true)}
-                title="Stage / Focus Mode (Fretboard & Jam, Song Maker)"
-                className="flex items-center gap-1 rounded-lg px-1 py-1 text-xs text-zinc-300 hover:text-white cursor-pointer"
-              >
-                Stage / Focus
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5">
-              <Plug className="h-3.5 w-3.5 text-zinc-400" />
-              <button
-                onClick={() => setMidiLearnOpen(true)}
-                title="MIDI Learn (Web MIDI controllers)"
-                className="flex items-center gap-1 rounded-lg px-1 py-1 text-xs text-zinc-300 hover:text-white cursor-pointer"
-              >
-                MIDI
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0f1014] px-2.5 py-1.5">
-              <Keyboard className="h-3.5 w-3.5 text-zinc-400" />
-              <button
-                onClick={() => setShortcutsOpen(true)}
-                title="Keyboard Shortcuts Cheat Sheet"
-                className="flex items-center gap-1 rounded-lg px-1 py-1 text-xs text-zinc-300 hover:text-white cursor-pointer"
-              >
-                Shortcuts
-              </button>
-            </div>
-          </div>
-
-          {/* Mobile/Tablet Navigation Strip */}
-          <nav className="flex lg:hidden w-full overflow-x-auto gap-1 pt-1">
-            {STUDIO_NAV.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setRoom(item.id)}
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium shrink-0 cursor-pointer ${
-                    room === item.id
-                      ? 'bg-zinc-100 text-zinc-950 font-semibold'
-                      : 'bg-[#0f1014] text-zinc-400 border border-white/[0.06]'
+                      ? 'bg-[#f5b942] text-[#08090c] font-semibold'
+                      : 'bg-[#101218] text-[#9ca3af] border border-white/[0.07]'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -995,71 +958,7 @@ export function App() {
         </header>
 
         {/* Room Workspace */}
-        <main className="flex-1 mx-auto w-full max-w-[1380px] px-4 lg:px-6 py-5 space-y-5">
-          {/* Key & Scale Bar (Only shown on Fretboard rooms) */}
-          {showFretboard && (
-            <section className="rounded-2xl border border-white/[0.07] bg-[#0f1014] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1">
-                {notePalette.map((label, pc) => (
-                  <button
-                    key={pc}
-                    onClick={() => setRootPc(pc)}
-                    className={`h-7 min-w-[32px] rounded-md px-2 font-mono text-xs font-semibold transition cursor-pointer ${
-                      mod12(rootPc) === pc
-                        ? 'bg-amber-400 text-zinc-950 font-bold'
-                        : 'bg-zinc-950 text-zinc-400 border border-white/[0.06] hover:text-zinc-100'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <select
-                  aria-label="Scale"
-                  value={scaleId}
-                  onChange={(e) => setScaleId(e.target.value)}
-                  className="rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-zinc-100 focus:border-amber-500/60 focus:outline-none cursor-pointer"
-                >
-                  {(['Pentatonic & Blues', 'Major & Modes', 'Minor & Melodic', 'Exotic & Jazz'] as const).map(
-                    (cat) => (
-                      <optgroup key={cat} label={cat}>
-                        {SCALES.filter((s) => s.category === cat).map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {noteName(rootPc, preferFlats)} {s.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )
-                  )}
-                </select>
-
-                <div className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-zinc-950 px-2.5 py-1 font-mono text-xs">
-                  {currentScale.intervals.map((iv) => (
-                    <span
-                      key={iv}
-                      title={`Interval ${INTERVAL_NAMES[iv]}`}
-                      className={`px-1 ${
-                        iv === 0
-                          ? 'text-amber-400 font-bold'
-                          : currentScale.characteristicIntervals.includes(iv)
-                            ? 'text-violet-400 font-semibold'
-                            : 'text-zinc-400'
-                      }`}
-                    >
-                      {noteName(rootPc + iv, preferFlats)}
-                    </span>
-                  ))}
-                </div>
-
-                <span className="hidden xl:inline-flex items-center gap-1 text-[11px] text-zinc-500">
-                  <Sparkles className="h-3 w-3 text-amber-400" />
-                  {currentScale.vibe}
-                </span>
-              </div>
-            </section>
-          )}
+        <main className="flex-1 mx-auto w-full max-w-[1400px] px-4 lg:px-6 py-5 space-y-5">
 
           <RoomErrorBoundary key={room}>
           <Suspense fallback={<div className="rounded-xl border border-white/[0.08] bg-[#111115] p-6 text-sm text-zinc-400">Loading studio room…</div>}>
@@ -1088,6 +987,16 @@ export function App() {
               leftHanded={leftHanded}
               stringOrientationFlip={stringOrientationFlip}
               onChangeStringOrientationFlip={setStringOrientationFlip}
+              fretboardFinish={fretboardFinish}
+              onChangeFretboardFinish={(f) => {
+                setFretboardFinish(f);
+                writeStoredObject('fretlab_fretboard_finish', { finish: f, inlay: fretInlay });
+              }}
+              fretInlay={fretInlay}
+              onChangeFretInlay={(inlay) => {
+                setFretInlay(inlay);
+                writeStoredObject('fretlab_fretboard_finish', { finish: fretboardFinish, inlay });
+              }}
               isPlaying={isPlaying}
             />
           )}
@@ -1233,44 +1142,15 @@ export function App() {
 
           {room === 'guide' && <GuidePanel />}
 
-          {/* Song Slowdowner / Solo Cinema: mode toggle inside room 0. AudioTranscriber
-              stays mounted (hidden) while jam-along is live so playback + chord sync continue. */}
-          {room === 'slowdowner' && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-[#0f1014] p-2">
-              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.06] bg-zinc-950 p-1">
-                <button
-                  type="button"
-                  onClick={() => setSlowdownerMode('cinema')}
-                  aria-pressed={slowdownerMode === 'cinema'}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                    slowdownerMode === 'cinema' ? 'bg-zinc-100 text-zinc-950' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  Solo Cinema · Video → TAB
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSlowdownerMode('slowdowner')}
-                  aria-pressed={slowdownerMode === 'slowdowner'}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                    slowdownerMode === 'slowdowner' ? 'bg-zinc-100 text-zinc-950' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  Slowdowner & Chord Transcriber
-                </button>
-              </div>
-              <span className="px-2 font-mono text-[10px] text-zinc-500">ROOM 0 · SOLO CINEMA & SLOWDOWNER</span>
-            </div>
-          )}
-
           {room === 'slowdowner' && slowdownerMode === 'cinema' && (
-            <Suspense fallback={<div className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-8 text-center text-sm text-zinc-400">Loading Solo Cinema…</div>}>
+            <Suspense fallback={<div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-8 text-center text-sm text-[#9ca3af]">Loading Solo Cinema…</div>}>
               <SoloCinema
                 stringsMidi={stringsMidi}
                 capo={capo}
                 selectedTuningId={selectedTuningId}
                 rootPc={rootPc}
                 scale={currentScale}
+                onOpenSlowdowner={() => setSlowdownerMode('slowdowner')}
                 onSendTabToStudio={(notes, _strings, title) => {
                   const cells = notes
                     .slice()
@@ -1320,10 +1200,22 @@ export function App() {
 
           {(room === 'slowdowner' || jamAlongActive) && (
             <div
-              className={room === 'slowdowner' && slowdownerMode === 'slowdowner' ? undefined : 'hidden'}
+              className={room === 'slowdowner' && slowdownerMode === 'slowdowner' ? 'space-y-3' : 'hidden'}
               aria-hidden={!(room === 'slowdowner' && slowdownerMode === 'slowdowner')}
             >
-              <Suspense fallback={<div className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-8 text-center text-sm text-zinc-400">Loading Song Slowdowner…</div>}>
+              {room === 'slowdowner' && slowdownerMode === 'slowdowner' && (
+                <div className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-[#101218] px-4 py-2.5">
+                  <span className="font-editorial text-lg text-[#f4f4f6]">Slowdowner &amp; Chord Transcriber</span>
+                  <button
+                    type="button"
+                    onClick={() => setSlowdownerMode('cinema')}
+                    className="rounded-lg border border-white/[0.07] bg-[#171a23] px-3 py-1.5 text-xs font-medium text-[#f5b942] hover:bg-[#1e222e] cursor-pointer"
+                  >
+                    ← Back to Solo Cinema
+                  </button>
+                </div>
+              )}
+              <Suspense fallback={<div className="rounded-2xl border border-white/[0.07] bg-[#101218] p-8 text-center text-sm text-[#9ca3af]">Loading Song Slowdowner…</div>}>
                 <AudioTranscriber
                   onJamAlong={(chord, active) => {
                     setJamAlongChord(chord);
@@ -1533,6 +1425,280 @@ export function App() {
 
       {/* MIDI Learn Modal */}
       {midiLearnOpen && <MidiLearnModal open={midiLearnOpen} onClose={() => setMidiLearnOpen(false)} />}
+
+      {/* Slide-Over Rig & Audio Drawer */}
+      {rigDrawerOpen && (
+        <div
+          className="no-print fixed inset-0 z-[55] flex justify-end bg-black/60 backdrop-blur-xs"
+          onMouseDown={() => setRigDrawerOpen(false)}
+        >
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Rig and Audio Settings"
+            onMouseDown={(e) => e.stopPropagation()}
+            className="w-full max-w-sm h-full overflow-y-auto border-l border-white/[0.07] bg-[#101218] p-5 shadow-2xl space-y-5"
+          >
+            <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+              <div>
+                <h2 className="font-display text-sm font-bold text-[#f4f4f6]">Rig &amp; Audio Studio</h2>
+                <p className="text-[11px] text-[#64748b]">Hardware, neck ergonomics, tone &amp; project bundle</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Rig drawer"
+                onClick={() => setRigDrawerOpen(false)}
+                className="rounded-lg p-1.5 text-[#9ca3af] hover:bg-[#171a23] hover:text-[#f4f4f6] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Audio & Tone */}
+            <div className="space-y-3">
+              <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#64748b]">Audio &amp; Amp</div>
+              <div className="space-y-2.5">
+                <label className="block text-xs text-[#9ca3af]">
+                  Guitar Tone
+                  <select
+                    value={guitarTone}
+                    onChange={(e) => {
+                      const t = e.target.value as GuitarTone;
+                      setGuitarTone(t);
+                      audioEngine.setGuitarTone(t);
+                    }}
+                    className="mt-1 w-full rounded-lg border border-white/[0.07] bg-[#171a23] px-3 py-2 text-xs text-[#f4f4f6] focus:outline-none cursor-pointer"
+                  >
+                    <option value="acoustic">Acoustic Steel</option>
+                    <option value="clean">Clean Electric</option>
+                    <option value="warm">Warm Jazz</option>
+                    <option value="crunch">Crunch Lead</option>
+                  </select>
+                </label>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs text-[#9ca3af]">
+                    <span>Studio Reverb Mix</span>
+                    <span className="font-mono tabular-nums text-[#f5b942]">{Math.round(reverbMix * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={reverbMix}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setReverbMix(v);
+                      audioEngine.setReverbMix(v);
+                    }}
+                    className="w-full accent-[#f5b942]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs text-[#9ca3af]">
+                    <span className="flex items-center gap-1.5"><Volume2 className="h-3.5 w-3.5" /> Master Volume</span>
+                    <span className="font-mono tabular-nums text-[#f4f4f6]">{Math.round(masterVol * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Master volume"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={masterVol}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setMasterVol(v);
+                      audioEngine.setMasterVolume(v);
+                    }}
+                    className="w-full accent-[#f5b942]"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  aria-pressed={droneActive}
+                  onClick={handleToggleDrone}
+                  className={`w-full rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer transition ${
+                    droneActive
+                      ? 'border-[#f5b942]/50 bg-[#f5b942]/15 text-[#f5b942]'
+                      : 'border-white/[0.07] bg-[#171a23] text-[#9ca3af] hover:text-[#f4f4f6]'
+                  }`}
+                >
+                  Modal Drone ({noteName(rootPc, preferFlats)} + 5th) — {droneActive ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            </div>
+
+            {/* Neck & Luthier Setup */}
+            <div className="space-y-3 border-t border-white/[0.07] pt-4">
+              <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#64748b]">Neck &amp; Luthier</div>
+              <label className="block text-xs text-[#9ca3af]">
+                Capo Position
+                <select
+                  aria-label="Global capo"
+                  value={capo}
+                  onChange={(e) => setCapo(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-white/[0.07] bg-[#171a23] px-3 py-2 text-xs text-[#f5b942] focus:outline-none cursor-pointer"
+                >
+                  {Array.from({ length: 13 }, (_, fret) => (
+                    <option key={fret} value={fret}>
+                      {fret === 0 ? 'No Capo' : `Capo Fret ${fret}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={leftHanded}
+                  onClick={() => setLeftHanded((v) => !v)}
+                  className={`rounded-lg border px-3 py-2 text-xs cursor-pointer ${
+                    leftHanded
+                      ? 'border-[#f5b942]/50 bg-[#f5b942]/15 text-[#f5b942]'
+                      : 'border-white/[0.07] bg-[#171a23] text-[#9ca3af] hover:text-[#f4f4f6]'
+                  }`}
+                >
+                  {leftHanded ? 'Left-Handed' : 'Right-Handed'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={stringOrientationFlip}
+                  onClick={() => setStringOrientationFlip((v) => !v)}
+                  className={`rounded-lg border px-3 py-2 text-xs cursor-pointer ${
+                    stringOrientationFlip
+                      ? 'border-[#f5b942]/50 bg-[#f5b942]/15 text-[#f5b942]'
+                      : 'border-white/[0.07] bg-[#171a23] text-[#9ca3af] hover:text-[#f4f4f6]'
+                  }`}
+                >
+                  {stringOrientationFlip ? 'Low Strings Top' : 'High Strings Top'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-xs text-[#9ca3af]">
+                  Fretboard Wood
+                  <select
+                    value={fretboardFinish}
+                    onChange={(e) => {
+                      const f = e.target.value as FretboardFinishId;
+                      setFretboardFinish(f);
+                      writeStoredObject('fretlab_fretboard_finish', { finish: f, inlay: fretInlay });
+                    }}
+                    className="mt-1 w-full rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-2 text-xs text-[#f4f4f6] cursor-pointer"
+                  >
+                    <option value="obsidian">Obsidian</option>
+                    <option value="ebony">Ebony</option>
+                    <option value="rosewood">Rosewood</option>
+                    <option value="maple">Roasted Maple</option>
+                  </select>
+                </label>
+                <label className="text-xs text-[#9ca3af]">
+                  Inlay Style
+                  <select
+                    value={fretInlay}
+                    onChange={(e) => {
+                      const inlay = e.target.value as FretboardInlayStyle;
+                      setFretInlay(inlay);
+                      writeStoredObject('fretlab_fretboard_finish', { finish: fretboardFinish, inlay });
+                    }}
+                    className="mt-1 w-full rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-2 text-xs text-[#f4f4f6] cursor-pointer"
+                  >
+                    <option value="dots">Dots</option>
+                    <option value="trapezoids">Trapezoids</option>
+                    <option value="sharkfins">Sharkfins</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            {/* Hardware, Share & Bundle */}
+            <div className="space-y-2.5 border-t border-white/[0.07] pt-4">
+              <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#64748b]">MIDI, Share &amp; Project</div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRigDrawerOpen(false);
+                    setMidiLearnOpen(true);
+                  }}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#171a23] px-3 py-2 text-xs text-[#f4f4f6] hover:bg-[#1e222e] cursor-pointer"
+                >
+                  <Plug className="h-3.5 w-3.5 text-[#10b981]" /> MIDI Learn
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRigDrawerOpen(false);
+                    window.print();
+                  }}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#171a23] px-3 py-2 text-xs text-[#f4f4f6] hover:bg-[#1e222e] cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5 text-[#9ca3af]" /> Print PDF
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const payload = btoa(
+                    encodeURIComponent(
+                      JSON.stringify({
+                        r: rootPc,
+                        s: scaleId,
+                        t: selectedTuningId,
+                        b: bpm,
+                        c: bars.map((x) => x.chord),
+                      })
+                    )
+                  );
+                  const nextUrl = `${window.location.origin}${window.location.pathname}#jam=${payload}`;
+                  window.history.replaceState(null, '', `#jam=${payload}`);
+                  void navigator.clipboard?.writeText(nextUrl);
+                  setCopiedShare(true);
+                  window.setTimeout(() => setCopiedShare(false), 1600);
+                  setRigDrawerOpen(false);
+                  setShareModalUrl(nextUrl);
+                }}
+                className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-[#f5b942] px-3 py-2 text-xs font-semibold text-[#08090c] hover:bg-amber-300 cursor-pointer"
+              >
+                <Share2 className="h-3.5 w-3.5" /> Share Offline QR Code &amp; Link
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => projectInputRef.current?.click()}
+                  className="rounded-lg border border-white/[0.07] bg-[#171a23] px-3 py-2 text-xs text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                >
+                  Import .fretlab.json
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportProject}
+                  className="rounded-lg border border-white/[0.07] bg-[#171a23] px-3 py-2 text-xs text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                >
+                  Export .fretlab.json
+                </button>
+              </div>
+              <input
+                ref={projectInputRef}
+                type="file"
+                accept=".json,.fretlab.json,application/json"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (file) void handleImportProject(file);
+                  event.currentTarget.value = '';
+                }}
+              />
+            </div>
+          </aside>
+        </div>
+      )}
 
       {/* Keyboard Shortcuts Cheat Sheet */}
       {shortcutsOpen && <ShortcutsCheatSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />}

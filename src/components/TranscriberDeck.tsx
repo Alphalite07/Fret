@@ -396,7 +396,7 @@ export const TranscriberDeck: React.FC = () => {
             <button
               onClick={() => setLoopA(currentTime)}
               disabled={!audioUrl}
-              className="rounded-lg border border-white/[0.08] bg-zinc-900 px-2.5 py-1 font-mono text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+              className="rounded-lg border border-white/[0.07] bg-zinc-900 px-2.5 py-1 font-mono text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
             >
               Set A {loopA !== null ? `(${fmtTime(loopA)})` : ''}
             </button>
@@ -406,7 +406,7 @@ export const TranscriberDeck: React.FC = () => {
                 if (loopA !== null && currentTime > loopA) setAbLoopActive(true);
               }}
               disabled={!audioUrl}
-              className="rounded-lg border border-white/[0.08] bg-zinc-900 px-2.5 py-1 font-mono text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+              className="rounded-lg border border-white/[0.07] bg-zinc-900 px-2.5 py-1 font-mono text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
             >
               Set B {loopB !== null ? `(${fmtTime(loopB)})` : ''}
             </button>
@@ -416,7 +416,7 @@ export const TranscriberDeck: React.FC = () => {
               className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs cursor-pointer disabled:opacity-40 ${
                 abLoopActive
                   ? 'border-amber-400/60 bg-amber-500/15 text-amber-300'
-                  : 'border-white/[0.08] text-zinc-400'
+                  : 'border-white/[0.07] text-zinc-400'
               }`}
             >
               <Repeat className="h-3 w-3" /> Loop A–B
@@ -428,7 +428,7 @@ export const TranscriberDeck: React.FC = () => {
                   setLoopB(null);
                   setAbLoopActive(false);
                 }}
-                className="rounded-lg border border-white/[0.08] p-1 text-zinc-500 hover:text-white cursor-pointer"
+                className="rounded-lg border border-white/[0.07] p-1 text-zinc-500 hover:text-white cursor-pointer"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
@@ -453,7 +453,7 @@ export const TranscriberDeck: React.FC = () => {
             className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
               micChromaOn
                 ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
-                : 'border-white/[0.08] bg-zinc-900 text-zinc-200 hover:bg-zinc-800'
+                : 'border-white/[0.07] bg-zinc-900 text-zinc-200 hover:bg-zinc-800'
             }`}
           >
             {micChromaOn ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
@@ -466,7 +466,7 @@ export const TranscriberDeck: React.FC = () => {
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-          <div className="md:col-span-3 rounded-xl border border-white/[0.08] bg-zinc-900/70 p-4 text-center">
+          <div className="md:col-span-3 rounded-xl border border-white/[0.07] bg-zinc-900/70 p-4 text-center">
             <div className="text-[10px] font-mono uppercase text-zinc-500">Estimated Chord</div>
             <div className="font-display text-4xl font-bold text-emerald-400 mt-1">
               {detectedChord.chord}

@@ -272,7 +272,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
   };
 
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-[#111115] overflow-hidden">
+    <div className="rounded-2xl border border-white/[0.07] bg-[#101218] overflow-hidden">
       {/* Clean Sub-Nav */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-950/90 p-0.5 border border-white/[0.06]">
@@ -323,13 +323,13 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   onClick={strumSelected}
-                  className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
                 >
                   <Volume2 className="h-3.5 w-3.5 text-emerald-400" /> Strum Selection
                 </button>
                 <button
                   onClick={() => setSelectedFrets(new Map())}
-                  className="flex items-center gap-1 rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
+                  className="flex items-center gap-1 rounded-lg border border-white/[0.07] px-3 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
                 >
                   <RotateCcw className="h-3.5 w-3.5" /> Clear
                 </button>
@@ -358,7 +358,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
             </div>
 
             {/* Clickable 14-Fret Mini Neck Picker */}
-            <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0a0a0d] p-3">
+            <div className="overflow-x-auto rounded-xl border border-white/[0.07] bg-[#0a0a0d] p-3">
               <div className="min-w-[760px] select-none space-y-2">
                 <div className="flex pl-10 text-[10px] font-mono text-zinc-600">
                   {displayFrets(15).map((f) => (
@@ -471,7 +471,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
                   value={chordQueryText}
                   onChange={(e) => setChordQueryText(e.target.value)}
                   placeholder="Type chords: Am F C G"
-                  className="w-full rounded-lg border border-white/[0.08] bg-zinc-900 px-3 py-1.5 text-xs font-mono text-white focus:border-sky-400/60 focus:outline-none"
+                  className="w-full rounded-lg border border-white/[0.07] bg-zinc-900 px-3 py-1.5 text-xs font-mono text-white focus:border-sky-400/60 focus:outline-none"
                 />
                 <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
                   {progressionScaleMatches.slice(0, 5).map((m) => (
@@ -514,7 +514,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
                     setTargetNotePc(Math.floor(Math.random() * 12));
                     setFoundDrillKeys(new Set());
                   }}
-                  className="rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                  className="rounded-lg border border-white/[0.07] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
                 >
                   Random Note
                 </button>
@@ -526,7 +526,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
                   className={`rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
                     noteDrillHidden
                       ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
-                      : 'border-white/[0.08] bg-zinc-950 text-zinc-300'
+                      : 'border-white/[0.07] bg-zinc-950 text-zinc-300'
                   }`}
                 >
                   {noteDrillHidden
@@ -555,7 +555,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
               ))}
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0a0a0d] p-3">
+            <div className="overflow-x-auto rounded-xl border border-white/[0.07] bg-[#0a0a0d] p-3">
               <div className="min-w-[740px] select-none space-y-2">
                 <div className="flex pl-10 text-[10px] font-mono text-zinc-600">
                   {displayFrets(13).map((f) => (
@@ -624,7 +624,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => stepCircleOfFifths(-1)}
-                  className="rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                  className="rounded-lg border border-white/[0.07] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
                 >
                   ← Prev 5th
                 </button>
@@ -633,7 +633,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
                 </span>
                 <button
                   onClick={() => stepCircleOfFifths(1)}
-                  className="rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                  className="rounded-lg border border-white/[0.07] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
                 >
                   Next 5th →
                 </button>
@@ -674,7 +674,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
             </div>
 
             {/* Live Fretboard Map of Custom Arpeggio */}
-            <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0a0a0d] p-3">
+            <div className="overflow-x-auto rounded-xl border border-white/[0.07] bg-[#0a0a0d] p-3">
               <div className="min-w-[780px] select-none space-y-2">
                 <div className="flex pl-10 text-[10px] font-mono text-zinc-600">
                   {displayFrets(16).map((f) => (
@@ -750,7 +750,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
                 </button>
                 <button
                   onClick={() => setHumCapturedMidis([])}
-                  className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs text-zinc-400 hover:text-white cursor-pointer"
+                  className="rounded-lg border border-white/[0.07] px-3 py-2 text-xs text-zinc-400 hover:text-white cursor-pointer"
                 >
                   Clear
                 </button>
@@ -764,7 +764,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
             )}
 
             <div className="rounded-xl border border-white/[0.07] bg-zinc-950/80 p-4 flex flex-wrap items-center gap-4">
-              <div className="rounded-xl border border-white/[0.08] bg-zinc-900 px-4 py-2 text-center min-w-[90px]">
+              <div className="rounded-xl border border-white/[0.07] bg-zinc-900 px-4 py-2 text-center min-w-[90px]">
                 <div className="text-[10px] text-zinc-500 uppercase">Live Note</div>
                 <div className="font-display text-2xl font-bold text-amber-400">
                   {humActive ? humLiveNote : '—'}
@@ -776,7 +776,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
                     <button
                       key={`${m}-${idx}`}
                       onClick={() => audioEngine.playGuitarNote(m, 0.8, 0.36)}
-                      className="rounded-md border border-white/[0.08] bg-zinc-900 px-2.5 py-1 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400/50 cursor-pointer"
+                      className="rounded-md border border-white/[0.07] bg-zinc-900 px-2.5 py-1 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400/50 cursor-pointer"
                     >
                       {midiToNoteName(m)}
                     </button>
@@ -820,7 +820,7 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
                       <button
                         key={c.symbol + c.roman}
                         onClick={() => audioEngine.playChordComp(c.symbol, 1.2, 0.5, 'strum')}
-                        className="rounded-lg border border-white/[0.08] bg-zinc-900 px-3 py-2 text-left hover:border-emerald-400/50 cursor-pointer"
+                        className="rounded-lg border border-white/[0.07] bg-zinc-900 px-3 py-2 text-left hover:border-emerald-400/50 cursor-pointer"
                       >
                         <div className="font-mono text-[10px] text-amber-400">{c.roman}</div>
                         <div className="font-display text-sm font-bold text-white">{c.symbol}</div>

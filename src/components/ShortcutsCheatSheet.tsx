@@ -6,7 +6,7 @@ interface ShortcutsCheatSheetProps {
   onClose: () => void;
 }
 
-const KBD_CLASS = 'rounded border border-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-zinc-500';
+const KBD_CLASS = 'rounded border border-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] text-zinc-500';
 
 export const ShortcutsCheatSheet: React.FC<ShortcutsCheatSheetProps> = ({ open, onClose }) => {
   const isMac = /Mac|iPod|iPhone|iPad/.test(typeof navigator === 'object' ? (navigator.platform ?? '') : '');
@@ -57,7 +57,7 @@ export const ShortcutsCheatSheet: React.FC<ShortcutsCheatSheetProps> = ({ open, 
         role="dialog"
         aria-modal="true"
         aria-label="Keyboard Shortcuts"
-        className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#111115] shadow-2xl flex flex-col"
+        className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#101218] shadow-2xl flex flex-col"
       >
         <div className="border-b border-white/[0.07] flex items-center justify-between px-4 py-3">
           <h2 className="font-semibold text-white">Keyboard Shortcuts</h2>

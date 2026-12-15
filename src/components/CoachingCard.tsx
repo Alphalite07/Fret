@@ -35,7 +35,7 @@ export const CoachingCard: React.FC<CoachingCardProps> = ({
   activeNote = null,
   nextChord,
   onEditCoaching,
-  defaultWarm = true,
+  defaultWarm = false,
 }) => {
   const [warm, setWarm] = useState(defaultWarm);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
@@ -76,11 +76,11 @@ export const CoachingCard: React.FC<CoachingCardProps> = ({
 
   const shell = warm
     ? 'border-[#d8c7a6] bg-[#f4ebd9] text-[#1c1917] shadow-[0_18px_45px_-25px_rgba(120,88,30,0.55)]'
-    : 'border-white/[0.08] bg-[#0f1014] text-zinc-100';
-  const muted = warm ? 'text-[#8a7255]' : 'text-zinc-500';
+    : 'border-white/[0.07] bg-[#101218] text-[#f4f4f6] shadow-[0_12px_32px_-18px_rgba(0,0,0,0.72)]';
+  const muted = warm ? 'text-[#8a7255]' : 'text-[#64748b]';
   const divider = warm ? 'border-[#d9cab0]' : 'border-white/[0.07]';
-  const valueColor = warm ? 'text-[#1c1917]' : 'text-white';
-  const panel = warm ? 'bg-[#efe3cd] border-[#dccdb1]' : 'bg-[#0a0b0e] border-white/[0.06]';
+  const valueColor = warm ? 'text-[#1c1917]' : 'text-[#f4f4f6]';
+  const panel = warm ? 'bg-[#efe3cd] border-[#dccdb1]' : 'bg-[#171a23] border-white/[0.07]';
 
   return (
     <article className={`relative overflow-hidden rounded-2xl border ${shell}`}>
@@ -94,7 +94,7 @@ export const CoachingCard: React.FC<CoachingCardProps> = ({
             <div className={`text-[10px] font-bold tracking-[0.22em] ${muted}`}>
               SOLO CINEMA · EDITORIAL COACHING
             </div>
-            <h2 className="mt-1 font-display text-xl font-bold leading-tight truncate">{doc.title}</h2>
+            <h2 className="mt-1 font-editorial text-2xl leading-tight truncate">{doc.title}</h2>
             <div className={`mt-0.5 text-[11px] font-mono truncate ${muted}`}>
               {doc.keyName} · {doc.bpm} BPM · {Math.round(doc.durationSec)}s
               {doc.capo > 0 ? ` · Capo ${doc.capo}` : ''}

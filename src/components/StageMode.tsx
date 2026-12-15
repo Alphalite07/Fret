@@ -148,7 +148,7 @@ export const StageMode: React.FC<StageModeProps> = ({
                       return (
                         <div
                           key={fret}
-                          className={`relative flex-1 h-full flex items-center justify-center border-r border-white/[0.08] ${
+                          className={`relative flex-1 h-full flex items-center justify-center border-r border-white/[0.07] ${
                             fret === 0
                               ? 'max-w-[44px] border-r-[3px] border-zinc-700/60 bg-black/30'
                               : ''

@@ -248,7 +248,7 @@ export const ScrollingTabRibbon: React.FC<ScrollingTabRibbonProps> = ({
   };
 
   return (
-    <div className="relative rounded-xl border border-white/[0.08] bg-[#08090c] overflow-hidden">
+    <div className="relative rounded-xl border border-white/[0.07] bg-[#08090c] overflow-hidden">
       {/* Header strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-1.5 text-[10px]">
         <div className="flex items-center gap-2 min-w-0">
@@ -449,7 +449,7 @@ export const ScrollingTabRibbon: React.FC<ScrollingTabRibbonProps> = ({
         {/* Inline note editor popover */}
         {editingNote && editable && onEditNote && (
           <div
-            className="absolute z-30 w-64 rounded-xl border border-amber-400/40 bg-[#111115] p-3 shadow-2xl"
+            className="absolute z-30 w-64 rounded-xl border border-amber-400/40 bg-[#101218] p-3 shadow-2xl"
             style={{
               left: Math.max(8, Math.min(width - 272, editingNote.startSec * pxPerSec - Math.max(0, displayTime * pxPerSec - width * PLAYHEAD_FRAC))),
               top: 6,
@@ -473,7 +473,7 @@ export const ScrollingTabRibbon: React.FC<ScrollingTabRibbonProps> = ({
                 <select
                   value={editString}
                   onChange={(e) => setEditString(Number(e.target.value))}
-                  className="w-full rounded-md border border-white/[0.08] bg-zinc-950 px-2 py-1 text-zinc-200 focus:outline-none"
+                  className="w-full rounded-md border border-white/[0.07] bg-zinc-950 px-2 py-1 text-zinc-200 focus:outline-none"
                 >
                   {stringsMidi.map((_, idx) => (
                     <option key={idx} value={idx}>
@@ -490,7 +490,7 @@ export const ScrollingTabRibbon: React.FC<ScrollingTabRibbonProps> = ({
                   max={24}
                   value={editFret}
                   onChange={(e) => setEditFret(Math.max(0, Math.min(24, Number(e.target.value) || 0)))}
-                  className="w-full rounded-md border border-white/[0.08] bg-zinc-950 px-2 py-1 font-mono text-zinc-200 focus:outline-none"
+                  className="w-full rounded-md border border-white/[0.07] bg-zinc-950 px-2 py-1 font-mono text-zinc-200 focus:outline-none"
                 />
               </label>
             </div>
@@ -499,7 +499,7 @@ export const ScrollingTabRibbon: React.FC<ScrollingTabRibbonProps> = ({
               <select
                 value={editArt}
                 onChange={(e) => setEditArt(e.target.value as RibbonArticulation)}
-                className="w-full rounded-md border border-white/[0.08] bg-zinc-950 px-2 py-1 text-zinc-200 focus:outline-none"
+                className="w-full rounded-md border border-white/[0.07] bg-zinc-950 px-2 py-1 text-zinc-200 focus:outline-none"
               >
                 {ARTICULATION_OPTIONS.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -512,7 +512,7 @@ export const ScrollingTabRibbon: React.FC<ScrollingTabRibbonProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingId(null)}
-                className="rounded-md border border-white/[0.08] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                className="rounded-md border border-white/[0.07] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 cursor-pointer"
               >
                 Cancel
               </button>

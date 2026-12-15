@@ -399,7 +399,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
   return (
     <div className="space-y-5">
       {/* Top TAB Toolbar */}
-      <section className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-4 flex flex-wrap items-center justify-between gap-3">
+      <section className="rounded-2xl border border-white/[0.07] bg-[#101218] p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => {
@@ -418,13 +418,13 @@ export const TabStudio: React.FC<TabStudioProps> = ({
           <button
             onClick={() => setLoopTab((v) => !v)}
             className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
-              loopTab ? 'border-emerald-400/50 bg-emerald-500/10 text-emerald-300' : 'border-white/[0.08] text-zinc-400'
+              loopTab ? 'border-emerald-400/50 bg-emerald-500/10 text-emerald-300' : 'border-white/[0.07] text-zinc-400'
             }`}
           >
             <Repeat className="h-3.5 w-3.5" /> Loop
           </button>
 
-          <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1.5 text-[10px] text-zinc-400">
+          <div className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2 py-1.5 text-[10px] text-zinc-400">
             A
             <select
               aria-label="Loop start bar"
@@ -453,7 +453,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
             </select>
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1.5 text-[10px] text-zinc-400">
+          <div className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2 py-1.5 text-[10px] text-zinc-400">
             Bar
             <select
               aria-label="Selected bar for copy and paste"
@@ -478,14 +478,14 @@ export const TabStudio: React.FC<TabStudioProps> = ({
             </button>
           </div>
 
-          <button type="button" onClick={undoGrid} title="Undo (Ctrl/Cmd+Z)" className="rounded-lg border border-white/[0.08] p-1.5 text-zinc-400 hover:text-white">
+          <button type="button" onClick={undoGrid} title="Undo (Ctrl/Cmd+Z)" className="rounded-lg border border-white/[0.07] p-1.5 text-zinc-400 hover:text-white">
             <Undo2 className="h-3.5 w-3.5" />
           </button>
-          <button type="button" onClick={redoGrid} title="Redo (Ctrl/Cmd+Shift+Z)" className="rounded-lg border border-white/[0.08] p-1.5 text-zinc-400 hover:text-white">
+          <button type="button" onClick={redoGrid} title="Redo (Ctrl/Cmd+Shift+Z)" className="rounded-lg border border-white/[0.07] p-1.5 text-zinc-400 hover:text-white">
             <Redo2 className="h-3.5 w-3.5" />
           </button>
 
-          <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5">
+          <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5">
             <span className="font-mono text-[10px] text-zinc-500">BPM</span>
             <input
               type="range"
@@ -502,7 +502,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
 
           <button
             onClick={() => setStepsCount((c) => (c === 16 ? 32 : c === 32 ? 64 : 16))}
-            className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+            className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
           >
             <Plus className="h-3 w-3" /> {stepsCount} Steps
           </button>
@@ -515,7 +515,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
             className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
               showRibbon
                 ? 'border-amber-400/50 bg-amber-500/10 text-amber-300'
-                : 'border-white/[0.08] bg-zinc-950 text-zinc-400 hover:text-white'
+                : 'border-white/[0.07] bg-zinc-950 text-zinc-400 hover:text-white'
             }`}
             title="Toggle scrolling TAB ribbon"
           >
@@ -531,7 +531,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
 
           <button
             onClick={() => setGrid(new Map())}
-            className="flex items-center gap-1 rounded-lg border border-white/[0.08] px-2.5 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
+            className="flex items-center gap-1 rounded-lg border border-white/[0.07] px-2.5 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" /> Clear
           </button>
@@ -542,7 +542,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
               setCopied(true);
               window.setTimeout(() => setCopied(false), 1600);
             }}
-            className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+            className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
             {copied ? 'Copied' : 'Copy ASCII'}
@@ -558,7 +558,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
               a.click();
               URL.revokeObjectURL(url);
             }}
-            className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-sky-300 hover:bg-zinc-800 cursor-pointer"
+            className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1.5 text-xs text-sky-300 hover:bg-zinc-800 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" /> .TXT
           </button>
@@ -566,7 +566,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
       </section>
 
       {/* Fret Brush & Articulation Picker */}
-      <section className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-4 space-y-3">
+      <section className="rounded-2xl border border-white/[0.07] bg-[#101218] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-semibold text-zinc-400 mr-1">Fret Brush:</span>
@@ -619,7 +619,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
         )}
 
         {/* Scrolling Multitrack TAB Grid */}
-        <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#08090c] p-4" onKeyDown={handleGridKeyDown}>
+        <div className="overflow-x-auto rounded-xl border border-white/[0.07] bg-[#08090c] p-4" onKeyDown={handleGridKeyDown}>
           <div className="min-w-[820px] select-none space-y-2">
             <div className="text-[10px] text-zinc-500">
               Click a cell, then type a fret from 0–24{pendingFret ? ` · Entering ${pendingFret}` : ''}.

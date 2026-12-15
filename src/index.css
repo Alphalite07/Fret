@@ -4,21 +4,60 @@
   :root {
     color-scheme: dark;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    --bg-canvas: #08090c;
+    --bg-surface: #101218;
+    --bg-elevated: #171a23;
+    --bg-elevated-hover: #1e222e;
+    --border-hairline: rgba(255, 255, 255, 0.07);
+    --accent-gold: #f5b942;
+    --accent-emerald: #10b981;
+    --text-primary: #f4f4f6;
+    --text-secondary: #9ca3af;
+    --text-muted: #64748b;
   }
 
   body {
-    background-color: #09090b;
-    color: #f4f4f5;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
   }
 
   .font-display {
     font-family: 'Space Grotesk', 'Inter', sans-serif;
   }
 
+  .font-editorial {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-style: italic;
+  }
+
   .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
   }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.studio-panel {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px -18px rgba(0, 0, 0, 0.72);
+}
+
+.studio-control {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.studio-control:hover {
+  background-color: var(--bg-elevated-hover);
 }
 
 ::-webkit-scrollbar {

@@ -500,7 +500,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
   return (
     <div className="space-y-5">
       {/* Spacious Room Sub-Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#0f1014] px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#101218] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-950 p-0.5 border border-white/[0.06]">
           {(
             [
@@ -537,7 +537,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
       {subTab === 'amp' && (
         <div className="space-y-5">
           {/* Live Input Amp & Cab IR */}
-          <section className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-5 space-y-4">
+          <section className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
               <div>
                 <h3 className="font-display text-base font-bold text-white">
@@ -551,7 +551,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
                 <select
                   value={ampEq.cab}
                   onChange={(e) => updateEq({ cab: e.target.value as CabinetType })}
-                  className="rounded-lg border border-white/[0.08] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-200"
+                  className="rounded-lg border border-white/[0.07] bg-zinc-950 px-3 py-1.5 text-xs text-zinc-200"
                 >
                   <option value="clean-twin">Cab: Clean Twin 2x12</option>
                   <option value="vintage-4x12">Cab: Vintage 4x12</option>
@@ -608,7 +608,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
           </section>
 
           {/* Pedalboard FX Stompboxes */}
-          <section className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-5 space-y-4">
+          <section className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
               <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
                 <Sliders className="h-4 w-4 text-amber-400" />
@@ -676,7 +676,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
 
       {/* 2. AUDIO LOOP STATION */}
       {subTab === 'looper' && (
-        <section className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-5 space-y-4">
+        <section className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
             <div>
               <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
@@ -760,7 +760,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
                 <>
                   <button
                     onClick={() => setLayers((prev) => prev.slice(0, -1))}
-                    className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                    className="rounded-lg border border-white/[0.07] px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 cursor-pointer"
                     title="Undo Last Overdub"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
@@ -770,7 +770,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
                       setIsLooperPlaying(false);
                       setLayers([]);
                     }}
-                    className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs text-rose-400 hover:bg-zinc-800 cursor-pointer"
+                    className="rounded-lg border border-white/[0.07] px-3 py-2 text-xs text-rose-400 hover:bg-zinc-800 cursor-pointer"
                     title="Clear all"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -836,7 +836,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
 
       {/* 3. GHOST METRONOME & INTERNAL CLOCK */}
       {subTab === 'rhythm' && (
-        <section className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-5 space-y-4">
+        <section className="rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
             <div>
               <h3 className="font-display text-base font-bold text-white">
@@ -947,7 +947,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
       {subTab === 'mastery' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left: Chord-Change Sight Trainer (6 cols) */}
-          <section className="lg:col-span-6 rounded-2xl border border-white/[0.08] bg-[#0f1014] p-5 space-y-4">
+          <section className="lg:col-span-6 rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
               <div>
                 <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
@@ -964,7 +964,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
                   setDrillPackId(e.target.value);
                   setDrillIdx(0);
                 }}
-                className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200"
+                className="rounded-lg border border-white/[0.07] bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200"
               >
                 {CHORD_DRILL_PACKS.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -1033,7 +1033,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
           </section>
 
           {/* Right: 12-Key Mastery & Routine Generator (6 cols) */}
-          <section className="lg:col-span-6 rounded-2xl border border-white/[0.08] bg-[#0f1014] p-5 space-y-4">
+          <section className="lg:col-span-6 rounded-2xl border border-white/[0.07] bg-[#101218] p-5 space-y-4">
             <div className="border-b border-white/[0.06] pb-3">
               <h3 className="font-display text-base font-bold text-white">
                 12-Key Mastery Tracker &amp; Daily Routine
@@ -1069,7 +1069,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
                 <select
                   value={routineKey}
                   onChange={(e) => setRoutineKey(e.target.value)}
-                  className="rounded-md border border-white/[0.08] bg-zinc-900 px-2 py-1 text-xs text-zinc-200"
+                  className="rounded-md border border-white/[0.07] bg-zinc-900 px-2 py-1 text-xs text-zinc-200"
                 >
                   <option value="blues">Focus: Blues Soloing</option>
                   <option value="shred">Focus: Speed &amp; 3NPS</option>
@@ -1080,7 +1080,7 @@ export const PracticeLooper: React.FC<PracticeLooperProps> = ({
               <div className="space-y-1.5">
                 {activeRoutine.blocks.map((b, i) => (
                   <div key={i} className="flex items-start gap-2.5 text-xs">
-                    <span className="rounded bg-zinc-900 border border-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-amber-400 shrink-0">
+                    <span className="rounded bg-zinc-900 border border-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] text-amber-400 shrink-0">
                       {b.mins}m
                     </span>
                     <span className="text-zinc-300">{b.task}</span>

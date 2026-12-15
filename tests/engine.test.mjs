@@ -392,3 +392,313 @@ test('track analyzer rejects empty and too-short inputs', async () => {
   await assert.rejects(analyzeTrackPcm([], 44100), RangeError);
   await assert.rejects(analyzeTrackPcm([new Float32Array(4410)], 44100), RangeError);
 });
+
+/* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* Solo Cinema v1.2: Video/Audio-to-TAB decoder + coaching + etudes    */
+/* ------------------------------------------------------------------ */
+
+import {
+  decodeAudioBufferToTab,
+  optimizeFretPath,
+} from '../src/engine/videoTabDecoder.ts';
+import {
+  assignFingerings,
+  classifyPhrase,
+  computeBoxInfo,
+  describeBendTarget,
+  formatTabToken,
+  generatePhraseCoaching,
+  parseStudyPack,
+  parseYouTubeVideoId,
+  resolveSoundsForShape,
+  serializeStudyPack,
+  soundingRootForShape,
+  stringLabel,
+} from '../src/engine/coaching.ts';
+import { STUDY_ETUDES, getStudyEtude } from '../src/engine/studyEtudes.ts';
+
+/** Synthesizes a guitar-like mono melody with cumulative-phase bends/vibrato. */
+function synthGuitarMelody() {
+  const sr = 44100;
+  const dur = 8.4;
+  const mono = new Float32Array(Math.floor(sr * dur));
+  const addTone = (midiAt, t0, t1, amp = 0.32, vibrato = null) => {
+    const s0 = Math.floor(t0 * sr);
+    const s1 = Math.min(mono.length, Math.floor(t1 * sr));
+    let phase = 0;
+    for (let i = s0; i < s1; i++) {
+      const t = (i - s0) / sr;
+      const midi = midiAt(t);
+      let cents = 0;
+      if (vibrato) cents = vibrato.depth * Math.sin(2 * Math.PI * vibrato.hz * t);
+      const freq = 440 * Math.pow(2, (midi - 69 + cents / 100) / 12);
+      phase += (2 * Math.PI * freq) / sr;
+      const env = Math.min(1, t / 0.008) * Math.min(1, (t1 - t0 - t) / 0.03);
+      const v = Math.sin(phase) + 0.35 * Math.sin(2 * phase) + 0.15 * Math.sin(3 * phase);
+      mono[i] += amp * v * Math.max(0, env);
+    }
+  };
+  // A minor pentatonic run (A3 C4 D4 E4 G4 A4).
+  [57, 60, 62, 64, 67, 69].forEach((m, i) => addTone(() => m, 0.1 + i * 0.48, 0.1 + i * 0.48 + 0.4));
+  // Whole-step bend: E4 (64) -> F#4 (66) after a stable 0.12 s base.
+  addTone((t) => {
+    if (t < 0.12) return 64;
+    if (t < 0.26) return 64 + 2 * ((t - 0.12) / 0.14);
+    return 66;
+  }, 3.3, 4.5);
+  // High-register climax forcing a box shift: A5, C6, D6 (high e frets 17/20/22).
+  addTone(() => 81, 5.2, 5.6);
+  addTone(() => 84, 5.72, 6.1);
+  addTone(() => 86, 6.22, 6.9);
+  // Pulsing half-step bend: C#6 (85) -> D6 (86) with 5.5 Hz vibrato.
+  addTone((t) => {
+    if (t < 0.12) return 85;
+    if (t < 0.3) return 85 + (t - 0.12) / 0.18;
+    return 86;
+  }, 7.1, 8.2, 0.32, { hz: 5.5, depth: 35 });
+  return {
+    sampleRate: sr,
+    numberOfChannels: 1,
+    length: mono.length,
+    duration: dur,
+    getChannelData: () => mono,
+  };
+}
+
+test('video decoder transcribes melody, whole/half bends, vibrato and box shift with an ergonomic fret path', async () => {
+  const buffer = synthGuitarMelody();
+  const progress = [];
+  const doc = await decodeAudioBufferToTab(buffer, {
+    title: 'Synth Melody',
+    stringsMidi: [40, 45, 50, 55, 59, 64],
+    tuningId: 'standard',
+    onProgress: (p) => progress.push(p),
+  });
+  assert.equal(doc.title, 'Synth Melody');
+  assert.equal(doc.tuningLabel, 'Standard');
+  assert.ok(progress.length > 0 && progress[progress.length - 1] === 1);
+  assert.ok(doc.notes.length >= 9, `detected ${doc.notes.length} notes`);
+  assert.ok(doc.phrases.length >= 3, `phrases ${doc.phrases.length}`);
+
+  // Whole-step bend (E4 -> F#4), mapped onto a valid string/fret.
+  const whole = doc.notes.find((n) => n.bend === 2);
+  assert.ok(whole, 'whole-step bend detected');
+  assert.equal(whole.baseMidi, 64);
+  assert.equal(whole.midi, 66);
+  assert.equal(doc.stringsMidi[whole.stringIndex] + whole.fret, whole.baseMidi);
+  assert.ok(whole.fret >= 0 && whole.fret <= 24);
+
+  // Pulsing half-step bend: 21b22~ on the high e string.
+  const pulsing = doc.notes.find((n) => n.bend === 1 && n.vibrato);
+  assert.ok(pulsing, 'half-step bend + vibrato detected');
+  assert.equal(pulsing.baseMidi, 85);
+  assert.equal(pulsing.midi, 86);
+  assert.equal(pulsing.stringIndex, 5);
+  assert.equal(pulsing.fret, 21);
+  assert.equal(formatTabToken(pulsing), '21b22~');
+
+  // Box shift: melody starts low and climbs past fret 17 for the climax.
+  const sorted = [...doc.notes].sort((a, b) => a.startSec - b.startSec);
+  const high = doc.notes.filter((n) => n.baseMidi >= 81);
+  assert.ok(high.length >= 3, 'high climax notes detected');
+  assert.ok(high.every((n) => n.fret >= 17 && n.fret <= 22));
+  assert.ok(sorted.some((n) => n.fret <= 12));
+
+  // Ergonomic non-jumping fret path: no consecutive jump above 5 frets.
+  for (let i = 1; i < sorted.length; i++) {
+    assert.ok(Math.abs(sorted[i].fret - sorted[i - 1].fret) <= 5, `fret jump at ${i}: ${sorted[i - 1].fret} -> ${sorted[i].fret}`);
+  }
+
+  // DP optimizer keeps a simple pentatonic run inside one compact box.
+  const path = optimizeFretPath([57, 60, 62, 64, 67, 69], [40, 45, 50, 55, 59, 64]);
+  assert.equal(path.length, 6);
+  const frets = path.map((p) => p.fret);
+  assert.ok(Math.max(...frets) - Math.min(...frets) <= 4, `box spread ${frets.join(',')}`);
+
+  // Harmony / coaching pass attaches chords, shapes, boxes and coaching.
+  assert.ok(doc.chords.length >= 1);
+  assert.ok(doc.phrases.every((p) => p.chord && p.shape && p.boxLabel && p.coaching.length > 10));
+  assert.ok(doc.phrases.every((p) => p.contourPoints.length >= 2 && p.contourPoints.every((v) => v >= 0 && v <= 100)));
+  assert.ok(doc.notes.every((n) => n.finger === '0' || n.finger === 'T' || n.finger === '×' || /^[1-4]$/.test(n.finger)));
+});
+
+test('decoder honors AbortSignal cancellation and rejects empty buffers', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    decodeAudioBufferToTab(synthGuitarMelody(), { signal: controller.signal }),
+    (err) => err.name === 'AbortError',
+  );
+  await assert.rejects(
+    decodeAudioBufferToTab({ sampleRate: 44100, numberOfChannels: 1, length: 16, getChannelData: () => new Float32Array(16) }),
+    RangeError,
+  );
+});
+
+test('coaching assigns ergonomic fingers, thumb-over bass, bend ring finger and open/mute labels', () => {
+  const strings = [40, 45, 50, 55, 59, 64];
+  const notes = [
+    { id: 'a', startSec: 0, endSec: 0.4, midi: 47, baseMidi: 47, stringIndex: 0, fret: 7, bend: 0, chord: 'Bm', phraseIndex: 0 },
+    { id: 'b', startSec: 0.5, endSec: 0.9, midi: 47, baseMidi: 47, stringIndex: 0, fret: 0, bend: 0, chord: 'Bm', phraseIndex: 0 },
+    { id: 'c', startSec: 1.0, endSec: 1.4, midi: 76, baseMidi: 74, stringIndex: 5, fret: 10, bend: 2, chord: 'Bm', phraseIndex: 0 },
+    { id: 'd', startSec: 1.5, endSec: 1.8, midi: 71, baseMidi: 71, stringIndex: 5, fret: 7, bend: 0, chord: 'Bm', phraseIndex: 0, muted: true },
+  ];
+  const fingered = assignFingerings(notes, strings);
+  const byId = Object.fromEntries(fingered.map((n) => [n.id, n]));
+  assert.equal(byId.a.finger, 'T'); // low-string root at fret 7 -> thumb-over
+  assert.equal(byId.b.finger, '0'); // open string
+  assert.equal(byId.c.finger, '3'); // bend uses ring finger
+  assert.equal(byId.d.finger, '×'); // muted
+  // Non-bend fretted notes track finger 1-4 from the box anchor.
+  const fretted = assignFingerings(
+    [
+      { id: 'e', startSec: 0, endSec: 0.3, midi: 67, baseMidi: 67, stringIndex: 5, fret: 3, bend: 0, phraseIndex: 1 },
+      { id: 'f', startSec: 0.4, endSec: 0.7, midi: 69, baseMidi: 69, stringIndex: 5, fret: 5, bend: 0, phraseIndex: 1 },
+    ],
+    strings,
+  );
+  assert.equal(fretted[0].finger, '1');
+  assert.equal(fretted[1].finger, '3');
+});
+
+test('coaching resolves SHAPE vs SOUNDS for Eb tuning and capo, and names bend targets', () => {
+  const standard = [40, 45, 50, 55, 59, 64];
+  const ebTuning = [39, 44, 49, 54, 58, 63];
+  assert.equal(resolveSoundsForShape('C', 'C', ebTuning, 0), 'B');
+  assert.equal(resolveSoundsForShape('E', 'Eb', ebTuning, 0), 'Eb');
+  assert.equal(resolveSoundsForShape('C', 'C', standard, 2), 'D');
+  assert.equal(resolveSoundsForShape('C', 'Bm', ebTuning, 0), 'Bm');
+  assert.equal(soundingRootForShape('E', ebTuning, 0), 3);
+  assert.equal(soundingRootForShape('C', standard, 2), 2);
+
+  const bendNote = { id: 'x', startSec: 0, endSec: 1, midi: 86, baseMidi: 85, stringIndex: 5, fret: 21, bend: 1 };
+  assert.deepEqual(describeBendTarget(bendNote, false), { baseName: 'C#', targetName: 'D', label: 'C# → D' });
+  assert.equal(describeBendTarget({ ...bendNote, bend: 0, midi: 85 }, false).label, 'C#');
+  assert.equal(stringLabel(5, standard), 'High e');
+  assert.equal(stringLabel(0, standard), 'Low E');
+});
+
+test('phrase classifier identifies all eight editorial contour types', () => {
+  const n = (id, overrides) => ({
+    id, startSec: 0, endSec: 0.3, midi: 69, baseMidi: 69, stringIndex: 5, fret: 5, bend: 0, ...overrides,
+  });
+  const seq = (frets, extra = {}) => frets.map((f, i) => n(`n${i}`, { startSec: i * 0.3, endSec: i * 0.3 + 0.25, fret: f, baseMidi: 64 + f - 5, midi: 64 + f - 5, ...extra }));
+  assert.equal(classifyPhrase(seq([10, 8, 7, 5])).contour, 'bluesy-descent');
+  assert.equal(classifyPhrase([n('b1', { bend: 1, fret: 21 })]).contour, 'bend-half');
+  assert.equal(classifyPhrase([n('b2', { bend: 2, fret: 17 })]).contour, 'bend-whole');
+  assert.equal(classifyPhrase([n('bp', { bend: 1, vibrato: true, fret: 21 })]).contour, 'pulsing-bend');
+  assert.equal(classifyPhrase([
+    n('p1', { startSec: 0, endSec: 0.2, fret: 10 }),
+    n('p2', { startSec: 0.22, endSec: 0.42, fret: 7, legato: 'p' }),
+    n('p3', { startSec: 0.5, endSec: 0.7, fret: 10 }),
+    n('p4', { startSec: 0.72, endSec: 0.92, fret: 7, legato: 'p' }),
+  ]).contour, 'rolling-pulloffs');
+  assert.equal(classifyPhrase([
+    n('h1', { startSec: 0, endSec: 0.2, fret: 5 }),
+    n('h2', { startSec: 0.22, endSec: 0.42, fret: 7, legato: 'h' }),
+  ]).contour, 'hammer-climb');
+  assert.equal(classifyPhrase(seq([7, 19, 20])).contour, 'box-shift');
+  assert.equal(classifyPhrase([
+    n('d1', { startSec: 0, endSec: 0.3, stringIndex: 4, fret: 5, midi: 64, baseMidi: 64 }),
+    n('d2', { startSec: 0, endSec: 0.3, stringIndex: 3, fret: 5, midi: 60, baseMidi: 60 }),
+  ]).contour, 'chord-double-stop');
+
+  const box = computeBoxInfo([7, 8, 9, 10], 11, [40, 45, 50, 55, 59, 64], 0, true);
+  assert.equal(box.box, 1);
+  assert.equal(box.boxLabel, 'BOX 1 · 7–10');
+  const highBox = computeBoxInfo([19, 21, 22], 11, [40, 45, 50, 55, 59, 64], 0, true);
+  assert.equal(highBox.box, 1);
+  assert.equal(highBox.boxLabel, 'BOX 1 · 19–22');
+
+  const coaching = generatePhraseCoaching(
+    [{ id: 'z', startSec: 0, endSec: 1, midi: 86, baseMidi: 85, stringIndex: 5, fret: 21, bend: 1 }],
+    'pulsing-bend',
+    { box, chord: 'Bm', stringsMidi: [40, 45, 50, 55, 59, 64], capo: 0, tuningLabel: 'Standard' },
+  );
+  assert.match(coaching, /bend fret 21 up a half step/);
+  assert.match(coaching, /supported by fingers 2\+3/);
+});
+
+test('all three built-in study etudes have valid bounds, monotonic timestamps, chords, shapes and callouts', () => {
+  assert.equal(STUDY_ETUDES.length, 3);
+  assert.deepEqual(STUDY_ETUDES.map((e) => e.title), ['Velvet Wing', 'Numb Sky', 'Midnight Pocket']);
+  assert.deepEqual(STUDY_ETUDES.map((e) => e.tuningLabel), ['E♭', 'Standard', 'Standard']);
+  for (const doc of STUDY_ETUDES) {
+    assert.ok(doc.durationSec > 5, doc.title);
+    assert.ok(doc.notes.length >= 15, doc.title);
+    assert.ok(doc.phrases.length >= 3, doc.title);
+    assert.ok(doc.chords.length >= 1, doc.title);
+    for (const note of doc.notes) {
+      assert.ok(note.startSec >= 0 && note.endSec <= doc.durationSec, `${doc.title} ${note.id} bounds`);
+      assert.ok(note.endSec > note.startSec, `${doc.title} ${note.id} duration`);
+      assert.ok(Number.isInteger(note.stringIndex) && note.stringIndex >= 0 && note.stringIndex < doc.stringsMidi.length, `${doc.title} string`);
+      assert.ok(Number.isInteger(note.fret) && note.fret >= 0 && note.fret <= 24, `${doc.title} fret`);
+      assert.equal(note.baseMidi, doc.stringsMidi[note.stringIndex] + doc.capo + note.fret, `${doc.title} midi`);
+      assert.equal(note.midi, note.baseMidi + note.bend, `${doc.title} bend target`);
+      assert.ok(note.finger === '0' || note.finger === 'T' || note.finger === '×' || /^[1-4]$/.test(note.finger), `${doc.title} finger`);
+      assert.ok(note.chord && note.shape && doc.chords.some((c) => c.chord === note.chord), `${doc.title} chord`);
+    }
+    const sorted = [...doc.notes].sort((a, b) => a.startSec - b.startSec);
+    assert.ok(sorted.every((n, i) => i === 0 || n.startSec >= sorted[i - 1].startSec), `${doc.title} monotonic`);
+    for (const phrase of doc.phrases) {
+      assert.ok(phrase.startSec >= 0 && phrase.endSec <= doc.durationSec, `${doc.title} phrase bounds`);
+      assert.ok(phrase.endSec > phrase.startSec, `${doc.title} phrase duration`);
+      assert.ok(phrase.label.length > 0 && phrase.coaching.length > 10, `${doc.title} phrase text`);
+      assert.ok(['C', 'A', 'G', 'E', 'D'].includes(phrase.shape), `${doc.title} shape ${phrase.shape}`);
+      assert.ok(doc.chords.some((c) => c.chord === phrase.chord), `${doc.title} phrase chord ${phrase.chord}`);
+      assert.match(phrase.boxLabel, /^BOX [1-5] · \d+–\d+$/, `${doc.title} box label`);
+      assert.ok(phrase.contourPoints.length >= 2 && phrase.contourPoints.every((v) => v >= 0 && v <= 100));
+    }
+    assert.ok(doc.callouts.length >= 3, doc.title);
+    for (const c of doc.callouts) {
+      assert.ok(c.startSec >= 0 && c.endSec <= doc.durationSec && c.endSec > c.startSec, `${doc.title} callout time`);
+      assert.ok(c.xPct >= 0 && c.xPct <= 100 && c.yPct >= 0 && c.yPct <= 100, `${doc.title} callout pos`);
+      assert.ok(c.text.length > 3);
+    }
+  }
+  // Content spot-checks: E♭ tuning chord-melody, 21b22~ pulsing bend, double-stops.
+  const velvet = getStudyEtude('etude-velvet-wing');
+  assert.ok(velvet && velvet.notes.some((n) => n.finger === 'T'));
+  assert.ok(velvet && velvet.tuningLabel === 'E♭');
+  const numb = getStudyEtude('etude-numb-sky');
+  assert.ok(numb && numb.notes.some((n) => n.bend === 1 && n.vibrato && n.fret === 21));
+  assert.ok(numb && numb.notes.some((n) => n.fret === 19 || n.fret === 22));
+  const midnight = getStudyEtude('etude-midnight-pocket');
+  assert.ok(midnight && midnight.phrases.some((p) => p.contour === 'chord-double-stop'));
+  // Clones are independent editable copies.
+  assert.notEqual(getStudyEtude('etude-numb-sky'), numb);
+});
+
+test('.fretstudy.json packs round-trip and reject malformed payloads', () => {
+  const doc = getStudyEtude('etude-numb-sky');
+  assert.ok(doc);
+  const json = serializeStudyPack(doc);
+  const parsed = JSON.parse(json);
+  assert.equal(parsed.format, 'fretstudy');
+  assert.equal(parsed.version, 1);
+  const restored = parseStudyPack(json);
+  assert.ok(restored);
+  assert.deepEqual(restored, JSON.parse(JSON.stringify(doc)));
+  assert.equal(parseStudyPack('not json'), null);
+  assert.equal(parseStudyPack({ format: 'other', document: doc }), null);
+  assert.equal(parseStudyPack(JSON.stringify({ format: 'fretstudy', version: 2, document: doc })), null);
+  const broken = JSON.parse(json);
+  broken.document.notes[0].stringIndex = 99;
+  assert.equal(parseStudyPack(JSON.stringify(broken)), null);
+});
+
+test('YouTube URL parser handles watch, youtu.be, Shorts, embeds and rejects invalid input', () => {
+  assert.equal(parseYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(parseYouTubeVideoId('https://youtube.com/watch?v=dQw4w9WgXcQ&t=42s'), 'dQw4w9WgXcQ');
+  assert.equal(parseYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ?si=abc'), 'dQw4w9WgXcQ');
+  assert.equal(parseYouTubeVideoId('https://www.youtube.com/shorts/abcDEF12345'), 'abcDEF12345');
+  assert.equal(parseYouTubeVideoId('https://www.youtube.com/embed/abcDEF12345'), 'abcDEF12345');
+  assert.equal(parseYouTubeVideoId('https://m.youtube.com/watch?v=abcDEF12345'), 'abcDEF12345');
+  assert.equal(parseYouTubeVideoId('dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(parseYouTubeVideoId('https://www.youtube.com/watch?v=short'), null);
+  assert.equal(parseYouTubeVideoId('https://vimeo.com/123456'), null);
+  assert.equal(parseYouTubeVideoId('https://www.youtube.com/'), null);
+  assert.equal(parseYouTubeVideoId(''), null);
+  assert.equal(parseYouTubeVideoId('not a url'), null);
+});

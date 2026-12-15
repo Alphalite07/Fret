@@ -266,3 +266,43 @@
 .safe-area-bottom {
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+/* Solo Cinema v1.2 — focus-box halo, bend physics & playhead animations */
+@keyframes fretlab-halo {
+  0%, 100% { opacity: 0.95; stroke-width: 2px; }
+  50% { opacity: 0.35; stroke-width: 4px; }
+}
+
+.fretlab-halo-ring {
+  animation: fretlab-halo 1.1s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes fretlab-bend-vibe {
+  0%, 100% { transform: translateY(0px); }
+  25% { transform: translateY(-2.4px); }
+  75% { transform: translateY(2.4px); }
+}
+
+.fretlab-bend-vibe {
+  animation: fretlab-bend-vibe 0.18s ease-in-out infinite;
+}
+
+@keyframes fretlab-bend-arrow {
+  0%, 100% { opacity: 0.95; }
+  50% { opacity: 0.6; }
+}
+
+.fretlab-bend-arrow {
+  animation: fretlab-bend-arrow 0.8s ease-in-out infinite;
+}
+
+@keyframes fretlab-target-pulse {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 0.4; }
+}
+
+.fretlab-target-pulse {
+  animation: fretlab-target-pulse 1s ease-in-out infinite;
+}

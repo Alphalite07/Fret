@@ -76,6 +76,7 @@ const PracticeLooper = lazy(() => import('./components/PracticeLooper').then((mo
 const TabStudio = lazy(() => import('./components/TabStudio').then((module) => ({ default: module.TabStudio })));
 const LiveAudioLab = lazy(() => import('./components/LiveAudioLab').then((module) => ({ default: module.LiveAudioLab })));
 const AudioTranscriber = lazy(() => import('./components/AudioTranscriber').then((module) => ({ default: module.AudioTranscriber })));
+const SoloCinema = lazy(() => import('./components/SoloCinema').then((module) => ({ default: module.SoloCinema })));
 
 type StudioRoom = 'jam' | 'live' | 'song' | 'tab' | 'finder' | 'looper' | 'theory' | 'tuner' | 'guide' | 'slowdowner';
 
@@ -94,7 +95,7 @@ const STUDIO_NAV: {
   { id: 'theory', label: 'Theory & Modes', subtitle: 'Drop-2/Shell chords, Circle of Fifths, modes drone, piano & quiz', icon: BookOpen },
   { id: 'tuner', label: 'Tuner & Rig', subtitle: 'Chromatic mic tuner, bass/ukulele/8-string & custom tunings', icon: Radio },
   { id: 'guide', label: 'Field Manual', subtitle: 'Complete workflow guide, CAGED switching & shortcuts', icon: HelpCircle },
-  { id: 'slowdowner', label: 'Song Slowdowner', subtitle: 'Local MP3/WAV slowdowner, pitch shift & auto chord transcriber', icon: AudioWaveform },
+  { id: 'slowdowner', label: 'Solo Cinema & Slowdowner', subtitle: 'Video/audio-to-TAB decoder, YouTube live capture, etudes & MP3 slowdowner', icon: AudioWaveform },
 ];
 
 function parseInitialShareHash(): {
@@ -258,8 +259,19 @@ export function App() {
   const [finderImport, setFinderImport] = useState<{ id: number; query: string } | null>(null);
   const [tabImport, setTabImport] = useState<{
     id: number;
-    cells: { stringIndex: number; fret: number }[];
+    cells: { stringIndex: number; fret: number; art?: string }[];
   } | null>(null);
+  const [slowdownerMode, setSlowdownerMode] = useState<'cinema' | 'slowdowner'>('cinema');
+  const [handoffToast, setHandoffToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((message: string) => {
+    setHandoffToast(message);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setHandoffToast(null), 3200);
+  }, []);
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+  }, []);
 
   // Live Chord Override when Song Maker plays
   const [songLiveState, setSongLiveState] = useState<{
@@ -1221,10 +1233,96 @@ export function App() {
 
           {room === 'guide' && <GuidePanel />}
 
-          {/* Song Slowdowner: kept mounted (hidden) while jam-along is live so
-              playback + chord sync continue over the Fretboard & Jam neck. */}
+          {/* Song Slowdowner / Solo Cinema: mode toggle inside room 0. AudioTranscriber
+              stays mounted (hidden) while jam-along is live so playback + chord sync continue. */}
+          {room === 'slowdowner' && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-[#0f1014] p-2">
+              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.06] bg-zinc-950 p-1">
+                <button
+                  type="button"
+                  onClick={() => setSlowdownerMode('cinema')}
+                  aria-pressed={slowdownerMode === 'cinema'}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                    slowdownerMode === 'cinema' ? 'bg-zinc-100 text-zinc-950' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Solo Cinema · Video → TAB
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSlowdownerMode('slowdowner')}
+                  aria-pressed={slowdownerMode === 'slowdowner'}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                    slowdownerMode === 'slowdowner' ? 'bg-zinc-100 text-zinc-950' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Slowdowner & Chord Transcriber
+                </button>
+              </div>
+              <span className="px-2 font-mono text-[10px] text-zinc-500">ROOM 0 · SOLO CINEMA & SLOWDOWNER</span>
+            </div>
+          )}
+
+          {room === 'slowdowner' && slowdownerMode === 'cinema' && (
+            <Suspense fallback={<div className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-8 text-center text-sm text-zinc-400">Loading Solo Cinema…</div>}>
+              <SoloCinema
+                stringsMidi={stringsMidi}
+                capo={capo}
+                selectedTuningId={selectedTuningId}
+                rootPc={rootPc}
+                scale={currentScale}
+                onSendTabToStudio={(notes, _strings, title) => {
+                  const cells = notes
+                    .slice()
+                    .sort((a, b) => a.startSec - b.startSec || a.stringIndex - b.stringIndex)
+                    .slice(0, 64)
+                    .map((n) => ({
+                      stringIndex: n.stringIndex,
+                      fret: n.fret,
+                      art: n.muted
+                        ? 'x'
+                        : n.bend > 0
+                          ? 'b'
+                          : n.vibrato
+                            ? '~'
+                            : n.legato
+                              ? n.legato
+                              : n.slide === '/'
+                                ? '/'
+                                : '',
+                    }));
+                  if (cells.length === 0) return;
+                  setTabImport({ id: Date.now(), cells });
+                  showToast(`Sent ${cells.length} notes from “${title}” to TAB Studio`);
+                  setRoom('tab');
+                }}
+                onSendChordsToJam={(chords, detectedBpm, r, isMinor) => {
+                  if (chords.length === 0) return;
+                  setBars(chords.map((ch, idx) => ({ id: `cinema-${Date.now()}-${idx}`, chord: ch, beats: 4 })));
+                  setBpm(Math.max(30, Math.min(300, Math.round(detectedBpm) || 120)));
+                  setActiveBarIndex(0);
+                  handleSelectScaleAndRoot(r, isMinor ? 'natural-minor' : 'major');
+                  setJamAlongChord(null);
+                  setJamAlongActive(false);
+                  showToast(`Sent ${chords.length} chords to Fretboard & Jam`);
+                  setRoom('jam');
+                }}
+                onSendToSong={(song) => {
+                  setTranscriberSongImport({ song, nonce: Date.now() });
+                  setJamAlongChord(null);
+                  setJamAlongActive(false);
+                  showToast(`Sent “${song.title}” chords to Song Maker`);
+                  setRoom('song');
+                }}
+              />
+            </Suspense>
+          )}
+
           {(room === 'slowdowner' || jamAlongActive) && (
-            <div className={room === 'slowdowner' ? undefined : 'hidden'} aria-hidden={room !== 'slowdowner'}>
+            <div
+              className={room === 'slowdowner' && slowdownerMode === 'slowdowner' ? undefined : 'hidden'}
+              aria-hidden={!(room === 'slowdowner' && slowdownerMode === 'slowdowner')}
+            >
               <Suspense fallback={<div className="rounded-2xl border border-white/[0.08] bg-[#0f1014] p-8 text-center text-sm text-zinc-400">Loading Song Slowdowner…</div>}>
                 <AudioTranscriber
                   onJamAlong={(chord, active) => {
@@ -1422,6 +1520,16 @@ export function App() {
           </div>
         );
       })()}
+
+      {/* Cross-room handoff toast */}
+      {handoffToast && (
+        <div
+          role="status"
+          className="fixed bottom-5 left-1/2 z-[70] -translate-x-1/2 rounded-xl border border-amber-400/40 bg-[#121216]/95 px-4 py-2.5 text-xs font-semibold text-amber-200 shadow-2xl backdrop-blur"
+        >
+          {handoffToast}
+        </div>
+      )}
 
       {/* MIDI Learn Modal */}
       {midiLearnOpen && <MidiLearnModal open={midiLearnOpen} onClose={() => setMidiLearnOpen(false)} />}

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Captions,
   Check,
   Copy,
   Download,
@@ -18,8 +19,18 @@ import { audioEngine } from '../engine/audioEngine';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 import { useUndoableState } from '../hooks/useUndoableState';
 import { SpeedTrainer } from './SpeedTrainer';
+import { ScrollingTabRibbon } from './ScrollingTabRibbon';
+import type { StudyNote } from '../engine/studyTypes';
 
 type Articulation = '' | 'h' | 'p' | '/' | 'b' | '~' | 'x';
+
+const VALID_ARTICULATIONS: Articulation[] = ['', 'h', 'p', '/', 'b', '~', 'x'];
+
+function toArticulation(value: unknown): Articulation {
+  return typeof value === 'string' && (VALID_ARTICULATIONS as string[]).includes(value)
+    ? (value as Articulation)
+    : '';
+}
 
 interface TabCell {
   fret: number;
@@ -34,7 +45,7 @@ interface TabStudioProps {
   scale: ScaleDefinition;
   bpm: number;
   onChangeBpm: (bpm: number) => void;
-  initialRiff?: { id: number; cells: { stringIndex: number; fret: number }[] } | null;
+  initialRiff?: { id: number; cells: { stringIndex: number; fret: number; art?: string }[] } | null;
 }
 
 const ARTICULATIONS: { id: Articulation; label: string }[] = [
@@ -71,7 +82,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
           Number.isInteger(cell.fret) &&
           cell.fret >= 0 &&
           cell.fret <= 24
-        ) m.set(`${cell.stringIndex}-${stepIdx}`, { fret: cell.fret, art: '' });
+        ) m.set(`${cell.stringIndex}-${stepIdx}`, { fret: cell.fret, art: toArticulation(cell.art) });
       });
       return m;
     }
@@ -100,6 +111,7 @@ export const TabStudio: React.FC<TabStudioProps> = ({
   const [loopTab, setLoopTab] = useState(true);
   const [playheadStep, setPlayheadStep] = useState<number>(-1);
   const [copied, setCopied] = useState(false);
+  const [showRibbon, setShowRibbon] = useState(true);
   const [loopStartBar, setLoopStartBar] = useState(0);
   const [loopEndBar, setLoopEndBar] = useState(3);
   const [selectedBar, setSelectedBar] = useState(0);
@@ -120,6 +132,74 @@ export const TabStudio: React.FC<TabStudioProps> = ({
 
   const preferFlats = shouldUseFlats(rootPc, scale.isMinorFeel);
   const bpmRef = useRef(bpm);
+
+  // Grid <-> Scrolling TAB Ribbon mapping (8th-note steps, capo-relative frets).
+  const ribbonStepSec = (60 / Math.max(30, bpm)) / 2;
+  const ribbonNotes = useMemo<StudyNote[]>(() => {
+    const out: StudyNote[] = [];
+    const ordered = Array.from(grid.entries())
+      .map(([key, cell]) => {
+        const [sStr, cStr] = key.split('-');
+        return { stringIndex: Number(sStr), step: Number(cStr), cell };
+      })
+      .filter((e) => Number.isInteger(e.stringIndex) && Number.isInteger(e.step))
+      .sort((a, b) => a.step - b.step || a.stringIndex - b.stringIndex);
+    for (const entry of ordered) {
+      const { stringIndex, step, cell } = entry;
+      if (stringIndex < 0 || stringIndex >= stringsMidi.length || step >= stepsCount) continue;
+      const startSec = step * ribbonStepSec;
+      const baseMidi = (stringsMidi[stringIndex] ?? 40) + capo + cell.fret;
+      const note: StudyNote = {
+        id: `grid-${stringIndex}-${step}`,
+        startSec,
+        endSec: startSec + ribbonStepSec * 0.86,
+        midi: baseMidi,
+        baseMidi,
+        stringIndex,
+        fret: cell.fret,
+        bend: cell.art === 'b' ? 1 : 0,
+      };
+      if (cell.art === 'x') note.muted = true;
+      if (cell.art === '~') note.vibrato = true;
+      if (cell.art === 'h' || cell.art === 'p') note.legato = cell.art;
+      if (cell.art === '/') note.slide = '/';
+      out.push(note);
+    }
+    return out;
+  }, [grid, stepsCount, stringsMidi, capo, ribbonStepSec]);
+
+  const ribbonTime = isPlaying && playheadStep >= 0
+    ? playheadStep * ribbonStepSec + ribbonStepSec * 0.25
+    : 0;
+  const ribbonDuration = Math.max(1, stepsCount * ribbonStepSec);
+
+  const handleRibbonEditNote = (noteId: string, patch: Partial<StudyNote>) => {
+    const match = /^grid-(\d+)-(\d+)$/.exec(noteId);
+    if (!match) return;
+    const oldStr = Number(match[1]);
+    const step = Number(match[2]);
+    setGrid((prev) => {
+      const oldKey = `${oldStr}-${step}`;
+      const existing = prev.get(oldKey);
+      if (!existing) return prev;
+      const newStrRaw = patch.stringIndex ?? oldStr;
+      const newStr = Math.max(0, Math.min(stringsMidi.length - 1, newStrRaw));
+      const newFret = Math.max(0, Math.min(24, Math.round(patch.fret ?? existing.fret)));
+      let art: Articulation = existing.art;
+      if (patch.muted !== undefined) art = patch.muted ? 'x' : art === 'x' ? '' : art;
+      if (patch.bend !== undefined) art = patch.bend > 0 ? 'b' : art === 'b' ? (patch.vibrato ? '~' : '') : art;
+      if (patch.vibrato !== undefined && (patch.bend === undefined || patch.bend === 0)) {
+        art = patch.vibrato ? '~' : art === '~' ? '' : art;
+      }
+      if (patch.legato !== undefined) art = patch.legato ?? '';
+      if (patch.slide !== undefined) art = patch.slide === '/' ? '/' : art === '/' ? '' : art;
+      if (patch.muted === true) art = 'x';
+      const next = new Map(prev);
+      next.delete(oldKey);
+      next.set(`${newStr}-${step}`, { fret: newFret, art });
+      return next;
+    });
+  };
   useEffect(() => {
     bpmRef.current = bpm;
   }, [bpm]);
@@ -430,6 +510,19 @@ export const TabStudio: React.FC<TabStudioProps> = ({
 
         <div className="flex flex-wrap items-center gap-1.5">
           <button
+            onClick={() => setShowRibbon((v) => !v)}
+            aria-pressed={showRibbon}
+            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
+              showRibbon
+                ? 'border-amber-400/50 bg-amber-500/10 text-amber-300'
+                : 'border-white/[0.08] bg-zinc-950 text-zinc-400 hover:text-white'
+            }`}
+            title="Toggle scrolling TAB ribbon"
+          >
+            <Captions className="h-3.5 w-3.5" /> TAB Ribbon
+          </button>
+
+          <button
             onClick={handleGenerateScaleRiff}
             className="flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20 cursor-pointer"
           >
@@ -509,6 +602,21 @@ export const TabStudio: React.FC<TabStudioProps> = ({
             ))}
           </div>
         </div>
+
+        {/* Scrolling TAB Ribbon (synced to TAB Studio playhead) */}
+        {showRibbon && ribbonNotes.length > 0 && (
+          <ScrollingTabRibbon
+            notes={ribbonNotes}
+            stringsMidi={stringsMidi}
+            capo={capo}
+            currentTime={ribbonTime}
+            durationSec={ribbonDuration}
+            title={`TAB Studio · ${noteName(rootPc, preferFlats)} ${scale.name} · ${bpm} BPM`}
+            showFingers
+            editable
+            onEditNote={handleRibbonEditNote}
+          />
+        )}
 
         {/* Scrolling Multitrack TAB Grid */}
         <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#08090c] p-4" onKeyDown={handleGridKeyDown}>

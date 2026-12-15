@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Captions,
   Check,
   Circle,
   Copy,
@@ -37,6 +38,9 @@ import {
 import { audioEngine } from '../engine/audioEngine';
 import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 import { readStoredObject, writeStoredObject } from '../engine/storage';
+import type { StudyNote } from '../engine/studyTypes';
+import { FocusFretboard } from './FocusFretboard';
+import { ScrollingTabRibbon } from './ScrollingTabRibbon';
 
 export type FretboardViewMode = 'full' | 'caged' | 'bridge' | '3nps' | 'custom';
 export type NoteLabelMode = 'notes' | 'intervals' | 'both';
@@ -151,6 +155,10 @@ export const Fretboard: React.FC<FretboardProps> = ({
   const [loopLick, setLoopLick] = useState(false);
   const [copiedTab, setCopiedTab] = useState(false);
   const [showPickAndFingers, setShowPickAndFingers] = useState(true);
+  const [focusBoxMode, setFocusBoxMode] = useState(false);
+  const [showRibbon, setShowRibbon] = useState(true);
+  const [ribbonTime, setRibbonTime] = useState(0);
+  const seqStartAtRef = useRef(0);
 
   // Custom Fretboard Phrase Recorder
   const [isRecording, setIsRecording] = useState(false);
@@ -470,6 +478,62 @@ export const Fretboard: React.FC<FretboardProps> = ({
     [rootPc, scale, capoStringsMidi, activeBounds, capo, lickStyle, activeChord, lickSeed]
   );
 
+  // Scrolling ribbon + focus-box data for generated-lick playback.
+  const ribbonStepSec = (60 / Math.max(30, bpm)) / 2 / lickSpeed;
+  const lickNotes = useMemo<StudyNote[]>(() => {
+    const out: StudyNote[] = [];
+    generatedLick.forEach((step, idx) => {
+      const start = idx * ribbonStepSec;
+      step.hits.forEach((hit, hIdx) => {
+        const note: StudyNote = {
+          id: `lick-${idx}-${hIdx}`,
+          startSec: start,
+          endSec: start + ribbonStepSec * 0.86,
+          midi: hit.midi,
+          baseMidi: hit.midi,
+          stringIndex: hit.stringIndex,
+          fret: hit.fret,
+          bend: step.technique === 'bend' ? 2 : 0,
+        };
+        if (step.technique === 'slide') note.slide = '/';
+        if (step.technique === 'hammer' || step.technique === 'pull') note.legato = step.technique === 'hammer' ? 'h' : 'p';
+        out.push(note);
+      });
+    });
+    return out;
+  }, [generatedLick, ribbonStepSec]);
+
+  const focusActiveNote = useMemo<StudyNote | null>(() => {
+    if ((isPlayingSeq || loopLick) && generatedLick.length > 0) {
+      const idx = Math.floor(Math.max(0, ribbonTime) / Math.max(0.05, ribbonStepSec)) % generatedLick.length;
+      const step = generatedLick[idx];
+      const hit = step.hits[0];
+      if (hit) {
+        const note: StudyNote = {
+          id: `lick-focus-${idx}`,
+          startSec: 0,
+          endSec: 0,
+          midi: hit.midi,
+          baseMidi: hit.midi,
+          stringIndex: hit.stringIndex,
+          fret: hit.fret,
+          bend: step.technique === 'bend' ? 2 : 0,
+        };
+        if (step.technique === 'slide') note.slide = '/';
+        if (step.technique === 'hammer' || step.technique === 'pull') note.legato = step.technique === 'hammer' ? 'h' : 'p';
+        return note;
+      }
+    }
+    const key = recentKeys.size > 0 ? Array.from(recentKeys)[0] : null;
+    if (!key) return null;
+    const [sStr, fStr] = key.split('-');
+    const s = Number(sStr);
+    const f = Number(fStr);
+    if (!Number.isInteger(s) || !Number.isInteger(f) || s < 0 || s >= stringsMidi.length) return null;
+    const midi = stringsMidi[s] + f;
+    return { id: `focus-${s}-${f}`, startSec: 0, endSec: 0, midi, baseMidi: midi, stringIndex: s, fret: f, bend: 0 };
+  }, [isPlayingSeq, loopLick, ribbonTime, ribbonStepSec, generatedLick, recentKeys, stringsMidi]);
+
   const handleNoteClick = (stringIdx: number, fret: number, midi: number) => {
     audioEngine.playGuitarNote(midi, 1.1, 0.42);
     triggerPluck(stringIdx);
@@ -494,7 +558,10 @@ export const Fretboard: React.FC<FretboardProps> = ({
     const ctx = audioEngine.ensureContext();
     const stepSec = stepMs / 1000;
     let index = 0;
-    let nextTime = ctx.currentTime + 0.03;
+    const startAt = ctx.currentTime + 0.03;
+    seqStartAtRef.current = startAt;
+    setRibbonTime(0);
+    let nextTime = startAt;
     let finishAt = Number.POSITIVE_INFINITY;
     const visuals: { at: number; keys: string[] }[] = [];
     sequenceStopRef.current = startLookaheadScheduler(ctx, (horizon) => {
@@ -514,11 +581,13 @@ export const Fretboard: React.FC<FretboardProps> = ({
       while (visuals.length && visuals[0].at <= audioTime + 0.015) {
         setRecentKeys(new Set(visuals.shift()!.keys));
       }
+      setRibbonTime(Math.max(0, audioTime - seqStartAtRef.current));
       if (audioTime >= finishAt) {
         sequenceStopRef.current?.();
         sequenceStopRef.current = null;
         setRecentKeys(new Set());
         setIsPlayingSeq(false);
+        setRibbonTime(0);
         onFinish?.();
       }
     });
@@ -535,7 +604,9 @@ export const Fretboard: React.FC<FretboardProps> = ({
     if (generatedLick.length === 0) return;
     const ctx = audioEngine.ensureContext();
     let index = 0;
-    let nextTime = ctx.currentTime + 0.03;
+    const loopStartAt = ctx.currentTime + 0.03;
+    const cycleSec = generatedLick.length * ((60 / bpmRef.current) / 2 / lickSpeedRef.current);
+    let nextTime = loopStartAt;
     const visuals: { at: number; keys: string[] }[] = [];
     loopTimerRef.current = startLookaheadScheduler(ctx, (horizon) => {
       while (nextTime < horizon) {
@@ -554,6 +625,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
       while (visuals.length && visuals[0].at <= audioTime + 0.015) {
         setRecentKeys(new Set(visuals.shift()!.keys));
       }
+      if (cycleSec > 0) setRibbonTime(Math.max(0, audioTime - loopStartAt) % cycleSec);
     });
     return () => {
       loopTimerRef.current?.();
@@ -758,6 +830,32 @@ export const Fretboard: React.FC<FretboardProps> = ({
             }`}
           >
             Licks & TAB
+          </button>
+
+          <button
+            onClick={() => setFocusBoxMode((v) => !v)}
+            aria-pressed={focusBoxMode}
+            className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
+              focusBoxMode
+                ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
+                : 'border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+            }`}
+            title="Switch between zoomed Focus Box and Full Neck"
+          >
+            Focus Box / Full Neck
+          </button>
+
+          <button
+            onClick={() => setShowRibbon((v) => !v)}
+            aria-pressed={showRibbon}
+            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
+              showRibbon
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                : 'border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+            }`}
+            title="Toggle scrolling TAB ribbon for lick playback"
+          >
+            <Captions className="h-3 w-3" /> TAB Ribbon
           </button>
 
           <button
@@ -1067,7 +1165,28 @@ export const Fretboard: React.FC<FretboardProps> = ({
         </div>
       )}
 
-      {/* Main Fretboard Neck */}
+      {/* Main Fretboard Neck (Focus Box study view or Full Neck) */}
+      {focusBoxMode ? (
+        <div className="px-4 py-4 bg-[#0a0a0d]">
+          <FocusFretboard
+            stringsMidi={stringsMidi}
+            rootPc={rootPc}
+            scaleIntervals={scale.intervals}
+            preferFlats={preferFlats}
+            notes={lickNotes}
+            activeNote={focusActiveNote}
+            boxMin={activeBounds[0]}
+            boxMax={activeBounds[1]}
+            boxNumber={currentWindow?.pentatonicBox}
+            boxLabel={`BOX ${currentWindow?.pentatonicBox ?? 1} · ${activeBounds[0]}–${activeBounds[1]}`}
+            phraseLabel={activeLickMeta.label}
+            chordLabel={activeChord?.symbol ?? undefined}
+            showFingers={showPickAndFingers}
+            leftHanded={leftHanded}
+            isPlaying={isPlayingSeq || loopLick}
+          />
+        </div>
+      ) : (
       <div className="overflow-x-auto px-4 py-4 bg-[#0a0a0d]">
         <div className="min-w-[940px] select-none">
           <div className="flex items-center mb-1.5">
@@ -1326,6 +1445,23 @@ export const Fretboard: React.FC<FretboardProps> = ({
           </div>
         </div>
       </div>
+      )}
+
+      {showRibbon && lickNotes.length > 0 && (
+        <div className="px-4 pb-4 bg-[#0a0a0d]">
+          <ScrollingTabRibbon
+            notes={lickNotes}
+            stringsMidi={stringsMidi}
+            capo={capo}
+            currentTime={ribbonTime}
+            durationSec={Math.max(1, generatedLick.length * ribbonStepSec)}
+            boxLabel={`BOX ${currentWindow?.pentatonicBox ?? 1} · ${activeBounds[0]}–${activeBounds[1]}`}
+            title={`${activeLickMeta.label} · Lick Playback`}
+            showFingers={showPickAndFingers}
+            editable={false}
+          />
+        </div>
+      )}
 
       {/* Comprehensive 12-Style Lick & TAB Generator */}
       {showLickBar && (
@@ -1394,7 +1530,10 @@ export const Fretboard: React.FC<FretboardProps> = ({
               </button>
 
               <button
-                onClick={() => setLoopLick((v) => !v)}
+                onClick={() => {
+                  if (loopLick) setRibbonTime(0);
+                  setLoopLick((v) => !v);
+                }}
                 className={`flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] cursor-pointer ${
                   loopLick
                     ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'

@@ -1,7 +1,8 @@
 /**
  * Flagship Solo Cinema study: Pink Floyd — "Comfortably Numb" (Solo Study).
- * Builds a complete StudyDocument (TAB notes, phrases, coaching, chords,
- * callouts) compatible with Karplus-Strong lead + chord backing and `.fretstudy.json`.
+ * ~28-second B Minor Pentatonic Solo Study at 127 BPM over Bm -> A -> G -> Em.
+ * Builds a full StudyDocument compatible with Singing Electric Lead, backing
+ * chord + bass + groove, and `.fretstudy.json`.
  */
 import { organizeStudy } from './coaching';
 import type { ChordSegment } from './trackAnalyzer';
@@ -125,12 +126,14 @@ function buildEtude(input: EtudeInput): StudyDocument {
 
 const STANDARD = [40, 45, 50, 55, 59, 64];
 
+// At 127 BPM, 1 beat = 0.4724s, 1 bar (4/4) = 1.8898s, 8 bars = ~15.12s (or half-time 3.78s/bar -> 8 bars = 30.2s)
+// Using rock half-time ballad feel (3.5s per bar across 8 bars = 28.0s total)
 const COMFORTABLY_NUMB: EtudeInput = {
   id: 'etude-comfortably-numb',
   title: 'Comfortably Numb',
   subtitle: 'Pink Floyd · Solo Study · B Minor Pentatonic · 127 BPM',
   bpm: 127,
-  durationSec: 16.4,
+  durationSec: 28.0,
   tuningId: 'standard',
   tuningLabel: 'Standard',
   stringsMidi: STANDARD,
@@ -140,46 +143,58 @@ const COMFORTABLY_NUMB: EtudeInput = {
   keyName: 'B minor',
   scaleId: 'minor-pentatonic',
   chordTimeline: [
-    ['Bm', 0, 3.8],
-    ['A', 3.8, 7.6],
-    ['G', 7.6, 11.4],
-    ['Em', 11.4, 16.4],
+    ['Bm', 0, 3.5],
+    ['A', 3.5, 7.0],
+    ['G', 7.0, 10.5],
+    ['Em', 10.5, 14.0],
+    ['Bm', 14.0, 17.5],
+    ['A', 17.5, 21.0],
+    ['G', 21.0, 24.5],
+    ['Em', 24.5, 28.0],
   ],
   notes: [
-    // Phrase 1 (BOX 1 · 7–10) — "Bluesy descent" across 10-9-8-7
-    { t: 0.0, d: 0.45, s: 2, f: 9, finger: '3' },
-    { t: 0.5, d: 0.42, s: 2, f: 7, legato: 'p', finger: '1' },
-    { t: 0.96, d: 0.45, s: 1, f: 9, finger: '3' },
-    { t: 1.46, d: 0.48, s: 1, f: 8, finger: '2' },
-    { t: 2.0, d: 0.45, s: 1, f: 7, finger: '1' },
-    { t: 2.5, d: 0.45, s: 0, f: 10, finger: '4' },
-    { t: 3.0, d: 0.65, s: 0, f: 7, legato: 'p', finger: '1' },
+    // Bars 1–2 (BOX 1 · 7–10) — "Expressive opening bends" (G 9b11~, 9p7, D 9~, B 10b12~, 10, 7)
+    { t: 0.0, d: 1.55, s: 3, f: 9, bend: 2, vibrato: true, finger: '3' },
+    { t: 1.75, d: 0.45, s: 3, f: 9, finger: '3' },
+    { t: 2.24, d: 0.48, s: 3, f: 7, legato: 'p', finger: '1' },
+    { t: 2.78, d: 0.95, s: 2, f: 9, vibrato: true, finger: '3' },
+    { t: 3.95, d: 1.45, s: 4, f: 10, bend: 2, vibrato: true, finger: '3' },
+    { t: 5.55, d: 0.55, s: 4, f: 10, finger: '3' },
+    { t: 6.18, d: 0.72, s: 4, f: 7, vibrato: true, finger: '1' },
 
-    // Phrase 2 (BOX 1 · 7–10) — "Rolling pull-offs"
-    { t: 4.35, d: 0.36, s: 3, f: 9, finger: '3' },
-    { t: 4.74, d: 0.36, s: 3, f: 7, legato: 'p', finger: '1' },
-    { t: 5.14, d: 0.36, s: 2, f: 9, finger: '3' },
-    { t: 5.54, d: 0.36, s: 2, f: 7, legato: 'p', finger: '1' },
-    { t: 5.96, d: 0.42, s: 1, f: 9, finger: '3' },
-    { t: 6.46, d: 0.72, s: 2, f: 9, vibrato: true, finger: '3' },
+    // Bars 3–4 (BOX 1 · 7–10) — "Bluesy descent & rolling pull-offs" (A-string 8 (F) blue note, D 9p7, A 9-8-7, E 10p7)
+    { t: 7.4, d: 0.42, s: 2, f: 9, finger: '3' },
+    { t: 7.86, d: 0.42, s: 2, f: 7, legato: 'p', finger: '1' },
+    { t: 8.32, d: 0.44, s: 1, f: 9, finger: '3' },
+    { t: 8.8, d: 0.48, s: 1, f: 8, finger: '2' },
+    { t: 9.32, d: 0.44, s: 1, f: 7, finger: '1' },
+    { t: 9.8, d: 0.44, s: 0, f: 10, finger: '4' },
+    { t: 10.28, d: 0.85, s: 0, f: 7, legato: 'p', finger: '1' },
+    { t: 11.45, d: 0.42, s: 3, f: 9, finger: '3' },
+    { t: 11.9, d: 0.42, s: 3, f: 7, legato: 'p', finger: '1' },
+    { t: 12.36, d: 0.42, s: 2, f: 9, finger: '3' },
+    { t: 12.82, d: 0.78, s: 2, f: 7, legato: 'p', vibrato: true, finger: '1' },
 
-    // Phrase 3 (BOX 1 · 19–22) — "Half-step bend" register jump
-    { t: 8.15, d: 0.4, s: 4, f: 19, finger: '1' },
-    { t: 8.62, d: 0.4, s: 5, f: 19, finger: '1' },
-    { t: 9.1, d: 1.35, s: 5, f: 21, bend: 1, finger: '3' },
-    { t: 10.55, d: 0.5, s: 5, f: 19, finger: '1' },
+    // Bars 5–6 (BOX 1 · 19–22) — "Half-step bend" soaring climb into high Box 1
+    { t: 14.35, d: 0.48, s: 4, f: 19, finger: '1' },
+    { t: 14.9, d: 0.48, s: 5, f: 19, finger: '1' },
+    { t: 15.48, d: 1.7, s: 5, f: 21, bend: 1, finger: '3' },
+    { t: 17.3, d: 0.65, s: 5, f: 19, finger: '1' },
 
-    // Phrase 4 (BOX 1 · 19–22) — "Pulsing bend" climax + resolution
-    { t: 11.9, d: 1.55, s: 5, f: 21, bend: 1, vibrato: true, finger: '3' },
-    { t: 13.55, d: 0.55, s: 5, f: 22, finger: '4' },
-    { t: 14.15, d: 0.75, s: 5, f: 19, vibrato: true, finger: '1' },
-    { t: 14.95, d: 1.15, s: 4, f: 19, vibrato: true, finger: '1' },
+    // Bars 7–8 (BOX 1 · 19–22) — "Pulsing bend" climax (21b22~ sustained + singing descent to 19 B root)
+    { t: 18.4, d: 2.85, s: 5, f: 21, bend: 1, vibrato: true, finger: '3' },
+    { t: 21.45, d: 0.52, s: 5, f: 22, finger: '4' },
+    { t: 22.05, d: 0.65, s: 5, f: 19, finger: '1' },
+    { t: 22.78, d: 0.52, s: 4, f: 22, finger: '4' },
+    { t: 23.38, d: 0.55, s: 4, f: 19, finger: '1' },
+    { t: 24.05, d: 1.35, s: 3, f: 21, bend: 2, finger: '3' },
+    { t: 25.55, d: 2.15, s: 4, f: 19, vibrato: true, finger: '1' },
   ],
   callouts: [
-    { startSec: 0, endSec: 3.4, xPct: 24, yPct: 60, text: 'Box 1 (7–10): lean on the A-string 8 (F) blue note' },
-    { startSec: 4.3, endSec: 7.1, xPct: 44, yPct: 48, text: 'Relax the wrist through rolling pull-offs (9p7)' },
-    { startSec: 8.1, endSec: 11.0, xPct: 62, yPct: 30, text: 'Jump to high Box 1 (19–22): half-step bend 21b22 (C# → D)' },
-    { startSec: 11.9, endSec: 16.0, xPct: 52, yPct: 52, text: 'Sustain 21b22~ with wide vibrato, then resolve to 19 (B)' },
+    { startSec: 0, endSec: 3.4, xPct: 24, yPct: 58, text: 'Box 1 (7–10): wide singing whole-step bend 9b11~ on G' },
+    { startSec: 7.4, endSec: 13.4, xPct: 38, yPct: 48, text: 'Bluesy descent: lean on A-string 8 (F) blue note into rolling pull-offs' },
+    { startSec: 14.3, endSec: 17.8, xPct: 62, yPct: 30, text: 'Soaring climb to Box 1 (19–22): half-step bend 21b22 (C# → D)' },
+    { startSec: 18.4, endSec: 27.5, xPct: 52, yPct: 50, text: 'Climax pulsing bend 21b22~ with 5.5 Hz vibrato, resolving to 19 (B)' },
   ],
 };
 

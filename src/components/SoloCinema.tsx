@@ -26,13 +26,11 @@ import {
   SCALES,
   STRUM_PATTERNS,
   mod12,
-  midiToFreq,
   noteName,
   parseChordSymbol,
   shouldUseFlats,
 } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
-import { scheduleKarplusPluck } from '../engine/karplusStrong';
 import { detectPitchNsdf, analyzeChromagram } from '../engine/audioDetection';
 import type { ChordSegment } from '../engine/trackAnalyzer';
 import {
@@ -47,6 +45,7 @@ import {
   serializeStudyPack,
   shortTuningLabel,
 } from '../engine/coaching';
+import { parseAsciiTab, parseGuitarProFile, type GpParsedFile } from '../engine/tabImporter';
 import { getStudyEtude } from '../engine/studyEtudes';
 import type { StudyCallout, StudyDocument, StudyNote } from '../engine/studyTypes';
 import { CoachingCard } from './CoachingCard';
@@ -125,9 +124,17 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   /* --------------------------- Core study state --------------------------- */
   const [doc, setDoc] = useState<StudyDocument | null>(() => getStudyEtude('etude-comfortably-numb'));
   const [activeEtudeId, setActiveEtudeId] = useState<string | null>('etude-comfortably-numb');
-  const [sourceTab, setSourceTab] = useState<'demo' | 'youtube' | 'upload'>('demo');
+  const [sourceTab, setSourceTab] = useState<'demo' | 'youtube' | 'upload' | 'import'>('demo');
   const [mode, setMode] = useState<'local' | 'youtube'>('local');
+  const [decodeMode, setDecodeMode] = useState<'isolated-guitar' | 'full-band-mix'>('isolated-guitar');
   const [currentTime, setCurrentTime] = useState(0);
+  const [tabSyncOffsetSec, setTabSyncOffsetSec] = useState(0);
+  const [asciiTabInput, setAsciiTabInput] = useState('');
+  const [importTitle, setImportTitle] = useState('');
+  const [importBpm, setImportBpm] = useState(120);
+  const [gpParsed, setGpParsed] = useState<GpParsedFile | null>(null);
+  const [gpTrackIdx, setGpTrackIdx] = useState(0);
+  const [gpInputRef] = [useRef<HTMLInputElement | null>(null)];
   const [desktopYtDlp, setDesktopYtDlp] = useState(false);
   const [ytFetchingDesktop, setYtFetchingDesktop] = useState(false);
 
@@ -197,7 +204,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   const localBufferRef = useRef<AudioBuffer | null>(null);
   const decodeAbortRef = useRef<AbortController | null>(null);
   const etudeRafRef = useRef<number | null>(null);
-  const etudeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
+  const etudeSourcesRef = useRef<{ stop: () => void }[]>([]);
   const etudeCtxStartRef = useRef(0);
   const etudeOffsetRef = useRef(0);
 
@@ -228,7 +235,8 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   });
 
   /* --------------------------- Derived values ---------------------------- */
-  const isEtudeDoc = doc?.sourceKind === 'etude';
+  const isEtudeDoc = doc?.sourceKind === 'etude' || (!!doc && !ytVideoId && !localUrl);
+  const studyTime = Math.max(0, currentTime - tabSyncOffsetSec);
   const transportDuration = mode === 'youtube' && ytVideoId
     ? ytDuration || doc?.durationSec || 0
     : isEtudeDoc
@@ -257,26 +265,26 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
     if (sortedNotes.length === 0) return null;
     let sounding: StudyNote | null = null;
     for (const n of sortedNotes) {
-      if (currentTime >= n.startSec - 0.03 && currentTime <= n.endSec + 0.03) {
+      if (studyTime >= n.startSec - 0.03 && studyTime <= n.endSec + 0.03) {
         if (!sounding || n.startSec > sounding.startSec) sounding = n;
       }
     }
     if (sounding) return sounding;
     let nearest: StudyNote | null = null;
-    let bestDist = 0.4;
+    let bestDist = etudePlaying || mediaPlaying || ytPlaying ? 0.5 : Number.POSITIVE_INFINITY;
     for (const n of sortedNotes) {
-      const dist = Math.abs(n.startSec - currentTime);
+      const dist = Math.min(Math.abs(n.startSec - studyTime), Math.abs(n.endSec - studyTime));
       if (dist < bestDist) {
         bestDist = dist;
         nearest = n;
       }
     }
     return nearest;
-  }, [liveListening, liveNote, sortedNotes, currentTime]);
+  }, [liveListening, liveNote, sortedNotes, studyTime, etudePlaying, mediaPlaying, ytPlaying]);
 
   const activePhrase = useMemo(() => {
     if (!doc || doc.phrases.length === 0) return null;
-    const t = activeNote ? activeNote.startSec : currentTime;
+    const t = activeNote ? activeNote.startSec : studyTime;
     for (const p of doc.phrases) {
       if (t >= p.startSec - 0.05 && t <= p.endSec + 0.05) return p;
     }
@@ -290,7 +298,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
       }
     }
     return best;
-  }, [doc, activeNote, currentTime]);
+  }, [doc, activeNote, studyTime]);
 
   const focusStringsBase = doc?.stringsMidi ?? stringsMidi;
   const focusCapo = doc?.capo ?? capo;
@@ -383,11 +391,6 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
       } catch {
         // Already ended.
       }
-      try {
-        src.disconnect();
-      } catch {
-        // Already disconnected.
-      }
     }
     etudeSourcesRef.current = [];
     if (updatePlaying) setEtudePlaying(false);
@@ -396,7 +399,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   const playEtudeFrom = useCallback((offset: number) => {
     const startPlayback = (fromOffset: number) => {
       const current = docRef.current;
-      if (!current || current.sourceKind !== 'etude') return;
+      if (!current || current.notes.length === 0) return;
       stopEtude(false);
       const ctx = audioEngine.ensureContext();
       void ctx.resume?.();
@@ -405,31 +408,42 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
       const spd = Math.max(0.25, speedRef.current);
       etudeCtxStartRef.current = startAt;
       etudeOffsetRef.current = startOffset;
-      const sources: AudioBufferSourceNode[] = [];
+      const sources: { stop: () => void }[] = [];
       for (const n of current.notes) {
         if (n.endSec <= startOffset + 0.005) continue;
         const when = startAt + Math.max(0, n.startSec - startOffset) / spd;
-        const dur = Math.max(0.08, Math.min(2.8, (n.endSec - Math.max(n.startSec, startOffset)) / spd));
-        const src = scheduleKarplusPluck(ctx, ctx.destination, midiToFreq(n.baseMidi), {
-          at: when,
-          durationSec: dur,
-          volume: n.muted ? 0.12 : 0.28,
-          tone: 'clean-electric',
-          muted: n.muted,
-          slideFromRatio: n.slide === '/' ? Math.pow(2, -2 / 12) : undefined,
+        const dur = Math.max(0.1, Math.min(4.0, (n.endSec - Math.max(n.startSec, startOffset)) / spd));
+        const handle = audioEngine.playLeadGuitarNote(n.baseMidi, dur, n.muted ? 0.14 : 0.28, when, {
           bendSemitones: n.bend > 0 ? n.bend : undefined,
+          bendRelease: n.bendRelease,
           vibrato: n.vibrato,
-          releaseAt: n.bendRelease ? 0.5 : 0.88,
+          slideFromRatio: n.slide === '/' ? Math.pow(2, -2 / 12) : undefined,
+          muted: n.muted,
+          delayTimeSec: 0.355 / spd,
         });
-        sources.push(src);
+        sources.push(handle);
       }
-      // Warm backing chord bed (Bm -> A -> G -> Em) synced to phrase playback
+      // Warm backing chord bed + deep bass + steady rock ballad pulse
       for (const seg of current.chords) {
         if (seg.endSec <= startOffset + 0.02) continue;
         const segStart = Math.max(seg.startSec, startOffset);
         const when = startAt + Math.max(0, segStart - startOffset) / spd;
         const dur = Math.max(0.35, (seg.endSec - segStart) / spd);
-        audioEngine.playChordComp(seg.chord, dur, 0.16, 'pad', when);
+        audioEngine.playChordComp(seg.chord, dur, 0.18, 'pad', when);
+        const parsed = parseChordSymbol(seg.chord);
+        if (parsed) {
+          const bassPc = parsed.bassPc ?? parsed.rootPc;
+          const bassMidi = 36 + mod12(bassPc) + (mod12(bassPc) < 4 ? 12 : 0);
+          audioEngine.playBassNote(bassMidi, Math.min(dur, 2.2), 0.3, when);
+        }
+        // Subtle 4-beat ballad drum groove within each chord bar
+        const beatDur = dur / 4;
+        for (let beat = 0; beat < 4; beat++) {
+          const bt = when + beat * beatDur;
+          audioEngine.playDrumHit('hat', 0.22, 0.18, bt);
+          if (beat === 0 || beat === 2) audioEngine.playDrumHit('kick', 0.55, 0.22, bt);
+          if (beat === 1 || beat === 3) audioEngine.playDrumHit('snare', 0.42, 0.18, bt);
+        }
       }
       etudeSourcesRef.current = sources;
       setEtudePlaying(true);
@@ -472,7 +486,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
         // Player not ready.
       }
     }
-    if (docRef.current?.sourceKind === 'etude' && etudePlaying) {
+    if (docRef.current && docRef.current.notes.length > 0 && mode !== 'youtube' && !localUrlRef.current && etudePlaying) {
       playEtudeFrom(clamped);
     }
   }, [transportDuration, mode, ytReady, etudePlaying, playEtudeFrom]);
@@ -487,7 +501,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
       }
       return;
     }
-    if (docRef.current?.sourceKind === 'etude') {
+    if (docRef.current && docRef.current.notes.length > 0 && !localUrlRef.current) {
       if (etudePlaying) {
         stopEtude(true);
       } else {
@@ -500,6 +514,10 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
     if (!el) return;
     audioEngine.ensureContext();
     if (el.paused) {
+      if (Number.isFinite(el.duration) && el.currentTime >= el.duration - 0.05) {
+        el.currentTime = 0;
+        setCurrentTime(0);
+      }
       void el.play().catch(() => setDecodeError('Playback was blocked by the browser. Press Play again.'));
     } else {
       el.pause();
@@ -580,6 +598,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
         capo: curCapo,
         tuningId: curTuning,
         tuningLabel: shortTuningLabel(curTuning),
+        mode: decodeMode,
         signal: controller.signal,
         onProgress: (p) => setDecodeProgress(p),
       });
@@ -594,7 +613,47 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
     } finally {
       setDecoding(false);
     }
-  }, [localFileName]);
+  }, [localFileName, decodeMode]);
+
+  const handleImportAsciiTab = () => {
+    setImportError('');
+    try {
+      const parsed = parseAsciiTab(asciiTabInput, {
+        title: importTitle.trim() || undefined,
+        bpm: importBpm,
+        stringsMidi,
+        capo,
+        tuningId: selectedTuningId,
+      });
+      stopEtude(true);
+      setDoc(parsed);
+      setActiveEtudeId(null);
+      setCurrentTime(0);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Could not parse ASCII TAB.');
+    }
+  };
+
+  const handleLoadGpFile = async (file: File) => {
+    setImportError('');
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const parsed = parseGuitarProFile(buf);
+      setGpParsed(parsed);
+      const leadIdx = Math.max(
+        0,
+        parsed.tracks.findIndex((t) => !t.isPercussion && /lead|solo|guitar|elec/i.test(t.name))
+      );
+      setGpTrackIdx(leadIdx);
+      stopEtude(true);
+      setDoc(parsed.buildDocument(leadIdx));
+      setActiveEtudeId(null);
+      setCurrentTime(0);
+    } catch (err) {
+      setGpParsed(null);
+      setImportError(err instanceof Error ? err.message : 'Could not read Guitar Pro file.');
+    }
+  };
 
   const cancelDecode = () => {
     decodeAbortRef.current?.abort();
@@ -1346,6 +1405,17 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
             >
               Upload Video / MP3
             </button>
+            <button
+              type="button"
+              onClick={() => setSourceTab('import')}
+              className={`rounded-md px-2.5 py-1 font-medium cursor-pointer transition ${
+                sourceTab === 'import'
+                  ? 'bg-[#171a23] text-[#f5b942] font-semibold'
+                  : 'text-[#9ca3af] hover:text-[#f4f4f6]'
+              }`}
+            >
+              Import TAB / .gp5
+            </button>
             {onOpenSlowdowner && (
               <button
                 type="button"
@@ -1575,6 +1645,30 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center rounded-lg border border-white/[0.07] bg-[#08090c] p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setDecodeMode('isolated-guitar')}
+                  className={`rounded-md px-2 py-1 font-medium cursor-pointer ${
+                    decodeMode === 'isolated-guitar'
+                      ? 'bg-[#171a23] text-[#f5b942] font-semibold'
+                      : 'text-[#9ca3af] hover:text-[#f4f4f6]'
+                  }`}
+                >
+                  Isolated Guitar / Tutorial
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDecodeMode('full-band-mix')}
+                  className={`rounded-md px-2 py-1 font-medium cursor-pointer ${
+                    decodeMode === 'full-band-mix'
+                      ? 'bg-[#171a23] text-[#10b981] font-semibold'
+                      : 'text-[#9ca3af] hover:text-[#f4f4f6]'
+                  }`}
+                >
+                  Full Band Mix (Chords &amp; Key)
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => localInputRef.current?.click()}
@@ -1588,10 +1682,25 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                 disabled={!localDecoded || decoding}
                 className="flex items-center gap-1.5 rounded-lg border border-[#10b981]/45 bg-[#10b981]/15 px-3 py-1.5 text-xs font-semibold text-[#10b981] hover:bg-[#10b981]/25 disabled:opacity-40 cursor-pointer"
               >
-                <Sparkles className="h-3.5 w-3.5" /> Decode Solo to TAB
+                <Sparkles className="h-3.5 w-3.5" />{' '}
+                {decodeMode === 'full-band-mix' ? 'Extract Chords & Key' : 'Decode Solo to TAB'}
               </button>
             </div>
           </div>
+
+          {decodeMode === 'full-band-mix' && (
+            <p className="mt-2 text-[11px] text-[#9ca3af]">
+              Full Band Mix extracts accurate Key, BPM &amp; Chord changes cleanly. Pair with{' '}
+              <button
+                type="button"
+                onClick={() => setSourceTab('import')}
+                className="text-[#f5b942] underline cursor-pointer"
+              >
+                Import TAB / .gp5
+              </button>{' '}
+              for 100% exact solo frets synced to the mix.
+            </p>
+          )}
 
           {decoding && (
             <div className="mt-3 space-y-1.5">
@@ -1617,6 +1726,137 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
           {decodeError && (
             <div className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
               {decodeError}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Conditional Source Bar: Import ASCII TAB or Guitar Pro (.gp3/.gp4/.gp5) */}
+      {sourceTab === 'import' && (
+        <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-sm font-bold text-[#f4f4f6]">
+                Import ASCII TAB or Guitar Pro (.gp3 / .gp4 / .gp5)
+              </h3>
+              <p className="text-xs text-[#64748b]">
+                Paste any text TAB or load a Guitar Pro file. Optionally pair it with any loaded YouTube URL or local MP4/MP3 using Sync Offset.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={gpInputRef}
+                type="file"
+                accept=".gp3,.gp4,.gp5"
+                className="hidden"
+                aria-label="Choose Guitar Pro file"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleLoadGpFile(file);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => gpInputRef.current?.click()}
+                className="flex items-center gap-1.5 rounded-lg bg-[#f5b942] px-3 py-1.5 text-xs font-semibold text-[#08090c] hover:bg-amber-300 cursor-pointer"
+              >
+                <FileUp className="h-3.5 w-3.5" /> Load .gp3 / .gp4 / .gp5
+              </button>
+            </div>
+          </div>
+
+          {gpParsed && (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#10b981]/35 bg-[#10b981]/10 px-3 py-2 text-xs">
+              <span className="font-semibold text-[#10b981]">
+                {gpParsed.title} ({gpParsed.version} · {gpParsed.tempo} BPM)
+              </span>
+              <label className="flex items-center gap-1.5 text-[#f4f4f6]">
+                Track:
+                <select
+                  value={gpTrackIdx}
+                  onChange={(e) => {
+                    const idx = Number(e.target.value);
+                    setGpTrackIdx(idx);
+                    stopEtude(true);
+                    setDoc(gpParsed.buildDocument(idx));
+                    setActiveEtudeId(null);
+                    setCurrentTime(0);
+                  }}
+                  className="rounded-md border border-white/[0.07] bg-[#08090c] px-2 py-1 text-xs text-[#f4f4f6] cursor-pointer"
+                >
+                  {gpParsed.tracks.map((tr) => (
+                    <option key={tr.index} value={tr.index}>
+                      {tr.index + 1}. {tr.name} {tr.isPercussion ? '(Drums)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+
+          <textarea
+            value={asciiTabInput}
+            onChange={(e) => setAsciiTabInput(e.target.value)}
+            rows={6}
+            placeholder={`Paste any 6-string ASCII TAB here:\nBm              A               G               Em\ne|--------------19--21b22~--19--|\nB|------19--22------------------|\nG|--9b11~-----------------------|\nD|------------------------------|\nA|------------------------------|\nE|------------------------------|`}
+            aria-label="Paste ASCII guitar TAB"
+            className="w-full rounded-lg border border-white/[0.07] bg-[#08090c] p-3 font-mono text-xs text-[#f4f4f6] placeholder:text-[#64748b] focus:border-[#f5b942]/50 focus:outline-none"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={importTitle}
+                onChange={(e) => setImportTitle(e.target.value)}
+                placeholder="Song Title (optional)"
+                className="w-44 rounded-lg border border-white/[0.07] bg-[#08090c] px-2.5 py-1.5 text-xs text-[#f4f4f6] placeholder:text-[#64748b] focus:outline-none"
+              />
+              <label className="flex items-center gap-1.5 text-xs text-[#9ca3af]">
+                BPM
+                <input
+                  type="number"
+                  min={40}
+                  max={240}
+                  value={importBpm}
+                  onChange={(e) => setImportBpm(Math.max(40, Math.min(240, Number(e.target.value) || 120)))}
+                  className="w-16 rounded-lg border border-white/[0.07] bg-[#08090c] px-2 py-1.5 font-mono text-xs text-[#f4f4f6] tabular-nums focus:outline-none"
+                />
+              </label>
+              <div className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-[#08090c] px-2 py-1 text-xs">
+                <span className="text-[#9ca3af]">Sync Offset</span>
+                <button
+                  type="button"
+                  onClick={() => setTabSyncOffsetSec((v) => Math.round((v - 0.25) * 100) / 100)}
+                  className="rounded px-1.5 py-0.5 font-mono text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                >
+                  −0.25s
+                </button>
+                <span className="font-mono font-semibold text-[#f5b942] tabular-nums w-14 text-center">
+                  {tabSyncOffsetSec >= 0 ? `+${tabSyncOffsetSec.toFixed(2)}s` : `${tabSyncOffsetSec.toFixed(2)}s`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTabSyncOffsetSec((v) => Math.round((v + 0.25) * 100) / 100)}
+                  className="rounded px-1.5 py-0.5 font-mono text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                >
+                  +0.25s
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleImportAsciiTab}
+              disabled={!asciiTabInput.trim()}
+              className="rounded-lg bg-[#10b981] px-4 py-1.5 text-xs font-semibold text-[#08090c] hover:bg-emerald-400 disabled:opacity-40 cursor-pointer"
+            >
+              Parse ASCII TAB to Solo Cinema
+            </button>
+          </div>
+          {importError && (
+            <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+              {importError}
             </div>
           )}
         </div>
@@ -1670,7 +1910,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                   chords={liveListening ? [] : doc?.chords ?? []}
                   stringsMidi={doc?.stringsMidi ?? stringsMidi}
                   capo={doc?.capo ?? capo}
-                  currentTime={currentTime}
+                  currentTime={studyTime}
                   durationSec={ribbonDuration}
                   tuningLabel={doc?.tuningLabel ?? shortTuningLabel(selectedTuningId)}
                   boxLabel={activePhrase?.boxLabel}
@@ -1678,7 +1918,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                   showFingers={showFingers}
                   editable={!liveListening && !!doc && doc.notes.length > 0}
                   onEditNote={handleEditNote}
-                  onSeek={seekTo}
+                  onSeek={(t) => seekTo(t + tabSyncOffsetSec)}
                 />
 
                 {/* Clean Studio Transport Bar */}
@@ -1939,7 +2179,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
             {doc && (
               <CoachingCard
                 doc={doc}
-                currentTime={currentTime}
+                currentTime={studyTime}
                 activePhrase={activePhrase}
                 activeNote={activeNote}
                 nextChord={nextChordLabel}

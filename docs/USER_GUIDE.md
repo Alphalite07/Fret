@@ -153,11 +153,13 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 **Solo Cinema** has a clean single-row source bar: **Demo: Comfortably Numb** | **YouTube URL** | **Upload Video / MP3** | **Slowdowner**.
 
 ### Flagship Solo Study — *Comfortably Numb*
-- Loads immediately with B minor pentatonic (`127 BPM`, `Bm → A → G → Em`) across **Box 1 (`7–10`)** (`10-9-8-7` bluesy descent & rolling pull-offs) and high **Box 1 (`19–22`)** (`21b22` half-step bend & `21b22~` climax vibrato). Press **Play** to hear Karplus-Strong lead guitar synced with warm backing chords.
+- Loads immediately with B minor pentatonic (`127 BPM`, `Bm → A → G → Em`) across **Box 1 (`7–10`)** (`9b11~`, `10-9-8-7` bluesy descent & rolling pull-offs) and high **Box 1 (`19–22`)** (`21b22` half-step bend & `21b22~` climax pulsing vibrato). Press **Play** to hear the **Singing Electric Lead** voice (tube overdrive, continuous pitch bends, `5.5 Hz` vibrato LFO, dotted-8th stereo delay & plate reverb) synced with warm backing chords, bass & drums.
+
+### Import ASCII TAB or Guitar Pro (`.gp3` / `.gp4` / `.gp5`) Synced to YouTube / MP3
+- Open **Import TAB / .gp5** to paste any text TAB (`21b22~`, `9p7`, `8/12`, chords above bars) or load a binary Guitar Pro `.gp3/.gp4/.gp5` file and pick the Lead Guitar track. Pair with any loaded YouTube URL or local MP4/MP3 and fine-tune **Sync Offset (`±0.25s`)** and **BPM** for 100% accurate playback.
 
 ### Upload Video / MP3 → TAB Decoder
-- **Load a file:** Open **Upload Video / MP3** and drag in an `.mp4`, `.webm`, `.mov` tutorial or `.mp3`, `.wav`, `.ogg`, `.m4a` track. All decoding stays 100% on-device.
-- **Decode Solo to TAB:** Runs the offline decoder (`src/engine/videoTabDecoder.ts`) with McLeod NSDF pitch tracking, half/whole bends, vibrato, slides, hammer-ons/pull-offs, Viterbi fret optimization, and chord/CAGED analysis.
+- **Load a file:** Open **Upload Video / MP3** and drag in an `.mp4`, `.webm`, `.mov` tutorial or `.mp3`, `.wav`, `.ogg`, `.m4a` track. Choose **Isolated Guitar / Tutorial** for full Note + Bend + TAB decoding (`videoTabDecoder.ts`), or **Full Band Mix (Chords & Key)** to extract clean Chord Progression, Key & BPM without polyphonic fret noise.
 - **The Cinema Workspace:** Combines the hero **Focus-Box Fretboard** (24-fret mini-map, phrase contour sparkline, curved SVG string-bend deflection, ghost target rings, and 4-column bottom telemetry), the **60fps Scrolling TAB Ribbon** (click notes to edit inline, `0.5×–1.25×` speed, A–B loop), and the **Coaching Card** (`SHAPE / SOUNDS / NEXT / TUNING` + inline editable coaching).
 - **Send onward & study packs:** **Send to TAB**, **Send to Jam**, **Song**, and **Export / Import** (`.fretstudy.json`) via **Studio Tools**.
 

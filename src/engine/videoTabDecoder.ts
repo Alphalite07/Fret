@@ -48,6 +48,8 @@ export interface DecodeTabOptions {
   maxFret?: number;
   /** Default true: run trackAnalyzer for chords/key/BPM (needs ≥1s audio). */
   analyzeHarmony?: boolean;
+  /** 'isolated-guitar' decodes notes + TAB + chords; 'full-band-mix' extracts chords/key/BPM cleanly without polyphonic fret guessing. */
+  mode?: 'isolated-guitar' | 'full-band-mix';
   onProgress?: (ratio: number) => void;
   signal?: AbortSignal;
 }
@@ -168,8 +170,9 @@ export function nsdfPitchFrame(
       if (v > maxVal) maxVal = v;
     }
   }
-  if (peaks.length === 0 || maxVal < 0.55) return null;
+  if (peaks.length === 0 || maxVal < 0.84) return null;
   const chosen = peaks.find((p) => p.val >= maxVal * 0.88) ?? peaks[0];
+  if (chosen.val < 0.84) return null;
   const tau = chosen.tau;
   const y1 = nsdf[tau - 1] ?? 0;
   const y2 = nsdf[tau];
@@ -228,9 +231,9 @@ function extractEvents(frames: PitchFrame[], hopSec: number): RawEvent[] {
     if (!cur || cur.length === 0) return;
     const fr = cur;
     cur = null;
-    if (fr.length < 2) return;
+    if (fr.length < 3) return;
     const durationSec = fr[fr.length - 1].t - fr[0].t + hopSec;
-    if (durationSec < 0.045) return;
+    if (durationSec < 0.11) return;
 
     const midis = fr.map((f) => f.midi);
     const smooth = movingAverage(midis, 1);
@@ -301,6 +304,7 @@ function extractEvents(frames: PitchFrame[], hopSec: number): RawEvent[] {
     const baseMidi = Math.round(baseMidiFloat);
     const targetMidi = bend > 0 ? baseMidi + bend : baseMidi;
     const confidence = fr.reduce((sum, f) => sum + f.clarity, 0) / fr.length;
+    if (confidence < 0.84) return;
     const firstRms = (fr[0].rms + (fr[1]?.rms ?? fr[0].rms)) / 2;
     const lastRms = (fr[fr.length - 1].rms + (fr[fr.length - 2]?.rms ?? fr[fr.length - 1].rms)) / 2;
 
@@ -351,7 +355,27 @@ function extractEvents(frames: PitchFrame[], hopSec: number): RawEvent[] {
     }
   }
   finalize();
-  return events;
+  // Merge jitter micro-splits on the same pitch separated by <= 80 ms
+  const merged: RawEvent[] = [];
+  for (const ev of events) {
+    const prev = merged[merged.length - 1];
+    if (
+      prev &&
+      prev.baseMidi === ev.baseMidi &&
+      prev.bend === 0 &&
+      ev.bend === 0 &&
+      !ev.slide &&
+      ev.startSec - prev.endSec <= 0.08
+    ) {
+      prev.endSec = Math.max(prev.endSec, ev.endSec);
+      prev.vibrato = prev.vibrato || ev.vibrato;
+      prev.confidence = (prev.confidence + ev.confidence) / 2;
+      prev.lastRms = ev.lastRms;
+    } else {
+      merged.push(ev);
+    }
+  }
+  return merged;
 }
 
 /* ------------------------------------------------------------------ */
@@ -495,101 +519,109 @@ export async function decodeAudioBufferToTab(
   const onProgress = options.onProgress ?? (() => undefined);
   const signal = options.signal;
 
-  // 1. Mix to mono.
-  const mono = new Float32Array(buffer.length);
-  for (let c = 0; c < buffer.numberOfChannels; c++) {
-    const ch = buffer.getChannelData(c);
-    for (let i = 0; i < buffer.length; i++) mono[i] += ch[i] / buffer.numberOfChannels;
-  }
-  onProgress(0.02);
+  const decodeMode = options.mode ?? 'isolated-guitar';
+  let events: RawEvent[] = [];
+  let rawNotes: StudyNote[] = [];
 
-  // 2. Band-pass focus 75 Hz – 1400 Hz, then decimate to ~8.8 kHz.
-  applyBiquad(mono, sampleRate, 'highpass', 75, 0.7071);
-  applyBiquad(mono, sampleRate, 'lowpass', 1400, 0.7071);
-  const decimation = Math.max(1, Math.floor(sampleRate / 8820));
-  const srDec = sampleRate / decimation;
-  const decimated = new Float32Array(Math.floor(mono.length / decimation));
-  for (let i = 0; i < decimated.length; i++) {
-    decimated[i] = mono[i * decimation];
-  }
-
-  const WIN = 512;
-  const hop = Math.max(1, Math.round(HOP_SEC * srDec));
-  const hopSec = hop / srDec;
-  let globalEnergy = 0;
-  for (let i = 0; i < mono.length; i += 7) globalEnergy += mono[i] * mono[i];
-  const globalRms = Math.sqrt(globalEnergy / Math.max(1, Math.ceil(mono.length / 7)));
-  const rmsThreshold = Math.max(0.004, globalRms * 0.08);
-
-  // 3. Sliding-window McLeod NSDF pitch frames.
-  const frames: PitchFrame[] = [];
-  const frameStarts: number[] = [];
-  for (let s = 0; s + WIN <= decimated.length; s += hop) frameStarts.push(s);
-  for (let fi = 0; fi < frameStarts.length; fi++) {
-    if (fi % 64 === 63) {
-      assertNotAborted(signal);
-      onProgress(0.02 + (fi / Math.max(1, frameStarts.length)) * 0.68);
-      await yieldToUi();
+  if (decodeMode === 'isolated-guitar') {
+    // 1. Mix to mono.
+    const mono = new Float32Array(buffer.length);
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      const ch = buffer.getChannelData(c);
+      for (let i = 0; i < buffer.length; i++) mono[i] += ch[i] / buffer.numberOfChannels;
     }
-    const start = frameStarts[fi];
-    const pitch = nsdfPitchFrame(decimated, start, WIN, srDec, rmsThreshold, 75, 1400);
-    const t = (start + WIN / 2) / srDec;
-    if (pitch) {
-      frames.push({ t, midi: pitch.midi, clarity: pitch.clarity, rms: pitch.rms, voiced: true });
-    } else {
-      frames.push({ t, midi: 0, clarity: 0, rms: 0, voiced: false });
+    onProgress(0.02);
+
+    // 2. Band-pass focus 75 Hz – 1400 Hz, then decimate to ~8.8 kHz.
+    applyBiquad(mono, sampleRate, 'highpass', 75, 0.7071);
+    applyBiquad(mono, sampleRate, 'lowpass', 1400, 0.7071);
+    const decimation = Math.max(1, Math.floor(sampleRate / 8820));
+    const srDec = sampleRate / decimation;
+    const decimated = new Float32Array(Math.floor(mono.length / decimation));
+    for (let i = 0; i < decimated.length; i++) {
+      decimated[i] = mono[i * decimation];
     }
-  }
-  assertNotAborted(signal);
-  onProgress(0.72);
-  await yieldToUi();
 
-  // 4. Onset segmentation + continuous contour technique detection.
-  const events = extractEvents(frames, hopSec);
+    const WIN = 512;
+    const hop = Math.max(1, Math.round(HOP_SEC * srDec));
+    const hopSec = hop / srDec;
+    let globalEnergy = 0;
+    for (let i = 0; i < mono.length; i += 7) globalEnergy += mono[i] * mono[i];
+    const globalRms = Math.sqrt(globalEnergy / Math.max(1, Math.ceil(mono.length / 7)));
+    const rmsThreshold = Math.max(0.006, globalRms * 0.14);
 
-  // 5. Fretboard path optimization (base/fretted MIDI).
-  const path = optimizeFretPath(events.map((e) => e.baseMidi), stringsMidi, capo, maxFret);
-
-  let rawNotes: StudyNote[] = events.map((ev, i) => ({
-    id: `decoded-${i}`,
-    startSec: Math.max(0, Math.round(ev.startSec * 1000) / 1000),
-    endSec: Math.min(durationSec, Math.max(ev.startSec + 0.03, Math.round(ev.endSec * 1000) / 1000)),
-    midi: ev.targetMidi,
-    baseMidi: ev.baseMidi,
-    stringIndex: path[i]?.stringIndex ?? 0,
-    fret: path[i]?.fret ?? 0,
-    bend: ev.bend,
-    bendRelease: ev.bendRelease || undefined,
-    vibrato: ev.vibrato || undefined,
-    slide: ev.slide,
-    confidence: Math.round(ev.confidence * 100) / 100,
-  }));
-
-  // Legato detection: rapid (≤180ms onset-to-onset) same-string pitch steps
-  // with a soft boundary transient (no fresh pick attack).
-  for (let i = 1; i < rawNotes.length; i++) {
-    const prev = rawNotes[i - 1];
-    const cur = rawNotes[i];
-    const prevEv = events[i - 1];
-    const curEv = events[i];
-    const gap = cur.startSec - prev.endSec;
-    const onsetDelta = cur.startSec - prev.startSec;
-    const step = cur.baseMidi - prev.midi;
-    const lowTransient = curEv.firstRms <= prevEv.lastRms * 1.2 + 0.008;
-    if (
-      onsetDelta > 0 &&
-      onsetDelta <= 0.18 &&
-      gap >= -0.03 &&
-      gap <= 0.05 &&
-      cur.stringIndex === prev.stringIndex &&
-      cur.bend === 0 &&
-      !cur.slide &&
-      Math.abs(step) >= 1 &&
-      Math.abs(step) <= 4 &&
-      lowTransient
-    ) {
-      cur.legato = step > 0 ? 'h' : 'p';
+    // 3. Sliding-window McLeod NSDF pitch frames.
+    const frames: PitchFrame[] = [];
+    const frameStarts: number[] = [];
+    for (let s = 0; s + WIN <= decimated.length; s += hop) frameStarts.push(s);
+    for (let fi = 0; fi < frameStarts.length; fi++) {
+      if (fi % 64 === 63) {
+        assertNotAborted(signal);
+        onProgress(0.02 + (fi / Math.max(1, frameStarts.length)) * 0.68);
+        await yieldToUi();
+      }
+      const start = frameStarts[fi];
+      const pitch = nsdfPitchFrame(decimated, start, WIN, srDec, rmsThreshold, 75, 1400);
+      const t = (start + WIN / 2) / srDec;
+      if (pitch) {
+        frames.push({ t, midi: pitch.midi, clarity: pitch.clarity, rms: pitch.rms, voiced: true });
+      } else {
+        frames.push({ t, midi: 0, clarity: 0, rms: 0, voiced: false });
+      }
     }
+    assertNotAborted(signal);
+    onProgress(0.72);
+    await yieldToUi();
+
+    // 4. Onset segmentation + continuous contour technique detection.
+    events = extractEvents(frames, hopSec);
+
+    // 5. Fretboard path optimization (base/fretted MIDI).
+    const path = optimizeFretPath(events.map((e) => e.baseMidi), stringsMidi, capo, maxFret);
+
+    rawNotes = events.map((ev, i) => ({
+      id: `decoded-${i}`,
+      startSec: Math.max(0, Math.round(ev.startSec * 1000) / 1000),
+      endSec: Math.min(durationSec, Math.max(ev.startSec + 0.11, Math.round(ev.endSec * 1000) / 1000)),
+      midi: ev.targetMidi,
+      baseMidi: ev.baseMidi,
+      stringIndex: path[i]?.stringIndex ?? 0,
+      fret: path[i]?.fret ?? 0,
+      bend: ev.bend,
+      bendRelease: ev.bendRelease || undefined,
+      vibrato: ev.vibrato || undefined,
+      slide: ev.slide,
+      confidence: Math.round(ev.confidence * 100) / 100,
+    }));
+
+    // Legato detection: rapid (≤180ms onset-to-onset) same-string pitch steps
+    for (let i = 1; i < rawNotes.length; i++) {
+      const prev = rawNotes[i - 1];
+      const cur = rawNotes[i];
+      const prevEv = events[i - 1];
+      const curEv = events[i];
+      const gap = cur.startSec - prev.endSec;
+      const onsetDelta = cur.startSec - prev.startSec;
+      const step = cur.baseMidi - prev.midi;
+      const lowTransient = curEv.firstRms <= prevEv.lastRms * 1.2 + 0.008;
+      if (
+        onsetDelta > 0 &&
+        onsetDelta <= 0.18 &&
+        gap >= -0.03 &&
+        gap <= 0.05 &&
+        cur.stringIndex === prev.stringIndex &&
+        cur.bend === 0 &&
+        !cur.slide &&
+        Math.abs(step) >= 1 &&
+        Math.abs(step) <= 4 &&
+        lowTransient
+      ) {
+        cur.legato = step > 0 ? 'h' : 'p';
+      }
+    }
+  } else {
+    onProgress(0.45);
+    await yieldToUi();
   }
 
   assertNotAborted(signal);

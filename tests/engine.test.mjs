@@ -22,6 +22,7 @@ import { analyzeTrackPcm } from '../src/engine/trackAnalyzer.ts';
 import { buildSongMidiBlob } from '../src/engine/midiExport.ts';
 import { ChordStabilityVoter, PitchStabilizer, median } from '../src/engine/audioDsp.ts';
 import { encodeWavFromAudioBuffer, normalizeAudioBufferInPlace } from '../src/engine/wavExport.ts';
+import { parseAsciiTab, parseGuitarProFile } from '../src/engine/tabImporter.ts';
 
 test('enharmonic naming and chord parsing stay stable', () => {
   assert.equal(noteName(10, true), 'Bb');
@@ -625,12 +626,12 @@ test('flagship Comfortably Numb solo study has valid bounds, Box 1 shift, 21b22~
   assert.deepEqual(STUDY_ETUDES.map((e) => e.title), ['Comfortably Numb']);
   assert.deepEqual(STUDY_ETUDES.map((e) => e.tuningLabel), ['Standard']);
   for (const doc of STUDY_ETUDES) {
-    assert.ok(doc.durationSec > 5, doc.title);
+    assert.ok(doc.durationSec > 20, doc.title);
     assert.equal(doc.bpm, 127);
     assert.equal(doc.keyName, 'B minor');
-    assert.deepEqual(doc.chords.map((c) => c.chord), ['Bm', 'A', 'G', 'Em']);
-    assert.ok(doc.notes.length >= 15, doc.title);
-    assert.ok(doc.phrases.length >= 3, doc.title);
+    assert.ok(['Bm', 'A', 'G', 'Em'].every((ch) => doc.chords.some((c) => c.chord === ch)));
+    assert.ok(doc.notes.length >= 20, doc.title);
+    assert.ok(doc.phrases.length >= 4, doc.title);
     for (const note of doc.notes) {
       assert.ok(note.startSec >= 0 && note.endSec <= doc.durationSec, `${doc.title} ${note.id} bounds`);
       assert.ok(note.endSec > note.startSec, `${doc.title} ${note.id} duration`);
@@ -700,4 +701,86 @@ test('YouTube URL parser handles watch, youtu.be, Shorts, embeds and rejects inv
   assert.equal(parseYouTubeVideoId('https://www.youtube.com/'), null);
   assert.equal(parseYouTubeVideoId(''), null);
   assert.equal(parseYouTubeVideoId('not a url'), null);
+});
+
+test('parseAsciiTab parses multi-line TAB, bends (21b22~), pull-offs (9p7), slides (8/12) and chords', () => {
+  const sample = [
+    'Bm               A                G                Em',
+    'e|---------------19--21b22~--19----------------------------------|',
+    'B|-------19--22--------------------------------------------------|',
+    'G|--9b11~--------------------9p7---------------------------------|',
+    'D|--------------------------------9---8/12-----------------------|',
+    'A|---------------------------------------------------------------|',
+    'E|---------------------------------------------------------------|',
+  ].join('\n');
+  const doc = parseAsciiTab(sample, { title: 'Test Solo', bpm: 127 });
+  assert.equal(doc.title, 'Test Solo');
+  assert.equal(doc.bpm, 127);
+  assert.ok(doc.notes.some((n) => n.fret === 21 && n.bend === 1 && n.vibrato));
+  assert.ok(doc.notes.some((n) => n.fret === 7 && n.legato === 'p'));
+  assert.ok(doc.notes.some((n) => n.fret === 12 && n.slide === '/'));
+  assert.deepEqual(doc.chords.map((c) => c.chord), ['Bm', 'A', 'G', 'Em']);
+  assert.throws(() => parseAsciiTab('hello world'), /No valid/);
+});
+
+test('parseGuitarProFile validates GP3/GP4/GP5 headers and rejects malformed or GPX binaries', () => {
+  assert.throws(() => parseGuitarProFile(new Uint8Array([1, 2, 3])), /too small/);
+  assert.throws(() => parseGuitarProFile(new Uint8Array([0x50, 0x4b, ...new Array(50).fill(0)])), /Guitar Pro 6\/7/);
+  assert.throws(() => parseGuitarProFile(new Uint8Array(64).fill(0)), /Unsupported/);
+
+  // Build minimal valid GP5 header + 1 track + 1 measure skeleton
+  const buf = new Uint8Array(1200).fill(0);
+  const view = new DataView(buf.buffer);
+  const header = 'FICHIER GUITAR PRO v5.00';
+  buf[0] = header.length;
+  for (let i = 0; i < header.length; i++) buf[1 + i] = header.charCodeAt(i);
+  let pos = 31;
+  const writeIntByteStr = (s) => {
+    view.setInt32(pos, s.length + 1, true);
+    pos += 4;
+    buf[pos++] = s.length;
+    for (let i = 0; i < s.length; i++) buf[pos++] = s.charCodeAt(i);
+  };
+  writeIntByteStr('GP5 Song'); // title
+  writeIntByteStr(''); // subtitle
+  writeIntByteStr('Pink Floyd'); // artist
+  writeIntByteStr(''); // album
+  writeIntByteStr(''); // lyricist
+  writeIntByteStr(''); // music
+  writeIntByteStr(''); // copyright
+  writeIntByteStr(''); // tab
+  writeIntByteStr(''); // instructions
+  view.setInt32(pos, 0, true); pos += 4; // notices
+  pos += 4; // lyrics track
+  for (let i = 0; i < 5; i++) { pos += 4; view.setInt32(pos, 0, true); pos += 4; } // lyrics
+  pos += 15 + 28; // page setup (GP5.00)
+  for (let i = 0; i < 11; i++) writeIntByteStr('');
+  view.setInt32(pos, 127, true); pos += 4; // tempo
+  pos += 5; // key + octave
+  pos += 768 + 42; // midi channels + gp5 bytes
+  view.setInt32(pos, 0, true); pos += 4; // 0 measures
+  view.setInt32(pos, 1, true); pos += 4; // 1 track
+
+  const gp = parseGuitarProFile(buf);
+  assert.equal(gp.title, 'GP5 Song');
+  assert.equal(gp.artist, 'Pink Floyd');
+  assert.equal(gp.tempo, 127);
+  assert.equal(gp.tracks.length, 1);
+  const gpDoc = gp.buildDocument(0);
+  assert.equal(gpDoc.bpm, 127);
+});
+
+test('tightened videoTabDecoder rejects pure noise buffers cleanly', async () => {
+  const sr = 22050;
+  const noise = new Float32Array(sr * 1.5);
+  let seed = 1337;
+  for (let i = 0; i < noise.length; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    noise[i] = ((seed / 0xffffffff) - 0.5) * 0.4;
+  }
+  const doc = await decodeAudioBufferToTab(
+    { sampleRate: sr, numberOfChannels: 1, length: noise.length, getChannelData: () => noise },
+    { title: 'Noise Check', analyzeHarmony: false },
+  );
+  assert.equal(doc.notes.length, 0);
 });

@@ -154,80 +154,95 @@ export const FocusFretboard: React.FC<FocusFretboardProps> = ({
 
   const targetDesc = activeNote ? describeBendTarget(activeNote, flats) : null;
 
-  const sparklinePoints = useMemo(() => {
-    if (contourPoints.length < 2) return '';
-    const w = 124;
-    const h = 26;
-    return contourPoints
-      .map((v, i) => {
-        const x = (i / (contourPoints.length - 1)) * w;
-        const y = h - 3 - (Math.max(0, Math.min(100, v)) / 100) * (h - 6);
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
-  }, [contourPoints]);
+  const sparklinePath = useMemo(() => {
+    if (phraseContour === 'pulsing-bend') {
+      // Smooth upward bend into wavy pulsing vibrato sine
+      return 'M 4 21 Q 28 21 44 10 T 62 7 Q 70 11 78 7 Q 86 3 94 7 Q 102 11 110 7 Q 116 4 120 7';
+    }
+    if (phraseContour === 'bend-half' || phraseContour === 'bend-whole') {
+      // Smooth upward bend arc
+      return 'M 4 21 C 36 21, 58 6, 118 5';
+    }
+    if (phraseContour === 'rolling-pulloffs') {
+      // Cascading legato descending steps
+      return 'M 4 6 Q 18 6 24 11 Q 36 10 46 15 Q 60 14 72 19 Q 92 18 118 22';
+    }
+    if (phraseContour === 'bluesy-descent') {
+      // Smooth descending phrase curve
+      return 'M 4 6 C 40 7, 74 20, 118 21';
+    }
+    if (contourPoints.length >= 2) {
+      const w = 120;
+      const h = 26;
+      return contourPoints
+        .map((v, i) => {
+          const x = 4 + (i / (contourPoints.length - 1)) * (w - 8);
+          const y = h - 4 - (Math.max(0, Math.min(100, v)) / 100) * (h - 8);
+          return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+        })
+        .join(' ');
+    }
+    return '';
+  }, [phraseContour, contourPoints]);
 
   /* --------------------------- Mini-map geometry -------------------------- */
-  const mmW = 560;
-  const mmH = 62;
-  const mmLeft = 8;
-  const mmFretW = (mmW - mmLeft - 6) / 25;
+  const mmW = 1120;
+  const mmH = 74;
+  const mmNeckH = 54;
+  const mmLeft = 14;
+  const mmFretW = (mmW - mmLeft - 10) / 25;
   const mmX = (fret: number) => mmLeft + (fret + 0.5) * mmFretW;
-  const mmRowGap = (mmH - 14) / Math.max(1, numStrings - 1);
+  const mmRowGap = (mmNeckH - 14) / Math.max(1, numStrings - 1);
   const mmY = (stringIdx: number) => 8 + (numStrings - 1 - stringIdx) * mmRowGap;
+  const MINI_LABEL_FRETS = [1, 3, 5, 7, 9, 12, 15, 17, 19, 22];
 
   return (
-    <div className="rounded-2xl border border-white/[0.07] bg-[#0c0d11] overflow-hidden">
+    <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] overflow-hidden shadow-[0_12px_32px_-18px_rgba(0,0,0,0.72)]">
       {/* Phrase contour header */}
-      {(phraseLabel || contourPoints.length > 1 || effectiveBoxLabel) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-4 py-2.5">
+      {(phraseLabel || sparklinePath || effectiveBoxLabel) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-2.5">
           <div className="flex items-center gap-3 min-w-0">
-            {sparklinePoints && (
+            {sparklinePath && (
               <svg width="124" height="26" viewBox="0 0 124 26" className="shrink-0" aria-hidden="true">
-                <polyline
-                  points={sparklinePoints}
+                <path
+                  d={sparklinePath}
                   fill="none"
-                  stroke="#fbbf24"
-                  strokeWidth="1.8"
+                  stroke="#f5b942"
+                  strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
-                <circle cx={sparklinePoints.split(' ').slice(-1)[0].split(',')[0]} cy={sparklinePoints.split(' ').slice(-1)[0].split(',')[1]} r="2.4" fill="#fde68a" />
               </svg>
             )}
             <div className="min-w-0">
-              <div className="font-display text-sm font-bold text-white truncate flex items-center gap-1.5">
-                <span className="text-amber-400">{contourMeta?.symbol ?? '♪'}</span>
+              <div className="font-display text-sm font-bold text-[#f4f4f6] truncate flex items-center gap-1.5">
+                <span className="text-[#f5b942]">{contourMeta?.symbol ?? '♪'}</span>
                 {phraseLabel ?? contourMeta?.label ?? 'Focus phrase'}
               </div>
-              <div className="text-[10px] text-zinc-500">
+              <div className="text-[10px] font-mono text-[#64748b]">
                 {effectiveBoxLabel} · auto-zoomed study neck
               </div>
             </div>
           </div>
           <div className="flex items-center gap-2">
             {chordLabel && (
-              <span className="rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
+              <span className="rounded-md border border-[#10b981]/35 bg-[#10b981]/10 px-2 py-0.5 font-mono text-[11px] font-bold text-[#10b981]">
                 {chordLabel}
               </span>
             )}
-            <span className="rounded-md border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-              FOCUS BOX
+            <span className="rounded-md border border-[#f5b942]/35 bg-[#f5b942]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#f5b942]">
+              {effectiveBoxLabel}
             </span>
           </div>
         </div>
       )}
 
-      {/* Full-neck mini-map */}
+      {/* Full-width 24-fret mini-map */}
       <div className="px-4 pt-3">
-        <div className="mb-1 flex items-center justify-between text-[10px] text-zinc-500">
-          <span className="font-mono">24-FRET MINI-MAP · drag to inspect any fret window</span>
-          <span className="font-mono text-cyan-300">{effectiveBoxLabel}</span>
-        </div>
         <svg
           ref={miniRef}
           viewBox={`0 0 ${mmW} ${mmH}`}
-          className="w-full h-[62px] cursor-ew-resize select-none touch-none rounded-lg border border-white/[0.06] bg-[#07080a]"
+          className="w-full h-auto cursor-ew-resize select-none touch-none rounded-lg border border-white/[0.07] bg-[#08090c]"
           onPointerDown={handleMiniPointer}
           role="img"
           aria-label="Full neck mini map with sliding focus viewport"
@@ -238,10 +253,10 @@ export const FocusFretboard: React.FC<FocusFretboardProps> = ({
               key={`mm-fret-${f}`}
               x1={mmLeft + f * mmFretW}
               x2={mmLeft + f * mmFretW}
-              y1="3"
-              y2={mmH - 3}
-              stroke={f === 0 ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.09)'}
-              strokeWidth={f === 0 ? 1.6 : 1}
+              y1="4"
+              y2={mmNeckH}
+              stroke={f === 0 ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.08)'}
+              strokeWidth={f === 0 ? 2 : 1}
             />
           ))}
           {/* strings + scale dots */}
@@ -249,7 +264,7 @@ export const FocusFretboard: React.FC<FocusFretboardProps> = ({
             const y = mmY(sIdx);
             return (
               <g key={`mm-string-${sIdx}`}>
-                <line x1={mmLeft} x2={mmW - 6} y1={y} y2={y} stroke="rgba(255,255,255,0.12)" strokeWidth="0.8" />
+                <line x1={mmLeft} x2={mmW - 10} y1={y} y2={y} stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
                 {Array.from({ length: 25 }, (_, fret) => {
                   const pc = mod12(openMidi + fret);
                   if (!scalePcs.has(pc)) return null;
@@ -259,8 +274,8 @@ export const FocusFretboard: React.FC<FocusFretboardProps> = ({
                       key={`mm-dot-${sIdx}-${fret}`}
                       cx={mmX(fret)}
                       cy={y}
-                      r={isRoot ? 2.4 : 1.6}
-                      fill={isRoot ? '#34d399' : 'rgba(161,161,170,0.55)'}
+                      r={isRoot ? 3.2 : 2.1}
+                      fill={isRoot ? '#10b981' : 'rgba(156,163,175,0.48)'}
                     />
                   );
                 })}
@@ -272,33 +287,37 @@ export const FocusFretboard: React.FC<FocusFretboardProps> = ({
             <circle
               cx={mmX(Math.max(0, Math.min(24, activeNote.fret)))}
               cy={mmY(activeNote.stringIndex)}
-              r="4"
-              fill="#fbbf24"
-              opacity="0.95"
+              r="5.2"
+              fill="#f5b942"
             />
           )}
-          {/* sliding viewport frame */}
+          {/* glowing emerald sliding viewport frame */}
           <rect
             x={mmLeft + viewStart * mmFretW}
-            y="1.5"
+            y="2"
             width={FRET_COUNT * mmFretW}
-            height={mmH - 3}
-            rx="3"
-            fill="rgba(34,211,238,0.12)"
-            stroke="#22d3ee"
-            strokeWidth="1.6"
-            style={{ filter: 'drop-shadow(0 0 5px rgba(34,211,238,0.75))' }}
+            height={mmNeckH - 2}
+            rx="4"
+            fill="rgba(16,185,129,0.12)"
+            stroke="#10b981"
+            strokeWidth="2"
+            style={{ filter: 'drop-shadow(0 0 6px rgba(16,185,129,0.7))' }}
           />
-          <text
-            x={mmLeft + viewStart * mmFretW + 6}
-            y="12"
-            fontSize="8"
-            fill="#67e8f9"
-            fontFamily="monospace"
-            fontWeight="bold"
-          >
-            {viewStart}–{viewStart + FRET_COUNT - 1}
-          </text>
+          {/* Fret numbers underneath */}
+          {MINI_LABEL_FRETS.map((f) => (
+            <text
+              key={`mm-lbl-${f}`}
+              x={mmX(f)}
+              y={mmH - 5}
+              textAnchor="middle"
+              fontSize="10"
+              fontFamily="monospace"
+              fill={f >= viewStart && f <= viewStart + FRET_COUNT - 1 ? '#10b981' : '#64748b'}
+              fontWeight={f >= viewStart && f <= viewStart + FRET_COUNT - 1 ? 'bold' : 'normal'}
+            >
+              {f}
+            </text>
+          ))}
         </svg>
       </div>
 
@@ -419,24 +438,27 @@ export const FocusFretboard: React.FC<FocusFretboardProps> = ({
               const inScale = scalePcs.has(pc);
               const isRoot = pc === mod12(rootPc);
               const mapped = contextMap.get(`${sIdx}-${fret}`);
-              const isActive = activeNote !== null && activeNote.id === mapped?.id;
-              if (!inScale && !mapped) return null;
+              const isActive =
+                activeNote !== null &&
+                activeNote.stringIndex === sIdx &&
+                activeNote.fret === fret;
+              if (!inScale && !mapped && !isActive) return null;
               const cx = fretX(fret);
               const cy = rowY(sIdx);
               const name = noteName(pc, flats);
-              if (isActive) {
+              if (isActive && activeNote) {
                 return (
                   <g key={`note-${sIdx}-${fret}`}>
-                    <circle cx={cx} cy={cy} r="23" fill="none" stroke="#fbbf24" strokeWidth="2" className="fretlab-halo-ring" />
-                    <circle cx={cx} cy={cy} r="17" fill="#fbbf24" stroke="#fde68a" strokeWidth="2" filter="url(#focus-glow)" />
-                    <text x={cx} y={cy + 4} textAnchor="middle" fontSize="11" fontWeight="bold" fill="#09090b" fontFamily="monospace">
+                    <circle cx={cx} cy={cy} r="23" fill="none" stroke="#f5b942" strokeWidth="2" className="fretlab-halo-ring" />
+                    <circle cx={cx} cy={cy} r="17" fill="#f5b942" stroke="#fde68a" strokeWidth="2" filter="url(#focus-glow)" />
+                    <text x={cx} y={cy + 4} textAnchor="middle" fontSize="11" fontWeight="bold" fill="#08090c" fontFamily="monospace">
                       {name}
                     </text>
-                    {showFingers && mapped?.finger && (
+                    {showFingers && activeNote.finger && (
                       <g>
-                        <circle cx={cx + 16} cy={cy - 15} r="9" fill="#09090b" stroke="#fbbf24" strokeWidth="1.5" />
-                        <text x={cx + 16} y={cy - 12} textAnchor="middle" fontSize="9" fontWeight="bold" fill="#fbbf24" fontFamily="monospace">
-                          {mapped.finger}
+                        <circle cx={cx + 16} cy={cy - 15} r="9" fill="#08090c" stroke="#f5b942" strokeWidth="1.5" />
+                        <text x={cx + 16} y={cy - 12} textAnchor="middle" fontSize="9" fontWeight="bold" fill="#f5b942" fontFamily="monospace">
+                          {activeNote.finger}
                         </text>
                       </g>
                     )}
@@ -445,16 +467,26 @@ export const FocusFretboard: React.FC<FocusFretboardProps> = ({
               }
               if (mapped) {
                 return (
-                  <g key={`note-${sIdx}-${fret}`}>
-                    <circle cx={cx} cy={cy} r="15" fill="rgba(245,158,11,0.18)" stroke="#f59e0b" strokeWidth="1.6" />
-                    <text x={cx} y={cy + 4} textAnchor="middle" fontSize="10" fontWeight="bold" fill="#fcd34d" fontFamily="monospace">
+                  <g key={`note-${sIdx}-${fret}`} opacity="0.88">
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={isRoot ? 14 : 12}
+                      fill={isRoot ? 'rgba(16,185,129,0.16)' : '#171a23'}
+                      stroke={isRoot ? '#10b981' : 'rgba(255,255,255,0.16)'}
+                      strokeWidth={isRoot ? 2 : 1.2}
+                    />
+                    <text
+                      x={cx}
+                      y={cy + 3.5}
+                      textAnchor="middle"
+                      fontSize={isRoot ? 10 : 9.5}
+                      fontWeight={isRoot ? 'bold' : 'medium'}
+                      fill={isRoot ? '#6ee7b7' : '#9ca3af'}
+                      fontFamily="monospace"
+                    >
                       {name}
                     </text>
-                    {showFingers && mapped.finger && (
-                      <text x={cx + 13} y={cy - 11} textAnchor="middle" fontSize="9" fontWeight="bold" fill="#fbbf24" fontFamily="monospace">
-                        {mapped.finger}
-                      </text>
-                    )}
                   </g>
                 );
               }

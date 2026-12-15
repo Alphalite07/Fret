@@ -1,8 +1,8 @@
 /**
  * Flagship Solo Cinema study: Pink Floyd — "Comfortably Numb" (Solo Study).
- * ~28-second B Minor Pentatonic Solo Study at 127 BPM over Bm -> A -> G -> Em.
- * Builds a full StudyDocument compatible with Singing Electric Lead, backing
- * chord + bass + groove, and `.fretstudy.json`.
+ * 8 Bars · 127 BPM · 4/4 · Bm | Bm | A | A | G | Em | Bm | Bm
+ * Every note, bend, chord change, bass hit & drum hit is locked to exact
+ * musical beat-grid values (`beat * 60 / bpm`) for zero drift at any speed.
  */
 import { organizeStudy } from './coaching';
 import type { ChordSegment } from './trackAnalyzer';
@@ -14,9 +14,9 @@ import type {
   StudyNote,
 } from './studyTypes';
 
-interface NoteSpec {
-  t: number;
-  d: number;
+interface BeatNoteSpec {
+  beat: number;
+  durationBeats: number;
   s: number;
   f: number;
   bend?: BendSemitones;
@@ -28,20 +28,20 @@ interface NoteSpec {
   finger?: FingerNumber;
 }
 
-interface CalloutSpec {
-  startSec: number;
-  endSec: number;
+interface BeatCalloutSpec {
+  startBeat: number;
+  endBeat: number;
   xPct: number;
   yPct: number;
   text: string;
 }
 
-interface EtudeInput {
+interface BeatEtudeInput {
   id: string;
   title: string;
   subtitle: string;
   bpm: number;
-  durationSec: number;
+  totalBeats: number;
   tuningId: string;
   tuningLabel: string;
   stringsMidi: number[];
@@ -50,26 +50,33 @@ interface EtudeInput {
   keyIsMinor: boolean;
   keyName: string;
   scaleId: string;
-  chordTimeline: [string, number, number][];
-  notes: NoteSpec[];
-  callouts: CalloutSpec[];
+  /** [chord, startBeat, endBeat] */
+  chordTimelineBeats: [string, number, number][];
+  notes: BeatNoteSpec[];
+  callouts: BeatCalloutSpec[];
 }
 
-function buildEtude(input: EtudeInput): StudyDocument {
-  const chords: ChordSegment[] = input.chordTimeline.map(([chord, startSec, endSec]) => ({
+function buildBeatLockedEtude(input: BeatEtudeInput): StudyDocument {
+  const secPerBeat = 60 / input.bpm;
+  const durationSec = input.totalBeats * secPerBeat;
+
+  const chords: ChordSegment[] = input.chordTimelineBeats.map(([chord, startBeat, endBeat]) => ({
     chord,
-    startSec,
-    endSec,
-    confidence: 96,
+    startSec: startBeat * secPerBeat,
+    endSec: endBeat * secPerBeat,
+    confidence: 98,
   }));
+
   const rawNotes: StudyNote[] = input.notes
     .map((spec, idx) => {
       const bend = spec.bend ?? 0;
       const baseMidi = input.stringsMidi[spec.s] + input.capo + spec.f;
+      const startSec = spec.beat * secPerBeat;
+      const endSec = Math.min(durationSec, (spec.beat + spec.durationBeats) * secPerBeat);
       return {
         id: `${input.id}-n${idx}`,
-        startSec: spec.t,
-        endSec: Math.min(input.durationSec, spec.t + spec.d),
+        startSec,
+        endSec,
         midi: baseMidi + bend,
         baseMidi,
         stringIndex: spec.s,
@@ -93,13 +100,17 @@ function buildEtude(input: EtudeInput): StudyDocument {
     isMinor: input.keyIsMinor,
     tuningLabel: input.tuningLabel,
     chords,
-    totalDurationSec: input.durationSec,
+    totalDurationSec: durationSec,
     bpm: input.bpm,
   });
 
   const callouts: StudyCallout[] = input.callouts.map((c, idx) => ({
     id: `${input.id}-callout-${idx}`,
-    ...c,
+    startSec: c.startBeat * secPerBeat,
+    endSec: c.endBeat * secPerBeat,
+    xPct: c.xPct,
+    yPct: c.yPct,
+    text: c.text,
   }));
 
   return {
@@ -107,7 +118,7 @@ function buildEtude(input: EtudeInput): StudyDocument {
     title: input.title,
     subtitle: input.subtitle,
     sourceKind: 'etude',
-    durationSec: input.durationSec,
+    durationSec,
     bpm: input.bpm,
     tuningId: input.tuningId,
     tuningLabel: input.tuningLabel,
@@ -126,14 +137,12 @@ function buildEtude(input: EtudeInput): StudyDocument {
 
 const STANDARD = [40, 45, 50, 55, 59, 64];
 
-// At 127 BPM, 1 beat = 0.4724s, 1 bar (4/4) = 1.8898s, 8 bars = ~15.12s (or half-time 3.78s/bar -> 8 bars = 30.2s)
-// Using rock half-time ballad feel (3.5s per bar across 8 bars = 28.0s total)
-const COMFORTABLY_NUMB: EtudeInput = {
+const COMFORTABLY_NUMB: BeatEtudeInput = {
   id: 'etude-comfortably-numb',
   title: 'Comfortably Numb',
   subtitle: 'Pink Floyd · Solo Study · B Minor Pentatonic · 127 BPM',
   bpm: 127,
-  durationSec: 28.0,
+  totalBeats: 32,
   tuningId: 'standard',
   tuningLabel: 'Standard',
   stringsMidi: STANDARD,
@@ -142,63 +151,74 @@ const COMFORTABLY_NUMB: EtudeInput = {
   keyIsMinor: true,
   keyName: 'B minor',
   scaleId: 'minor-pentatonic',
-  chordTimeline: [
-    ['Bm', 0, 3.5],
-    ['A', 3.5, 7.0],
-    ['G', 7.0, 10.5],
-    ['Em', 10.5, 14.0],
-    ['Bm', 14.0, 17.5],
-    ['A', 17.5, 21.0],
-    ['G', 21.0, 24.5],
-    ['Em', 24.5, 28.0],
+  chordTimelineBeats: [
+    ['Bm', 0, 8],
+    ['A', 8, 16],
+    ['G', 16, 20],
+    ['Em', 20, 24],
+    ['Bm', 24, 32],
   ],
   notes: [
-    // Bars 1–2 (BOX 1 · 7–10) — "Expressive opening bends" (G 9b11~, 9p7, D 9~, B 10b12~, 10, 7)
-    { t: 0.0, d: 1.55, s: 3, f: 9, bend: 2, vibrato: true, finger: '3' },
-    { t: 1.75, d: 0.45, s: 3, f: 9, finger: '3' },
-    { t: 2.24, d: 0.48, s: 3, f: 7, legato: 'p', finger: '1' },
-    { t: 2.78, d: 0.95, s: 2, f: 9, vibrato: true, finger: '3' },
-    { t: 3.95, d: 1.45, s: 4, f: 10, bend: 2, vibrato: true, finger: '3' },
-    { t: 5.55, d: 0.55, s: 4, f: 10, finger: '3' },
-    { t: 6.18, d: 0.72, s: 4, f: 7, vibrato: true, finger: '1' },
+    // Bar 1 (Bm, beats 0–4, BOX 1 · 7–10)
+    { beat: 0.5, durationBeats: 1.5, s: 3, f: 9, bend: 2, finger: '3' },
+    { beat: 2.0, durationBeats: 0.5, s: 3, f: 7, legato: 'p', finger: '1' },
+    { beat: 2.5, durationBeats: 1.5, s: 2, f: 9, vibrato: true, finger: '3' },
 
-    // Bars 3–4 (BOX 1 · 7–10) — "Bluesy descent & rolling pull-offs" (A-string 8 (F) blue note, D 9p7, A 9-8-7, E 10p7)
-    { t: 7.4, d: 0.42, s: 2, f: 9, finger: '3' },
-    { t: 7.86, d: 0.42, s: 2, f: 7, legato: 'p', finger: '1' },
-    { t: 8.32, d: 0.44, s: 1, f: 9, finger: '3' },
-    { t: 8.8, d: 0.48, s: 1, f: 8, finger: '2' },
-    { t: 9.32, d: 0.44, s: 1, f: 7, finger: '1' },
-    { t: 9.8, d: 0.44, s: 0, f: 10, finger: '4' },
-    { t: 10.28, d: 0.85, s: 0, f: 7, legato: 'p', finger: '1' },
-    { t: 11.45, d: 0.42, s: 3, f: 9, finger: '3' },
-    { t: 11.9, d: 0.42, s: 3, f: 7, legato: 'p', finger: '1' },
-    { t: 12.36, d: 0.42, s: 2, f: 9, finger: '3' },
-    { t: 12.82, d: 0.78, s: 2, f: 7, legato: 'p', vibrato: true, finger: '1' },
+    // Bar 2 (Bm, beats 4–8, BOX 1 · 7–10)
+    { beat: 4.5, durationBeats: 0.5, s: 2, f: 7, finger: '1' },
+    { beat: 5.0, durationBeats: 1.5, s: 4, f: 10, bend: 2, vibrato: true, finger: '3' },
+    { beat: 6.5, durationBeats: 0.5, s: 5, f: 10, finger: '4' },
+    { beat: 7.0, durationBeats: 0.25, s: 4, f: 7, legato: 'p', finger: '1' },
 
-    // Bars 5–6 (BOX 1 · 19–22) — "Half-step bend" soaring climb into high Box 1
-    { t: 14.35, d: 0.48, s: 4, f: 19, finger: '1' },
-    { t: 14.9, d: 0.48, s: 5, f: 19, finger: '1' },
-    { t: 15.48, d: 1.7, s: 5, f: 21, bend: 1, finger: '3' },
-    { t: 17.3, d: 0.65, s: 5, f: 19, finger: '1' },
+    // Bar 3 (A, beats 8–12, BOX 1 · 7–10 — "Bluesy descent")
+    { beat: 8.0, durationBeats: 0.5, s: 3, f: 9, finger: '3' },
+    { beat: 8.5, durationBeats: 0.5, s: 3, f: 7, finger: '1' },
+    { beat: 9.0, durationBeats: 0.5, s: 2, f: 9, finger: '3' },
+    { beat: 9.5, durationBeats: 0.5, s: 2, f: 7, finger: '1' },
+    { beat: 10.0, durationBeats: 0.5, s: 1, f: 9, finger: '3' },
+    { beat: 10.5, durationBeats: 0.5, s: 1, f: 8, finger: '2' },
+    { beat: 11.0, durationBeats: 0.25, s: 1, f: 7, finger: '1' },
 
-    // Bars 7–8 (BOX 1 · 19–22) — "Pulsing bend" climax (21b22~ sustained + singing descent to 19 B root)
-    { t: 18.4, d: 2.85, s: 5, f: 21, bend: 1, vibrato: true, finger: '3' },
-    { t: 21.45, d: 0.52, s: 5, f: 22, finger: '4' },
-    { t: 22.05, d: 0.65, s: 5, f: 19, finger: '1' },
-    { t: 22.78, d: 0.52, s: 4, f: 22, finger: '4' },
-    { t: 23.38, d: 0.55, s: 4, f: 19, finger: '1' },
-    { t: 24.05, d: 1.35, s: 3, f: 21, bend: 2, finger: '3' },
-    { t: 25.55, d: 2.15, s: 4, f: 19, vibrato: true, finger: '1' },
+    // Bar 4 (A, beats 12–16, BOX 1 · 7–10 — "Rolling pull-offs")
+    { beat: 12.0, durationBeats: 0.5, s: 0, f: 10, finger: '4' },
+    { beat: 12.5, durationBeats: 0.5, s: 0, f: 7, legato: 'p', finger: '1' },
+    { beat: 13.0, durationBeats: 0.5, s: 1, f: 7, finger: '1' },
+    { beat: 13.5, durationBeats: 0.5, s: 1, f: 9, legato: 'h', finger: '3' },
+    { beat: 14.0, durationBeats: 0.5, s: 2, f: 7, finger: '1' },
+    { beat: 14.5, durationBeats: 1.5, s: 2, f: 9, legato: 'h', vibrato: true, finger: '3' },
+
+    // Bar 5 (G, beats 16–20, BOX 1 · 7–10)
+    { beat: 16.0, durationBeats: 0.5, s: 3, f: 7, finger: '1' },
+    { beat: 16.5, durationBeats: 0.5, s: 3, f: 9, finger: '3' },
+    { beat: 17.0, durationBeats: 0.5, s: 4, f: 7, finger: '1' },
+    { beat: 17.5, durationBeats: 0.5, s: 4, f: 10, finger: '4' },
+    { beat: 18.0, durationBeats: 1.0, s: 5, f: 7, finger: '1' },
+    { beat: 19.0, durationBeats: 1.0, s: 5, f: 10, vibrato: true, finger: '4' },
+
+    // Bar 6 (Em, beats 20–24, BOX 1 · 19–22 — "Half-step bend")
+    { beat: 20.0, durationBeats: 1.0, s: 4, f: 19, finger: '1' },
+    { beat: 21.0, durationBeats: 1.0, s: 5, f: 19, finger: '1' },
+    { beat: 22.0, durationBeats: 1.25, s: 5, f: 21, bend: 1, finger: '3' },
+
+    // Bar 7 (Bm, beats 24–28, BOX 1 · 19–22 — "Pulsing bend")
+    { beat: 24.0, durationBeats: 2.5, s: 5, f: 21, bend: 1, vibrato: true, finger: '3' },
+    { beat: 26.5, durationBeats: 0.5, s: 5, f: 22, finger: '4' },
+    { beat: 27.0, durationBeats: 1.0, s: 5, f: 19, finger: '1' },
+
+    // Bar 8 (Bm, beats 28–32, BOX 1 · 19–22)
+    { beat: 28.0, durationBeats: 1.0, s: 4, f: 22, finger: '4' },
+    { beat: 29.0, durationBeats: 1.0, s: 4, f: 19, finger: '1' },
+    { beat: 30.0, durationBeats: 2.0, s: 5, f: 19, vibrato: true, finger: '1' },
   ],
   callouts: [
-    { startSec: 0, endSec: 3.4, xPct: 24, yPct: 58, text: 'Box 1 (7–10): wide singing whole-step bend 9b11~ on G' },
-    { startSec: 7.4, endSec: 13.4, xPct: 38, yPct: 48, text: 'Bluesy descent: lean on A-string 8 (F) blue note into rolling pull-offs' },
-    { startSec: 14.3, endSec: 17.8, xPct: 62, yPct: 30, text: 'Soaring climb to Box 1 (19–22): half-step bend 21b22 (C# → D)' },
-    { startSec: 18.4, endSec: 27.5, xPct: 52, yPct: 50, text: 'Climax pulsing bend 21b22~ with 5.5 Hz vibrato, resolving to 19 (B)' },
+    { startBeat: 0, endBeat: 7.5, xPct: 24, yPct: 58, text: 'Box 1 (7–10): whole-step bend 9b11 on G settling to D-string 9 (B)' },
+    { startBeat: 8, endBeat: 15.5, xPct: 38, yPct: 48, text: 'Bluesy descent hitting A-string 8 (F blue note) into rolling pull-offs' },
+    { startBeat: 20, endBeat: 23.8, xPct: 62, yPct: 30, text: 'Jump to high Box 1 (19–22): sustained half-step bend 21b22 (C# → D)' },
+    { startBeat: 24, endBeat: 31.8, xPct: 52, yPct: 50, text: 'Pulsing bend climax 21b22~ with 5.5 Hz vibrato resolving to 19 (B)' },
   ],
 };
 
-export const STUDY_ETUDES: StudyDocument[] = [buildEtude(COMFORTABLY_NUMB)];
+export const STUDY_ETUDES: StudyDocument[] = [buildBeatLockedEtude(COMFORTABLY_NUMB)];
 
 export function getStudyEtude(id: string): StudyDocument | null {
   const found = STUDY_ETUDES.find((e) => e.id === id);

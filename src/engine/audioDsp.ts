@@ -61,3 +61,96 @@ export class ChordStabilityVoter<T> {
     this.votes.length = 0;
   }
 }
+
+
+/**
+ * Computes spectral flatness (Wiener entropy: geometric mean / arithmetic mean)
+ * over FFT magnitude bins. Broadband drums/noise/speech yield > 0.28;
+ * tonal vibrating guitar strings yield <= 0.28.
+ */
+export function computeSpectralFlatness(
+  magnitudes: ArrayLike<number>,
+  startBin = 0,
+  endBin?: number
+): number {
+  const end = Math.min(magnitudes.length, endBin ?? magnitudes.length);
+  const start = Math.max(0, startBin);
+  const count = end - start;
+  if (count <= 0) return 1;
+
+  const eps = 1e-6;
+  let logSum = 0;
+  let arithSum = 0;
+  for (let i = start; i < end; i++) {
+    const v = Math.max(0, magnitudes[i] ?? 0);
+    logSum += Math.log(v + eps);
+    arithSum += v;
+  }
+
+  const arithMean = arithSum / count;
+  if (arithMean <= 1e-9) return 1;
+
+  const geomMean = Math.exp(logSum / count);
+  return Math.min(1, Math.max(0, geomMean / (arithMean + eps)));
+}
+
+/**
+ * Computes adaptive mic noise-floor gate from 350ms ambient room RMS calibration.
+ */
+export function computeCalibratedGate(roomRms: number): number {
+  const safeRms = Number.isFinite(roomRms) && roomRms > 0 ? roomRms : 0;
+  return Math.max(0.028, safeRms * 3.8);
+}
+
+/**
+ * Rejects drums, room rumble, hiss, and broadband noise before note logging.
+ */
+export function isTonalGuitarFrame(params: {
+  rms: number;
+  minRms: number;
+  clarity: number;
+  spectralFlatness: number;
+}): boolean {
+  return (
+    params.rms >= params.minRms &&
+    params.clarity >= 0.9 &&
+    params.spectralFlatness <= 0.28
+  );
+}
+
+/**
+ * Requires 3 consecutive stable frames (~75ms) within +/-35 cents before locking
+ * and logging a detected note.
+ */
+export class ThreeFrameNoteLock {
+  private lastMidi: number | null = null;
+  private streak = 0;
+
+  push(midi: number | null, cents: number): number | null {
+    if (
+      midi === null ||
+      !Number.isFinite(midi) ||
+      !Number.isFinite(cents) ||
+      Math.abs(cents) > 35
+    ) {
+      this.lastMidi = null;
+      this.streak = 0;
+      return null;
+    }
+
+    const rounded = Math.round(midi);
+    if (rounded === this.lastMidi) {
+      this.streak += 1;
+    } else {
+      this.lastMidi = rounded;
+      this.streak = 1;
+    }
+
+    return this.streak >= 3 ? rounded : null;
+  }
+
+  reset(): void {
+    this.lastMidi = null;
+    this.streak = 0;
+  }
+}

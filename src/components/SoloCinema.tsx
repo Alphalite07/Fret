@@ -32,6 +32,13 @@ import {
 } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
 import { detectPitchNsdf, analyzeChromagram } from '../engine/audioDetection';
+import {
+  computeCalibratedGate,
+  computeSpectralFlatness,
+  isTonalGuitarFrame,
+  median,
+  ThreeFrameNoteLock,
+} from '../engine/audioDsp';
 import type { ChordSegment } from '../engine/trackAnalyzer';
 import {
   decodeAudioBufferToTab,
@@ -169,6 +176,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
 
   // YouTube state
   const [ytInput, setYtInput] = useState('');
+  const [synthGuideOn, setSynthGuideOn] = useState(false);
   const [ytVideoId, setYtVideoId] = useState<string | null>(null);
   const [ytReady, setYtReady] = useState(false);
   const [ytPlaying, setYtPlaying] = useState(false);
@@ -429,20 +437,20 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
         const segStart = Math.max(seg.startSec, startOffset);
         const when = startAt + Math.max(0, segStart - startOffset) / spd;
         const dur = Math.max(0.35, (seg.endSec - segStart) / spd);
-        audioEngine.playChordComp(seg.chord, dur, 0.18, 'pad', when);
+        audioEngine.playChordComp(seg.chord, dur, 0.11, 'pad', when);
         const parsed = parseChordSymbol(seg.chord);
         if (parsed) {
           const bassPc = parsed.bassPc ?? parsed.rootPc;
           const bassMidi = 36 + mod12(bassPc) + (mod12(bassPc) < 4 ? 12 : 0);
-          audioEngine.playBassNote(bassMidi, Math.min(dur, 2.2), 0.3, when);
+          audioEngine.playBassNote(bassMidi, Math.min(dur, 2.2), 0.2, when);
         }
         // Subtle 4-beat ballad drum groove within each chord bar
         const beatDur = dur / 4;
         for (let beat = 0; beat < 4; beat++) {
           const bt = when + beat * beatDur;
-          audioEngine.playDrumHit('hat', 0.22, 0.18, bt);
-          if (beat === 0 || beat === 2) audioEngine.playDrumHit('kick', 0.55, 0.22, bt);
-          if (beat === 1 || beat === 3) audioEngine.playDrumHit('snare', 0.42, 0.18, bt);
+          audioEngine.playDrumHit('hat', 0.12, 0.18, bt);
+          if (beat === 0 || beat === 2) audioEngine.playDrumHit('kick', 0.38, 0.22, bt);
+          if (beat === 1 || beat === 3) audioEngine.playDrumHit('snare', 0.26, 0.18, bt);
         }
       }
       etudeSourcesRef.current = sources;
@@ -1002,37 +1010,39 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
     setLiveError('');
     let stream: MediaStream | null = null;
     try {
-      const md = navigator.mediaDevices as MediaDevices & {
-        getDisplayMedia?: (constraints: DisplayMediaStreamOptions) => Promise<MediaStream>;
-      };
-      if (md?.getDisplayMedia) {
-        try {
-          const display = await md.getDisplayMedia({ audio: true, video: true } as DisplayMediaStreamOptions);
-          if (display.getAudioTracks().length > 0) {
-            stream = display;
-          } else {
-            display.getTracks().forEach((tr) => tr.stop());
-          }
-        } catch {
-          stream = null;
-        }
-      }
-      if (!stream) {
-        if (!md?.getUserMedia) throw new Error('No capture API available');
+      const md = navigator.mediaDevices;
+      if (!md?.getUserMedia) throw new Error('No microphone API available');
+      try {
+        stream = await md.getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        });
+      } catch {
         stream = await md.getUserMedia({ audio: true });
       }
     } catch {
-      setLiveError('Live capture permission was denied or unavailable. Choose a tab and tick "Share tab audio", or allow microphone access.');
+      setLiveError('Microphone permission was denied or unavailable. Allow microphone access to capture your guitar.');
       return;
     }
 
     const ctx = audioEngine.ensureContext();
     void ctx.resume?.();
     const source = ctx.createMediaStreamSource(stream);
+    // Hardware-grade band-pass chain: strip <80 Hz rumble/kick and >1350 Hz hiss/cymbals
+    const hpFilter = ctx.createBiquadFilter();
+    hpFilter.type = 'highpass';
+    hpFilter.frequency.value = 80;
+    hpFilter.Q.value = 0.707;
+    const lpFilter = ctx.createBiquadFilter();
+    lpFilter.type = 'lowpass';
+    lpFilter.frequency.value = 1350;
+    lpFilter.Q.value = 0.707;
+
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 8192;
     analyser.smoothingTimeConstant = 0;
-    source.connect(analyser);
+    source.connect(hpFilter);
+    hpFilter.connect(lpFilter);
+    lpFilter.connect(analyser);
     liveStreamRef.current = stream;
     liveSourceRef.current = source;
     liveAnalyserRef.current = analyser;
@@ -1051,26 +1061,52 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
 
     const timeData = new Float32Array(2048);
     const freqBins = new Uint8Array(analyser.frequencyBinCount);
+    const calSamples: number[] = [];
+    let calibratedGate = 0.028;
+    let calibrated = false;
+    const noteLock = new ThreeFrameNoteLock();
 
     const tick = (now: number) => {
       liveRafRef.current = requestAnimationFrame(tick);
-      if (now - liveLastTickRef.current < 45) return;
+      if (now - liveLastTickRef.current < 25) return;
       liveLastTickRef.current = now;
       const currentAnalyser = liveAnalyserRef.current;
       if (!currentAnalyser) return;
       const rel = (now - liveStartRef.current) / 1000;
       currentAnalyser.getFloatTimeDomainData(timeData);
-      const pitch = detectPitchNsdf(timeData, ctx.sampleRate, 0.012);
+      let sumSq = 0;
+      for (let i = 0; i < timeData.length; i++) sumSq += timeData[i] * timeData[i];
+      const rms = Math.sqrt(sumSq / timeData.length);
+
+      // Auto-calibrate ambient noise floor over the first 350ms
+      if (!calibrated) {
+        calSamples.push(rms);
+        if (rel >= 0.35) {
+          calibratedGate = computeCalibratedGate(median(calSamples));
+          calibrated = true;
+        }
+        setCurrentTime(rel);
+        return;
+      }
+
       currentAnalyser.getByteFrequencyData(freqBins);
+      const binHz = ctx.sampleRate / 8192;
+      const bandStart = Math.max(1, Math.floor(80 / binHz));
+      const bandEnd = Math.min(freqBins.length, Math.ceil(1600 / binHz));
+      const spectralFlatness = computeSpectralFlatness(freqBins, bandStart, bandEnd);
+      const pitch = detectPitchNsdf(timeData, ctx.sampleRate, calibratedGate);
+
       const preferFlats = shouldUseFlats(rootPc, scale.isMinorFeel);
-      const chroma = analyzeChromagram(freqBins, ctx.sampleRate, 8192, liveSmoothedRef.current, preferFlats);
-      liveSmoothedRef.current = chroma.nextChroma;
-      if (chroma.match && chroma.match.confidence >= 50) {
-        const chord = chroma.match.chord;
-        const log = liveChordLogRef.current;
-        if (log.length === 0 || log[log.length - 1].chord !== chord) {
-          log.push({ chord, start: rel });
-          setLiveChord(chord);
+      if (rms >= calibratedGate && spectralFlatness <= 0.28) {
+        const chroma = analyzeChromagram(freqBins, ctx.sampleRate, 8192, liveSmoothedRef.current, preferFlats);
+        liveSmoothedRef.current = chroma.nextChroma;
+        if (chroma.match && chroma.match.confidence >= 52) {
+          const chord = chroma.match.chord;
+          const log = liveChordLogRef.current;
+          if (log.length === 0 || log[log.length - 1].chord !== chord) {
+            log.push({ chord, start: rel });
+            setLiveChord(chord);
+          }
         }
       }
 
@@ -1079,14 +1115,25 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
       const liveCapo = docRef.current?.capo ?? curCapo;
       let changed = false;
 
-      if (pitch && pitch.clarity >= 0.58) {
-        const midiFloat = 69 + 12 * Math.log2(pitch.freq / 440);
-        const rounded = Math.round(midiFloat);
+      const passesTonalGate =
+        pitch !== null &&
+        isTonalGuitarFrame({
+          rms,
+          minRms: calibratedGate,
+          clarity: pitch.clarity,
+          spectralFlatness,
+        });
+
+      const midiFloat = passesTonalGate && pitch ? 69 + 12 * Math.log2(pitch.freq / 440) : null;
+      const cents = midiFloat !== null ? Math.round((midiFloat - Math.round(midiFloat)) * 100) : 999;
+      const lockedMidi = passesTonalGate ? noteLock.push(midiFloat, cents) : noteLock.push(null, 999);
+
+      if (lockedMidi !== null) {
         const open = liveOpenRef.current;
         if (!open) {
-          const pos = optimizeFretPath([rounded], liveStrings, liveCapo, 24)[0] ?? { stringIndex: 0, fret: 0 };
-          liveOpenRef.current = { midi: rounded, start: rel, lastSeen: rel, ...pos };
-        } else if (rounded !== open.midi) {
+          const pos = optimizeFretPath([lockedMidi], liveStrings, liveCapo, 24)[0] ?? { stringIndex: 0, fret: 0 };
+          liveOpenRef.current = { midi: lockedMidi, start: rel, lastSeen: rel, ...pos };
+        } else if (lockedMidi !== open.midi) {
           const prev = open;
           const committed: StudyNote = {
             id: `live-${liveCounterRef.current++}`,
@@ -1100,8 +1147,8 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
           };
           liveCapturedRef.current = [...liveCapturedRef.current, committed];
           changed = true;
-          const pos = optimizeFretPath([rounded], liveStrings, liveCapo, 24)[0] ?? { stringIndex: 0, fret: 0 };
-          liveOpenRef.current = { midi: rounded, start: rel, lastSeen: rel, ...pos };
+          const pos = optimizeFretPath([lockedMidi], liveStrings, liveCapo, 24)[0] ?? { stringIndex: 0, fret: 0 };
+          liveOpenRef.current = { midi: lockedMidi, start: rel, lastSeen: rel, ...pos };
         } else {
           open.lastSeen = rel;
         }
@@ -1337,12 +1384,12 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
       className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition ${
         liveListening
           ? 'border border-rose-400/60 bg-rose-500/20 text-rose-200'
-          : 'bg-[#f5b942] text-[#08090c] hover:bg-amber-300'
+          : 'border border-white/[0.07] bg-[#171a23] text-[#f4f4f6] hover:bg-[#1e222e]'
       }`}
-      title="Capture browser tab audio (or microphone) and build Solo Cinema live"
+      title="Capture your own guitar cleanly via filtered microphone (80–1350 Hz + drum/noise rejector)"
     >
-      {liveListening ? <Pause className="h-3.5 w-3.5" /> : <Radio className="h-3.5 w-3.5" />}
-      {liveListening ? 'Stop Live Listen' : 'Live Listen & Build Solo Cinema'}
+      {liveListening ? <Pause className="h-3.5 w-3.5 text-rose-300" /> : <Radio className="h-3.5 w-3.5 text-[#10b981]" />}
+      {liveListening ? 'Stop Mic Capture' : 'Clean Mic Note Capture'}
     </button>
   );
 
@@ -1549,6 +1596,13 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
             >
               <Link2 className="h-3.5 w-3.5 text-[#f5b942]" /> Embed Video
             </button>
+            <button
+              type="button"
+              onClick={() => setSourceTab('import')}
+              className="flex items-center gap-1.5 rounded-lg bg-[#f5b942] px-3 py-2 text-xs font-semibold text-[#08090c] hover:bg-amber-300 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" /> Paste ASCII TAB / .gp5
+            </button>
             {liveButton}
             {desktopYtDlp && (
               <button
@@ -1585,9 +1639,22 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
             </div>
           )}
           {ytVideoId && !ytError && (
-            <div className="text-xs text-[#9ca3af]">
-              Video loaded (<span className="font-mono text-[#10b981]">{ytVideoId}</span>). Press Play on the video, then click{' '}
-              <strong className="text-[#f5b942]">Live Listen &amp; Build Solo Cinema</strong> and share browser tab audio (or microphone) to build real-time TAB, bends &amp; chords.
+            <div className="text-xs text-[#9ca3af] space-y-1">
+              <div>
+                Video loaded (<span className="font-mono text-[#10b981]">{ytVideoId}</span>).{' '}
+                <strong className="text-[#f5b942]">For any song / full mix:</strong> pair this video with{' '}
+                <button
+                  type="button"
+                  onClick={() => setSourceTab('import')}
+                  className="underline text-[#f5b942] hover:text-amber-300 cursor-pointer"
+                >
+                  Paste ASCII TAB or Drop .gp3/.gp4/.gp5
+                </button>{' '}
+                for 100% exact notes, bends &amp; boxes synced to the real YouTube audio.
+              </div>
+              <div className="text-[#64748b]">
+                Playing your own guitar? Use <strong className="text-[#f4f4f6]">Clean Mic Note Capture</strong> (80–1350 Hz band-pass + drum/noise rejector + 3-frame lock).
+              </div>
             </div>
           )}
           {liveError && (
@@ -1990,6 +2057,28 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                       </button>
                     )}
                   </div>
+
+                  {hasLoadedVideoOrYoutube && doc && doc.notes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSynthGuideOn((prev) => {
+                          const next = !prev;
+                          if (!next) stopEtude();
+                          else if (isPlaying) playEtudeFrom(studyTime);
+                          return next;
+                        });
+                      }}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer transition ${
+                        synthGuideOn
+                          ? 'border-[#f5b942]/50 bg-[#f5b942]/15 text-[#f5b942]'
+                          : 'border-white/[0.07] bg-[#171a23] text-[#9ca3af] hover:text-[#f4f4f6]'
+                      }`}
+                      title="Internal synth is auto-muted while real video/MP3 audio plays. Toggle On to check TAB sync."
+                    >
+                      Synth Guide: {synthGuideOn ? 'On' : 'Off'}
+                    </button>
+                  )}
 
                   <div className="ml-auto flex items-center gap-2 font-mono text-[11px] tabular-nums">
                     <span className="text-[#f5b942] font-semibold">{formatClock(currentTime)}</span>

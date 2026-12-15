@@ -20,7 +20,15 @@ import {
 import { timeStretchPcmAsync } from '../src/engine/audioStretch.ts';
 import { analyzeTrackPcm } from '../src/engine/trackAnalyzer.ts';
 import { buildSongMidiBlob } from '../src/engine/midiExport.ts';
-import { ChordStabilityVoter, PitchStabilizer, median } from '../src/engine/audioDsp.ts';
+import {
+  ChordStabilityVoter,
+  PitchStabilizer,
+  ThreeFrameNoteLock,
+  computeCalibratedGate,
+  computeSpectralFlatness,
+  isTonalGuitarFrame,
+  median,
+} from '../src/engine/audioDsp.ts';
 import { encodeWavFromAudioBuffer, normalizeAudioBufferInPlace } from '../src/engine/wavExport.ts';
 import { parseAsciiTab, parseGuitarProFile } from '../src/engine/tabImporter.ts';
 
@@ -626,7 +634,7 @@ test('flagship Comfortably Numb solo study has valid bounds, Box 1 shift, 21b22~
   assert.deepEqual(STUDY_ETUDES.map((e) => e.title), ['Comfortably Numb']);
   assert.deepEqual(STUDY_ETUDES.map((e) => e.tuningLabel), ['Standard']);
   for (const doc of STUDY_ETUDES) {
-    assert.ok(doc.durationSec > 20, doc.title);
+    assert.ok(doc.durationSec > 14, doc.title);
     assert.equal(doc.bpm, 127);
     assert.equal(doc.keyName, 'B minor');
     assert.ok(['Bm', 'A', 'G', 'Em'].every((ch) => doc.chords.some((c) => c.chord === ch)));
@@ -784,3 +792,75 @@ test('tightened videoTabDecoder rejects pure noise buffers cleanly', async () =>
   );
   assert.equal(doc.notes.length, 0);
 });
+
+// --- 17. Spectral Flatness Drum/Noise Rejector, Calibrated Gate & 3-Frame Lock ---
+{
+  // Calibrated gate must be at least 0.028 or roomRms * 3.8
+  assert.equal(computeCalibratedGate(0.004), 0.028);
+  assert.ok(Math.abs(computeCalibratedGate(0.015) - 0.057) < 1e-6);
+
+  // Broadband white noise / drum spectrum has high spectral flatness (> 0.28)
+  const broadbandNoiseBins = new Uint8Array(64).fill(95);
+  for (let i = 0; i < broadbandNoiseBins.length; i += 3) broadbandNoiseBins[i] = 110;
+  const noiseFlatness = computeSpectralFlatness(broadbandNoiseBins, 0, broadbandNoiseBins.length);
+  assert.ok(noiseFlatness > 0.28, `expected broadband flatness > 0.28, got ${noiseFlatness}`);
+  assert.equal(
+    isTonalGuitarFrame({ rms: 0.12, minRms: 0.028, clarity: 0.94, spectralFlatness: noiseFlatness }),
+    false
+  );
+
+  // Low-level room hum below calibrated gate is rejected
+  const tonalBins = new Uint8Array(64).fill(1);
+  tonalBins[10] = 220;
+  tonalBins[20] = 150;
+  tonalBins[30] = 90;
+  const tonalFlatness = computeSpectralFlatness(tonalBins, 0, tonalBins.length);
+  assert.ok(tonalFlatness <= 0.28, `expected tonal flatness <= 0.28, got ${tonalFlatness}`);
+  assert.equal(
+    isTonalGuitarFrame({ rms: 0.015, minRms: 0.028, clarity: 0.96, spectralFlatness: tonalFlatness }),
+    false
+  );
+
+  // Tonal guitar signal with clarity >= 0.90 and rms >= gate passes
+  assert.equal(
+    isTonalGuitarFrame({ rms: 0.09, minRms: 0.028, clarity: 0.93, spectralFlatness: tonalFlatness }),
+    true
+  );
+
+  // ThreeFrameNoteLock rejects stray drum/noise spikes and locks only after 3 frames within +/-35c
+  const lock = new ThreeFrameNoteLock();
+  assert.equal(lock.push(64.1, 10), null); // frame 1
+  assert.equal(lock.push(67.0, 0), null);  // sudden jump resets
+  assert.equal(lock.push(64.1, 10), null); // frame 1
+  assert.equal(lock.push(64.2, 20), null); // frame 2
+  assert.equal(lock.push(64.1, 40), null); // >35c resets
+  assert.equal(lock.push(64.1, 10), null); // frame 1
+  assert.equal(lock.push(64.1, 12), null); // frame 2
+  assert.equal(lock.push(64.05, 5), 64);   // frame 3 locks cleanly
+}
+
+// --- 18. Comfortably Numb Strict Beat-Grid Alignment ---
+{
+  const cn = getStudyEtude('etude-comfortably-numb');
+  assert.equal(cn.bpm, 127);
+  const beatSec = 60 / 127;
+  const sixteenthSec = beatSec / 4;
+  assert.ok(Math.abs(cn.durationSec - 32 * beatSec) < 1e-6, '32 beats at 127 BPM');
+
+  for (const n of cn.notes) {
+    const startSixteenths = n.startSec / sixteenthSec;
+    const endSixteenths = n.endSec / sixteenthSec;
+    assert.ok(
+      Math.abs(startSixteenths - Math.round(startSixteenths)) < 1e-5,
+      `${n.id} startSec not on beat grid`
+    );
+    assert.ok(
+      Math.abs(endSixteenths - Math.round(endSixteenths)) < 1e-5,
+      `${n.id} endSec not on beat grid`
+    );
+  }
+  assert.deepEqual(
+    cn.chords.map((c) => c.chord),
+    ['Bm', 'A', 'G', 'Em', 'Bm']
+  );
+}

@@ -6,6 +6,7 @@ import {
   scheduleKarplusPluck,
   type KarplusToneId,
 } from './karplusStrong';
+import { soundfontEngine } from './soundfont';
 
 export interface DrumGroove {
   id: string;
@@ -501,10 +502,11 @@ class GuitarAudioEngine {
   }
 
   /**
-   * Singing Electric Lead Guitar voice for Solo Cinema:
-   * - Rich sawtooth + triangle blend -> warm tube overdrive -> mid-boosted 800 Hz / 3.2 kHz cab filter
-   * - Continuous pitch-bend automation + natural 5.5 Hz vibrato LFO on sustained notes
-   * - Dotted-8th stereo delay (~355 ms) + plate reverb send via guitarBus
+   * Guitar Lead playback for Solo Cinema:
+   * - Plays real recorded SoundFont multisamples (`overdriven_guitar`) when online
+   *   with continuous `source.detune` pitch bends, 5.5 Hz vibrato LFO, and delay send.
+   * - Falls back seamlessly to warm, non-buzzing Karplus-Strong synthesis when offline
+   *   or while samples preload (no harsh sawtooth buzz).
    */
   public playLeadGuitarNote(
     midi: number,
@@ -523,141 +525,51 @@ class GuitarAudioEngine {
     const ctx = this.ensureContext();
     const t = Math.max(ctx.currentTime, when ?? ctx.currentTime);
     const dur = Math.max(0.08, durationSec);
-    const baseFreq = midiToFreq(midi);
-    const bendSemis = options?.bendSemitones ?? 0;
-    const targetFreq = bendSemis > 0 ? baseFreq * Math.pow(2, bendSemis / 12) : baseFreq;
-
-    const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    osc1.type = 'sawtooth';
-    osc2.type = 'triangle';
-
-    const startFreq = options?.slideFromRatio ? baseFreq * options.slideFromRatio : baseFreq;
-    osc1.frequency.setValueAtTime(startFreq, t);
-    osc2.frequency.setValueAtTime(startFreq, t);
-
-    if (options?.slideFromRatio) {
-      const slideEnd = t + Math.min(0.11, dur * 0.35);
-      osc1.frequency.exponentialRampToValueAtTime(baseFreq, slideEnd);
-      osc2.frequency.exponentialRampToValueAtTime(baseFreq, slideEnd);
-    }
-
-    if (bendSemis > 0) {
-      const bendStart = t + Math.min(0.08, dur * 0.14);
-      const bendReach = t + Math.min(0.36, dur * 0.42);
-      osc1.frequency.setValueAtTime(baseFreq, bendStart);
-      osc2.frequency.setValueAtTime(baseFreq, bendStart);
-      osc1.frequency.exponentialRampToValueAtTime(targetFreq, bendReach);
-      osc2.frequency.exponentialRampToValueAtTime(targetFreq, bendReach);
-
-      if (options?.bendRelease && dur > 0.45) {
-        const relStart = t + dur * 0.65;
-        const relEnd = t + dur * 0.88;
-        osc1.frequency.setValueAtTime(targetFreq, relStart);
-        osc2.frequency.setValueAtTime(targetFreq, relStart);
-        osc1.frequency.exponentialRampToValueAtTime(baseFreq, relEnd);
-        osc2.frequency.exponentialRampToValueAtTime(baseFreq, relEnd);
-      }
-    }
-
-    // 5.5 Hz Vibrato LFO ramping in naturally after bend settles
-    let lfo: OscillatorNode | null = null;
-    if (options?.vibrato && !options?.muted) {
-      lfo = ctx.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.value = 5.5;
-      const lfoGain = ctx.createGain();
-      const vibDelay = bendSemis > 0 ? Math.min(0.42, dur * 0.44) : Math.min(0.18, dur * 0.28);
-      lfoGain.gain.setValueAtTime(0.0001, t);
-      lfoGain.gain.setValueAtTime(0.0001, t + vibDelay);
-      lfoGain.gain.linearRampToValueAtTime(24, t + vibDelay + 0.16);
-      lfo.connect(lfoGain);
-      lfoGain.connect(osc1.detune);
-      lfoGain.connect(osc2.detune);
-      lfo.start(t);
-      lfo.stop(t + dur + 0.12);
-    }
-
-    const mix1 = ctx.createGain();
-    const mix2 = ctx.createGain();
-    mix1.gain.value = 0.62;
-    mix2.gain.value = 0.38;
-
-    const drive = ctx.createWaveShaper();
-    drive.curve = this.makeDriveCurve(options?.muted ? 6 : 24);
-    drive.oversample = '2x';
-
-    const midPeak = ctx.createBiquadFilter();
-    midPeak.type = 'peaking';
-    midPeak.frequency.value = 800;
-    midPeak.Q.value = 1.1;
-    midPeak.gain.value = 5.5;
-
-    const cabLowpass = ctx.createBiquadFilter();
-    cabLowpass.type = 'lowpass';
-    cabLowpass.frequency.value = options?.muted ? 1100 : 3200;
-    cabLowpass.Q.value = 0.8;
-
-    const amp = ctx.createGain();
-    const peakGain = Math.max(0.02, volume * (options?.muted ? 0.45 : 0.92));
-    amp.gain.setValueAtTime(0.0001, t);
-    amp.gain.linearRampToValueAtTime(peakGain, t + 0.016);
-    amp.gain.setTargetAtTime(peakGain * 0.78, t + 0.05, Math.max(0.18, dur * 0.5));
-    const fadeOutStart = Math.max(t + 0.04, t + dur - 0.06);
-    amp.gain.setValueAtTime(peakGain * 0.72, fadeOutStart);
-    amp.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.08);
-
-    // Subtle Gilmour-style dotted-8th delay send + plate reverb via guitarBus
     const dest = this.guitarBus ?? this.masterGain ?? ctx.destination;
-    osc1.connect(mix1);
-    osc2.connect(mix2);
-    mix1.connect(drive);
-    mix2.connect(drive);
-    drive.connect(midPeak);
-    midPeak.connect(cabLowpass);
-    cabLowpass.connect(amp);
-    amp.connect(dest);
 
-    let delayTap: DelayNode | null = null;
-    if (!options?.muted && this.masterGain) {
-      delayTap = ctx.createDelay(1.0);
-      delayTap.delayTime.value = options?.delayTimeSec ?? 0.355;
-      const delayFb = ctx.createGain();
-      delayFb.gain.value = 0.24;
-      const delayWet = ctx.createGain();
-      delayWet.gain.value = 0.22;
-      amp.connect(delayTap);
-      delayTap.connect(delayFb);
-      delayFb.connect(delayTap);
-      delayTap.connect(delayWet);
-      delayWet.connect(this.masterGain);
-    }
+    soundfontEngine.preloadInstrument(ctx, 'overdriven_guitar', 40, 86);
+    const sampled = soundfontEngine.scheduleSampledNote(
+      ctx,
+      dest,
+      'overdriven_guitar',
+      midi,
+      dur,
+      volume,
+      t,
+      {
+        bendSemitones: options?.bendSemitones,
+        bendRelease: options?.bendRelease,
+        vibrato: options?.vibrato,
+        slideFromRatio: options?.slideFromRatio,
+        muted: options?.muted,
+        masterDelayDest: this.masterGain,
+        delayTimeSec: options?.delayTimeSec,
+      }
+    );
+    if (sampled) return sampled;
 
-    osc1.start(t);
-    osc2.start(t);
-    osc1.stop(t + dur + 0.12);
-    osc2.stop(t + dur + 0.12);
-
+    // Clean, warm Karplus-Strong fallback (zero sawtooth buzz)
+    const src = scheduleKarplusPluck(ctx, dest, midiToFreq(midi), {
+      at: t,
+      durationSec: dur,
+      volume: options?.muted ? volume * 0.45 : volume,
+      tone: 'warm-jazz',
+      muted: options?.muted,
+      slideFromRatio: options?.slideFromRatio,
+      bendSemitones: options?.bendSemitones,
+      vibrato: options?.vibrato,
+      attackSec: 0.005,
+      releaseAt: options?.bendRelease ? 0.52 : 0.88,
+    });
     return {
       stop: () => {
         try {
-          osc1.stop();
+          src.stop();
         } catch {
-          // already stopped
+          // already ended
         }
         try {
-          osc2.stop();
-        } catch {
-          // already stopped
-        }
-        try {
-          lfo?.stop();
-        } catch {
-          // already stopped
-        }
-        try {
-          amp.disconnect();
-          delayTap?.disconnect();
+          src.disconnect();
         } catch {
           // already disconnected
         }

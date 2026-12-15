@@ -31,7 +31,15 @@ import {
 } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
 import { requestAudioInput } from '../engine/media';
-import { ChordStabilityVoter, median, PitchStabilizer } from '../engine/audioDsp';
+import {
+  ChordStabilityVoter,
+  computeCalibratedGate,
+  computeSpectralFlatness,
+  isTonalGuitarFrame,
+  median,
+  PitchStabilizer,
+  ThreeFrameNoteLock,
+} from '../engine/audioDsp';
 import { analyzeChromagram, detectPitchNsdf, estimateBpmFromTaps } from '../engine/audioDetection';
 import type { ChordMatchResult } from '../engine/audioDetection';
 
@@ -106,7 +114,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const [rawInstrumentAudio, setRawInstrumentAudio] = useState(true);
   const [detectMode, setDetectMode] = useState<DetectMode>('auto');
-  const [noiseGate, setNoiseGate] = useState(0.012);
+  const [noiseGate, setNoiseGate] = useState(0.028);
   const [calibratingNoiseGate, setCalibratingNoiseGate] = useState(false);
   const [inputLevelPct, setInputLevelPct] = useState(0);
 
@@ -194,6 +202,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
   });
   const lastHandPositionRef = useRef<{ fret: number; stringIndex: number }>({ fret: 5, stringIndex: 2 });
   const prevOnsetEnergyRef = useRef<number>(0);
+  const threeFrameLockRef = useRef<ThreeFrameNoteLock>(new ThreeFrameNoteLock());
   const lastClapAtRef = useRef<number>(0);
   const tapTimesRef = useRef<number[]>([]);
   const echoMuteUntilRef = useRef<number>(0);
@@ -235,6 +244,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
     calibrationRef.current.active = false;
     pitchStabilizerRef.current.reset();
     chordVoterRef.current.reset();
+    threeFrameLockRef.current.reset();
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -326,11 +336,27 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
 
       const src = ctx.createMediaStreamSource(stream);
       audioSourceRef.current = src;
+      // Hardware-grade band-pass chain: strip <80 Hz rumble/kick and >1350 Hz hiss/cymbals
+      const hpFilter = ctx.createBiquadFilter();
+      hpFilter.type = 'highpass';
+      hpFilter.frequency.value = 80;
+      hpFilter.Q.value = 0.707;
+      const lpFilter = ctx.createBiquadFilter();
+      lpFilter.type = 'lowpass';
+      lpFilter.frequency.value = 1350;
+      lpFilter.Q.value = 0.707;
+
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 8192;
       analyser.smoothingTimeConstant = 0.25;
-      src.connect(analyser);
+      src.connect(hpFilter);
+      hpFilter.connect(lpFilter);
+      lpFilter.connect(analyser);
       analyserRef.current = analyser;
+
+      // Auto-calibrate ambient noise floor over the first 350ms on mic start
+      calibrationRef.current = { active: true, started: performance.now(), samples: [] };
+      setCalibratingNoiseGate(true);
 
       const timeBuf = new Float32Array(2048);
       const freqBins = new Uint8Array(analyser.frequencyBinCount);
@@ -348,9 +374,11 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
         const calibration = calibrationRef.current;
         if (calibration.active) {
           calibration.samples.push(rms);
-          if (now - calibration.started >= 2000) {
+          if (now - calibration.started >= 350) {
             const ambient = median(calibration.samples);
-            setNoiseGate(Math.max(0.004, Math.min(0.05, ambient * 3)));
+            const calibrated = computeCalibratedGate(ambient);
+            gateRef.current = calibrated;
+            setNoiseGate(calibrated);
             calibration.active = false;
             setCalibratingNoiseGate(false);
           }
@@ -426,70 +454,95 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
         }
 
         if (!echoMuting && rms >= gateRef.current) {
-          // 2) Polyphonic Chromagram + Chord Detection
-          const { nextChroma, match, polyCount: pCount } = analyzeChromagram(
-            freqBins,
-            ctx.sampleRate,
-            analyser.fftSize,
-            chromaSmoothRef.current,
-            flatsRef.current
-          );
-          chromaSmoothRef.current = nextChroma;
-          setChromaBins(nextChroma);
-          setPolyCount(pCount);
+          // 2) Spectral Flatness (Wiener Entropy) Drum & Broadband Noise Rejector
+          const binHz = ctx.sampleRate / analyser.fftSize;
+          const bandStart = Math.max(1, Math.floor(80 / binHz));
+          const bandEnd = Math.min(freqBins.length, Math.ceil(1600 / binHz));
+          const spectralFlatness = computeSpectralFlatness(freqBins, bandStart, bandEnd);
+          const tonalSignal = spectralFlatness <= 0.28;
 
-          if (match) {
-            const stableChord = chordVoterRef.current.push(match.chord);
-            const shownMatch = stableChord === match.chord ? match : null;
-            if (shownMatch) setLiveChord(shownMatch);
-            if (shownMatch && shownMatch.confidence >= 48) {
-              setRecentHistory((prev) =>
-                prev[prev.length - 1] === shownMatch.chord ? prev : [...prev.slice(-7), shownMatch.chord]
-              );
-            }
+          // 3) Polyphonic Chromagram + Chord Detection (only on tonal guitar frames)
+          if (tonalSignal) {
+            const { nextChroma, match, polyCount: pCount } = analyzeChromagram(
+              freqBins,
+              ctx.sampleRate,
+              analyser.fftSize,
+              chromaSmoothRef.current,
+              flatsRef.current
+            );
+            chromaSmoothRef.current = nextChroma;
+            setChromaBins(nextChroma);
+            setPolyCount(pCount);
 
-            // Auto-capture chord progression when steady >= 450ms
-            if (autoCaptureRef.current && shownMatch && shownMatch.confidence >= 50) {
-              if (stableChordCandidateRef.current.sym === shownMatch.chord) {
-                if (
-                  now - stableChordCandidateRef.current.since >= 450 &&
-                  lastCommittedChordRef.current !== shownMatch.chord
-                ) {
-                  lastCommittedChordRef.current = shownMatch.chord;
-                  setCapturedChords((prev) => [...prev.slice(-15), shownMatch.chord]);
-                }
-              } else {
-                stableChordCandidateRef.current = { sym: shownMatch.chord, since: now };
+            if (match) {
+              const stableChord = chordVoterRef.current.push(match.chord);
+              const shownMatch = stableChord === match.chord ? match : null;
+              if (shownMatch) setLiveChord(shownMatch);
+              if (shownMatch && shownMatch.confidence >= 48) {
+                setRecentHistory((prev) =>
+                  prev[prev.length - 1] === shownMatch.chord ? prev : [...prev.slice(-7), shownMatch.chord]
+                );
               }
+
+              // Auto-capture chord progression when steady >= 450ms
+              if (autoCaptureRef.current && shownMatch && shownMatch.confidence >= 50) {
+                if (stableChordCandidateRef.current.sym === shownMatch.chord) {
+                  if (
+                    now - stableChordCandidateRef.current.since >= 450 &&
+                    lastCommittedChordRef.current !== shownMatch.chord
+                  ) {
+                    lastCommittedChordRef.current = shownMatch.chord;
+                    setCapturedChords((prev) => [...prev.slice(-15), shownMatch.chord]);
+                  }
+                } else {
+                  stableChordCandidateRef.current = { sym: shownMatch.chord, since: now };
+                }
+              }
+            } else {
+              chordVoterRef.current.reset();
             }
           } else {
             chordVoterRef.current.reset();
           }
 
-          // 3) Monophonic Pitch Detection (NSDF)
+          // 4) Monophonic Pitch Detection (NSDF + Clarity >= 0.90 + Spectral Flatness <= 0.28 + 3-Frame Lock)
           const pitch = detectPitchNsdf(timeBuf, ctx.sampleRate, gateRef.current);
-          const smoothedFrequency = pitch && pitch.clarity >= 0.65
+          const passesGate =
+            pitch !== null &&
+            isTonalGuitarFrame({
+              rms,
+              minRms: gateRef.current,
+              clarity: pitch.clarity,
+              spectralFlatness,
+            });
+          const smoothedFrequency = passesGate && pitch
             ? pitchStabilizerRef.current.push(pitch.freq)
             : null;
-          if (pitch && smoothedFrequency && pitch.clarity >= 0.65) {
+          if (passesGate && pitch && smoothedFrequency) {
             const floatMidi = 69 + 12 * Math.log2(smoothedFrequency / 440);
             const midi = Math.round(floatMidi);
             const cents = Math.round((floatMidi - midi) * 100);
             const name = midiToNoteName(midi, flatsRef.current);
             setLiveNote({ midi, name, freq: smoothedFrequency, cents, clarity: pitch.clarity });
 
-            // Sound -> TAB capture when stable (~6 consecutive steady frames & >= 220ms cooldown)
+            const lockedMidi = threeFrameLockRef.current.push(floatMidi, cents);
             const prevNote = stableNoteCandidateRef.current;
-            if (prevNote.midi === midi) {
-              prevNote.count += 1;
+            if (lockedMidi !== null) {
+              if (prevNote.midi === lockedMidi) {
+                prevNote.count += 1;
+              } else {
+                prevNote.midi = lockedMidi;
+                prevNote.count = 3;
+              }
+
               if (
                 subTabRef.current === 'riff' &&
                 riffArmedRef.current &&
-                prevNote.count === 6 &&
+                prevNote.count === 3 &&
                 now - prevNote.lastEmitAt > 240
               ) {
                 prevNote.lastEmitAt = now;
-                const mapped = mapMidiToBestFret(midi, stringsRef.current, lastHandPositionRef.current);
+                const mapped = mapMidiToBestFret(lockedMidi, stringsRef.current, lastHandPositionRef.current);
                 if (mapped) {
                   lastHandPositionRef.current = { fret: mapped.fret, stringIndex: mapped.stringIndex };
                   setCapturedRiff((prev) => [...prev.slice(-31), mapped]);
@@ -502,41 +555,39 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                 echoEnabledRef.current &&
                 prevNote.count === 12
               ) {
-                triggerHarmonyEcho(midi);
+                triggerHarmonyEcho(lockedMidi);
               }
 
               // Interactive Target Pitch Match Challenge
               if (subTabRef.current === 'interactive' && prevNote.count >= 5) {
                 const targetM = targetQuizRef.current;
-                if (midi === targetM && Math.abs(cents) <= 20 && now - quizLockedAtRef.current > 1200) {
+                if (lockedMidi === targetM && Math.abs(cents) <= 20 && now - quizLockedAtRef.current > 1200) {
                   quizLockedAtRef.current = now;
                   setMatchStreak((prev) => ({ hit: prev.hit + 1, total: prev.total + 1 }));
                   setTargetHitFeedback({
                     ok: true,
                     msg: `Spot on! ${midiToNoteName(targetM, flatsRef.current)} (${cents >= 0 ? `+${cents}` : cents}¢)`,
                   });
-                } else if (midi !== targetM && now - quizLockedAtRef.current > 1200) {
+                } else if (lockedMidi !== targetM && now - quizLockedAtRef.current > 1200) {
                   setTargetHitFeedback({
                     ok: false,
-                    msg: `Hearing ${name} (${midi < targetM ? 'go higher ↑' : 'go lower ↓'})`,
+                    msg: `Hearing ${name} (${lockedMidi < targetM ? 'go higher ↑' : 'go lower ↓'})`,
                   });
                 }
               }
             } else {
-              stableNoteCandidateRef.current = {
-                midi,
-                count: 1,
-                lastEmitAt: prevNote.lastEmitAt,
-              };
+              stableNoteCandidateRef.current.count = 0;
             }
           } else {
             setLiveNote(null);
             stableNoteCandidateRef.current.count = 0;
+            threeFrameLockRef.current.reset();
             pitchStabilizerRef.current.reset();
           }
         } else {
           // Decay slowly in silence
           setLiveNote(null);
+          threeFrameLockRef.current.reset();
           pitchStabilizerRef.current.reset();
           chordVoterRef.current.reset();
         }

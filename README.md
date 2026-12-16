@@ -182,6 +182,7 @@ E Key:  [=== E-Shape ===]
   - **Real ASCII TAB & Guitar Pro (`.gp3/.gp4/.gp5`) Import:** Open **Import TAB / .gp5** to paste any text TAB (`21b22~`, `9p7`, `8/12`, chords above bars) or load a binary Guitar Pro file with track selection, then sync it to any YouTube URL or local MP4/MP3 using **Sync Offset (`±0.25s`)** and **BPM**.
   - **YouTube URL → Solo Cinema (Web + Desktop `yt-dlp`):** Paste any YouTube link to embed the player with **Live Listen & Build Solo Cinema** (`getDisplayMedia` tab audio + mic fallback), or choose **Isolated Guitar / Tutorial** vs **Full Band Mix (Chords & Key)** in **Upload Video / MP3** for tightened offline `videoTabDecoder.ts` transcription. On the Windows Desktop `.exe`, if `yt-dlp` is present, **1-Click Full Track Decode (Desktop)** securely fetches audio via `execFile` straight into the TAB decoder.
   - **Hero Focus-Box Fretboard + Scrolling TAB Ribbon + Editorial Coaching:** 24-fret mini-map with glowing emerald box frame, phrase contour sparkline (`↘`, `⤴`, `⤵`, `∿`), giant zoomed 5-fret neck with curved SVG string-bend deflection & ghost target rings, 60fps clickable TAB ribbon, and `SHAPE / SOUNDS / NEXT / TUNING` telemetry.
+  - **5-Phase Guitar Technique Coach & Real DSP Audit (`Coach & Audit` tab):** Record a webcam/mic take (with optional 4-beat count-in) or upload a phone `.mp4/.mov/.webm/.wav` take. `techniqueAudit.ts` runs the real 80–1350 Hz band-pass, calibrated noise gate, 512-pt FFT spectral flatness and McLeod NSDF pitch tracking (~15 ms hop) to measure every note's timing ms, pitch/bend cents, vibrato rate/depth, clarity and confidence (0–100%), then ranks the Top 5 highest-impact fixes with concrete mechanics + physical cues, auto-builds a persisted 7-day 20-minute plan (`localStorage` `fretlab_coach_plan`, 60% start BPM, 3-clean-reps gate, Day 7 delta comparison) and drives the **Phase-5 Minimalist White & Yellow Lesson Overlay** (round fretboard lens, note/fret pill, moving yellow pitch line, bottom TAB strip, local `.webm` Overlay Clip export). Also togglable as **Lesson HUD** over any video in Solo Cinema.
 - **Song Slowdowner & Auto-Chord Transcriber:** Click **Slowdowner** inside Solo Cinema to load local tracks, stretch `50%–125%` pitch-locked (WSOLA), shift `±6` semitones, A–B loop, and auto-detect key, BPM, and chords.
 
 ---
@@ -220,9 +221,10 @@ Every CI job (HTML / Windows EXE / Android APK) runs the full gate set before pa
 ```bash
 npx tsc -b --pretty false   # 0 errors
 npm run lint                # 0 errors, 0 warnings (oxlint)
-npm test                    # 78 tests: engine 28 (Karplus-Strong + WSOLA + analyzer + Solo Cinema decoder, coaching, etudes, .fretstudy packs) · theory 24 · DSP 13 (synthesized PCM: NSDF ±2¢, 8192-pt FFT chromagram, click-train BPM) · exporter/MIDI/persistence 13
+npm test                    # 83 tests: engine 33 (Karplus-Strong + WSOLA + analyzer + Solo Cinema decoder, coaching, etudes, .fretstudy packs, real DSP technique audit + 7-day plan) · theory 24 · DSP 13 (synthesized PCM: NSDF ±2¢, 8192-pt FFT chromagram, click-train BPM) · exporter/MIDI/persistence 13
 npm run build               # web build clean
 npm run build:html          # single-file offline HTML, zero external asset references
+npm run cap:sync            # sync Android Capacitor project cleanly
 npm run build:exe           # Windows portable EXE packaged clean
 ```
 

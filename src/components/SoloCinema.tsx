@@ -58,6 +58,9 @@ import type { StudyCallout, StudyDocument, StudyNote } from '../engine/studyType
 import { CoachingCard } from './CoachingCard';
 import { FocusFretboard } from './FocusFretboard';
 import { ScrollingTabRibbon } from './ScrollingTabRibbon';
+import { GuitarCoach } from './GuitarCoach';
+import { LessonOverlay } from './LessonOverlay';
+import type { TechniqueAudit } from '../engine/techniqueAudit';
 
 interface YtPlayer {
   destroy(): void;
@@ -201,6 +204,11 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   const [annotateMode, setAnnotateMode] = useState(false);
   const [selectedCalloutId, setSelectedCalloutId] = useState<string | null>(null);
   const [importError, setImportError] = useState('');
+  // Coach & Audit workspace tab + Phase-5 Lesson HUD
+  const [workTab, setWorkTab] = useState<'cinema' | 'coach'>('cinema');
+  const [coachVisited, setCoachVisited] = useState(false);
+  const [lastAudit, setLastAudit] = useState<TechniqueAudit | null>(null);
+  const [showLessonHud, setShowLessonHud] = useState(false);
 
   /* ------------------------------- Refs ---------------------------------- */
   const mediaRef = useRef<HTMLVideoElement | null>(null);
@@ -1359,6 +1367,19 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const overlayGetTime = useCallback(() => currentTimeRef.current, []);
+  const overlayGetVideoEl = useCallback(() => mediaRef.current, []);
+  const handleCoachLoop = useCallback(
+    (startSec: number, endSec: number) => {
+      setLoopA(Math.max(0, startSec));
+      setLoopB(Math.max(startSec + 0.2, endSec));
+      setLoopOn(true);
+      setSpeed(1);
+      seekTo(startSec);
+    },
+    [seekTo],
+  );
+
   /* -------------------------------- Render ------------------------------- */
   const hasLoadedVideoOrYoutube =
     (mode === 'youtube' && (!!ytVideoId || !!ytError)) ||
@@ -1409,6 +1430,35 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center rounded-lg border border-white/[0.07] bg-[#08090c] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setWorkTab('cinema')}
+              className={`rounded-md px-2.5 py-1 font-medium cursor-pointer transition ${
+                workTab === 'cinema'
+                  ? 'bg-[#171a23] text-[#f4f4f6] font-semibold'
+                  : 'text-[#9ca3af] hover:text-[#f4f4f6]'
+              }`}
+            >
+              Solo Cinema
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setWorkTab('coach');
+                setCoachVisited(true);
+              }}
+              className={`rounded-md px-2.5 py-1 font-medium cursor-pointer transition ${
+                workTab === 'coach'
+                  ? 'bg-[#facc15] text-[#08090c] font-semibold'
+                  : 'text-[#9ca3af] hover:text-[#facc15]'
+              }`}
+            >
+              Coach &amp; Audit
+            </button>
+          </div>
+          {workTab === 'cinema' && (
+            <>
           <div className="flex flex-wrap items-center rounded-lg border border-white/[0.07] bg-[#08090c] p-0.5 text-xs">
             <button
               type="button"
@@ -1487,9 +1537,12 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
             <SlidersHorizontal className="h-3.5 w-3.5" />
             <span className="hidden md:inline">Studio Tools</span>
           </button>
+            </>
+          )}
         </div>
       </div>
 
+      <div className={workTab === 'cinema' ? 'space-y-4' : 'hidden'}>
       {/* Collapsible Secondary Tools Row */}
       {showToolsRow && (
         <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] px-4 py-2.5 flex flex-wrap items-center gap-2">
@@ -2080,6 +2133,21 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                     </button>
                   )}
 
+                  {hasLoadedVideoOrYoutube && (
+                    <button
+                      type="button"
+                      onClick={() => setShowLessonHud((v) => !v)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer transition ${
+                        showLessonHud
+                          ? 'border-[#facc15]/60 bg-[#facc15]/10 text-[#facc15]'
+                          : 'border-white/[0.07] bg-[#171a23] text-[#9ca3af] hover:text-[#f4f4f6]'
+                      }`}
+                      title="Minimalist white & yellow visual lesson overlay: round fretboard lens, moving pitch line and bottom TAB strip"
+                    >
+                      Lesson HUD
+                    </button>
+                  )}
+
                   <div className="ml-auto flex items-center gap-2 font-mono text-[11px] tabular-nums">
                     <span className="text-[#f5b942] font-semibold">{formatClock(currentTime)}</span>
                     <span className="text-[#64748b]">/ {formatClock(transportDuration)}</span>
@@ -2238,6 +2306,21 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                       </div>
                     </div>
                   )}
+
+                  {showLessonHud && (
+                    <LessonOverlay
+                      getTime={overlayGetTime}
+                      durationSec={transportDuration}
+                      notes={sortedNotes}
+                      pitchTrace={lastAudit?.pitchTrace}
+                      stringsMidi={doc?.stringsMidi ?? stringsMidi}
+                      capo={doc?.capo ?? capo}
+                      preferFlats={doc ? shouldUseFlats(doc.keyRootPc, doc.keyIsMinor) : false}
+                      getVideoEl={overlayGetVideoEl}
+                      title={doc?.title}
+                      onClose={() => setShowLessonHud(false)}
+                    />
+                  )}
                 </div>
 
                 {selectedCalloutEditorOpen && activeCallout && (
@@ -2314,6 +2397,22 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+      </div>
+
+      {coachVisited && (
+        <div className={workTab === 'coach' ? '' : 'hidden'}>
+          <GuitarCoach
+            stringsMidi={stringsMidi}
+            capo={capo}
+            selectedTuningId={selectedTuningId}
+            rootPc={rootPc}
+            doc={doc}
+            onSendTabToStudio={onSendTabToStudio}
+            onPracticeLoop={handleCoachLoop}
+            onAuditChange={setLastAudit}
+          />
         </div>
       )}
     </section>

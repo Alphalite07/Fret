@@ -864,3 +864,231 @@ test('tightened videoTabDecoder rejects pure noise buffers cleanly', async () =>
     ['Bm', 'A', 'G', 'Em', 'Bm']
   );
 }
+// --- 19. Real DSP Technique Audit Engine (flat bend, rush, buzz, fixes, plan) ---
+import {
+  auditGuitarTake,
+  buildSevenDayPlan,
+  computeTakeDelta,
+  formatAuditAsciiTab,
+  parsePracticePlan,
+  recordCleanRep,
+  serializePracticePlan,
+} from '../src/engine/techniqueAudit.ts';
+
+function synthGuitarTake({ sr = 22050, duration = 4.2, events = [] }) {
+  const out = new Float32Array(Math.floor(sr * duration));
+  let seed = 424242;
+  const nextNoise = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed / 0xffffffff) * 2 - 1;
+  };
+  for (let i = 0; i < out.length; i++) out[i] = nextNoise() * 0.0018;
+  for (const ev of events) {
+    const start = Math.floor(ev.startSec * sr);
+    const end = Math.min(out.length, Math.floor(ev.endSec * sr));
+    let phase = 0;
+    for (let i = start; i < end; i++) {
+      const t = (i - start) / sr;
+      let midi = ev.baseMidi;
+      if (ev.bendSemis) {
+        const headLen = ev.headSec ?? 0.22;
+        const riseLen = ev.riseSec ?? 0.09;
+        let frac = 1;
+        if (t <= headLen) frac = 0;
+        else if (t <= headLen + riseLen) {
+          const u = (t - headLen) / riseLen;
+          frac = 0.5 - 0.5 * Math.cos(Math.PI * u);
+        }
+        const bendTarget = ev.baseMidi + ev.bendSemis + (ev.bendErrorCents ?? 0) / 100;
+        midi = ev.baseMidi + (bendTarget - ev.baseMidi) * frac;
+      }
+      const f = 440 * Math.pow(2, (midi - 69) / 12);
+      phase += (2 * Math.PI * f) / sr;
+      const dur = ev.endSec - ev.startSec;
+      const env = Math.min(1, t / 0.01) * Math.min(1, (dur - t) / 0.02);
+      let sample = (Math.sin(phase) * 0.7 + Math.sin(2 * phase) * 0.35 + Math.sin(3 * phase) * 0.18 + Math.sin(4 * phase) * 0.09) * 0.32 * env;
+      if (ev.noiseAmp) {
+        const buzz = 0.5 + 0.5 * Math.sin(2 * Math.PI * 47 * t);
+        sample += nextNoise() * ev.noiseAmp * (0.6 + 0.4 * buzz) * env;
+      }
+      out[i] += sample;
+    }
+  }
+  return { sampleRate: sr, numberOfChannels: 1, length: out.length, getChannelData: () => out };
+}
+
+const auditRefDoc = {
+  id: 'ref-audit',
+  title: 'Audit Reference Riff',
+  sourceKind: 'etude',
+  durationSec: 4.2,
+  bpm: 120,
+  tuningId: 'standard',
+  tuningLabel: 'Standard',
+  stringsMidi: [...TUNING_PRESETS[0].stringsMidi],
+  capo: 0,
+  keyRootPc: 9,
+  keyIsMinor: true,
+  keyName: 'A minor',
+  chords: [],
+  phrases: [],
+  callouts: [],
+  notes: [
+    { id: 'r1', startSec: 1.0, endSec: 1.75, midi: 71, baseMidi: 69, stringIndex: 2, fret: 19, bend: 2 },
+    { id: 'r2', startSec: 2.0, endSec: 2.6, midi: 69, baseMidi: 69, stringIndex: 2, fret: 19, bend: 0 },
+    { id: 'r3', startSec: 3.0, endSec: 3.75, midi: 64, baseMidi: 64, stringIndex: 3, fret: 9, bend: 0 },
+  ],
+};
+
+test('techniqueAudit detects flat bend, rushed attack, buzz and ranks real fixes', async () => {
+  const buffer = synthGuitarTake({
+    events: [
+      { startSec: 1.0, endSec: 1.75, baseMidi: 69, bendSemis: 2, bendErrorCents: -30 },
+      { startSec: 1.955, endSec: 2.6, baseMidi: 69 },
+      { startSec: 3.0, endSec: 3.75, baseMidi: 64, noiseAmp: 0.62 },
+    ],
+  });
+  const audit = await auditGuitarTake(buffer, { bpm: 120, reference: auditRefDoc, title: 'Audit Take' });
+  assert.equal(audit.notes.length, 3, `expected 3 notes, got ${audit.notes.length}`);
+  assert.ok(audit.pitchTrace.length > 80, 'dense pitchTrace for overlay');
+
+  const bendNote = audit.notes.find((n) => n.expectedBend === 2);
+  assert.ok(bendNote, 'bend note aligned');
+  assert.ok(Math.abs(bendNote.timestampSec - 1.0) < 0.05, `bend ts ${bendNote.timestampSec}`);
+  assert.equal(bendNote.fret, 19);
+  assert.equal(bendNote.string, 2);
+  assert.equal(bendNote.targetNoteName, 'B');
+  assert.ok(
+    bendNote.bendPeakErrorCents !== null && bendNote.bendPeakErrorCents < -15 && bendNote.bendPeakErrorCents > -60,
+    `expected flat bend near -30c, got ${bendNote.bendPeakErrorCents}`,
+  );
+  assert.ok(bendNote.flags.includes('bend-flat'), 'flat bend flag');
+
+  const rushedNote = audit.notes.find((n) => n.fret === 19 && n.expectedBend === 0);
+  assert.ok(rushedNote, 'rushed note aligned');
+  assert.ok(
+    rushedNote.timingErrorMs <= -25 && rushedNote.timingErrorMs >= -75,
+    `expected ~-45ms, got ${rushedNote.timingErrorMs}`,
+  );
+  assert.ok(rushedNote.flags.includes('rushed'), 'rushed flag');
+
+  const buzzyNote = audit.notes.find((n) => n.fret === 9);
+  assert.ok(buzzyNote, 'buzzy note aligned');
+  assert.ok(buzzyNote.clarity < 0.78, `expected clarity dip < 0.78, got ${buzzyNote.clarity}`);
+  assert.ok(buzzyNote.flags.includes('buzz'), 'buzz flag');
+  assert.ok(buzzyNote.confidence < 85, `buzzy note confidence ${buzzyNote.confidence}`);
+  assert.ok(audit.lowConfidence.some((l) => l.noteId === buzzyNote.id), 'low-confidence review list flags buzzy note');
+
+  assert.equal(audit.summary.noteCount, 3);
+  assert.ok(audit.summary.avgTimingErrorMs < 0, 'average timing error reflects early attack');
+  assert.ok(audit.summary.timingTightnessPct < 100 && audit.summary.timingTightnessPct > 0);
+  assert.ok(audit.summary.pitchBendAccuracyPct < 100 && audit.summary.pitchBendAccuracyPct >= 50);
+  assert.ok(audit.summary.noteClarityPct > 0 && audit.summary.noteClarityPct < 100);
+
+  assert.ok(audit.fixes.length >= 3 && audit.fixes.length <= 5, `fixes ${audit.fixes.length}`);
+  const kinds = audit.fixes.map((f) => f.kind);
+  assert.ok(kinds.includes('bend-flat'), 'bend-flat fix ranked');
+  assert.ok(kinds.includes('timing'), 'timing fix ranked');
+  assert.ok(kinds.includes('buzz'), 'buzz fix ranked');
+  for (const fix of audit.fixes) {
+    assert.ok(fix.whatHappened.length > 10 && fix.rootCause.length > 10 && fix.physicalFixCue.length > 10);
+    assert.ok(Number.isFinite(fix.timestampSec) && Number.isFinite(fix.bar));
+  }
+  const flatFix = audit.fixes.find((f) => f.kind === 'bend-flat');
+  assert.match(flatFix.whatHappened, /stopped \d+¢ flat of B \(19b21\)/);
+  assert.ok(Math.abs(flatFix.timestampSec - 1.0) < 0.06);
+  const timingFix = audit.fixes.find((f) => f.kind === 'timing');
+  assert.match(timingFix.whatHappened, /rushed beat \d by -\d+ms/);
+  const buzzFix = audit.fixes.find((f) => f.kind === 'buzz');
+  assert.match(buzzFix.whatHappened, /fret 9/);
+
+  const tab = formatAuditAsciiTab(audit.notes, audit.bpm, audit.title);
+  assert.match(tab, /BPM: 120/);
+  assert.match(tab, /Bar 1/);
+  assert.match(tab, /19b21/);
+
+  const freeBuffer = synthGuitarTake({
+    events: [
+      { startSec: 0.5, endSec: 1.1, baseMidi: 69 },
+      { startSec: 1.5, endSec: 2.1, baseMidi: 67 },
+    ],
+  });
+  const freeAudit = await auditGuitarTake(freeBuffer, { bpm: 120, title: 'Freestyle' });
+  assert.ok(freeAudit.notes.length >= 2, `freestyle notes ${freeAudit.notes.length}`);
+  assert.ok(freeAudit.notes.every((n) => !n.alignedToReference));
+  assert.ok(freeAudit.fixes.length <= 5);
+});
+
+test('buildSevenDayPlan starts at 60% BPM with 3-clean-reps gate, persistence and Day 1/7 delta', async () => {
+  const day1Buffer = synthGuitarTake({
+    events: [
+      { startSec: 1.0, endSec: 1.75, baseMidi: 69, bendSemis: 2, bendErrorCents: -30 },
+      { startSec: 1.955, endSec: 2.6, baseMidi: 69 },
+      { startSec: 3.0, endSec: 3.75, baseMidi: 64, noiseAmp: 0.62 },
+    ],
+  });
+  const day1 = await auditGuitarTake(day1Buffer, { bpm: 120, reference: auditRefDoc, title: 'Day 1 Take' });
+  const plan = buildSevenDayPlan(day1, { createdAt: '2026-01-01T00:00:00.000Z' });
+  assert.equal(plan.bpm, 120);
+  assert.equal(plan.warmup.durationMin, 2);
+  assert.ok(plan.warmup.steps.length >= 4);
+  assert.equal(plan.days.length, 6);
+  assert.equal(plan.day7.day, 7);
+  const expectedStart = Math.round(120 * 0.6);
+  for (const day of plan.days) {
+    assert.equal(day.startBpm, expectedStart, `day ${day.day} startBpm`);
+    assert.equal(day.targetBpm, 120);
+    assert.equal(day.currentBpm, expectedStart);
+    assert.ok(day.barStart >= 1 && day.barEnd >= day.barStart);
+    assert.ok(day.barLabel.startsWith('Bar'));
+    assert.ok(day.cue.length > 10);
+    assert.equal(day.reps, 0);
+    assert.equal(day.durationMin, 20);
+  }
+  assert.equal(plan.day7.barStart, plan.days[0].barStart);
+  assert.equal(plan.day7.barEnd, plan.days[0].barEnd);
+  assert.equal(plan.day7.targetBpm, 120);
+  assert.ok(plan.day7.filmingSpec && plan.day7.filmingSpec.includes('Camera 2.5–3 ft'));
+
+  let p = plan;
+  p = recordCleanRep(p, 1);
+  assert.equal(p.days[0].reps, 1);
+  assert.equal(p.days[0].currentBpm, expectedStart);
+  p = recordCleanRep(p, 1);
+  assert.equal(p.days[0].reps, 2);
+  p = recordCleanRep(p, 1);
+  assert.equal(p.days[0].reps, 0);
+  assert.equal(p.days[0].currentBpm, expectedStart + Math.max(1, Math.round(120 * 0.05)));
+  assert.equal(p.days[1].reps, 0, 'other days unaffected');
+  for (let i = 0; i < 60; i++) p = recordCleanRep(p, 1);
+  assert.equal(p.days[0].currentBpm, 120, 'progression caps at target BPM');
+  assert.equal(p.days[0].reps, 3);
+
+  const raw = serializePracticePlan(p);
+  const parsed = parsePracticePlan(raw);
+  assert.ok(parsed);
+  assert.equal(parsed.days[0].currentBpm, 120);
+  assert.equal(parsed.day7.day, 7);
+  assert.equal(parsePracticePlan('{"bad":true}'), null);
+  assert.equal(parsePracticePlan('not json'), null);
+
+  const day7Buffer = synthGuitarTake({
+    events: [
+      { startSec: 1.0, endSec: 1.75, baseMidi: 69, bendSemis: 2, bendErrorCents: 0 },
+      { startSec: 2.0, endSec: 2.6, baseMidi: 69 },
+      { startSec: 3.0, endSec: 3.75, baseMidi: 64 },
+    ],
+  });
+  const day7 = await auditGuitarTake(day7Buffer, { bpm: 120, reference: auditRefDoc, title: 'Day 7 Take' });
+  const delta = computeTakeDelta(day1, day7);
+  assert.ok(delta.timingGainMs > 8, `timing gain ${delta.timingGainMs}ms`);
+  assert.ok(
+    Math.abs(delta.timingGainMs - (day1.summary.avgAbsTimingErrorMs - day7.summary.avgAbsTimingErrorMs)) < 0.11,
+    'timing gain equals Day 1 minus Day 7 average absolute timing error',
+  );
+  assert.ok(delta.bendAccuracyGainPct > 20, `bend accuracy gain ${delta.bendAccuracyGainPct}%`);
+  assert.ok(delta.centsGain > 0, `cents gain ${delta.centsGain}`);
+  assert.ok(delta.clarityGainPct > 0, `clarity gain ${delta.clarityGainPct}%`);
+  assert.equal(delta.day1, day1.summary);
+  assert.equal(delta.day7, day7.summary);
+});

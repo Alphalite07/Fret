@@ -185,6 +185,23 @@ export const FocusFretboard: React.FC<FocusFretboardProps> = ({
     return '';
   }, [phraseContour, contourPoints]);
 
+  /* ---------------------- Telemetry (never empty) ------------------------- */
+  const telemetryNote = activeNote ?? phraseNotes[0] ?? notes[0] ?? null;
+  const telemetryTarget = activeNote
+    ? targetDesc?.label ?? noteName(mod12(activeNote.midi), flats)
+    : telemetryNote
+      ? noteName(mod12(telemetryNote.midi), flats)
+      : `${noteName(mod12(rootPc), flats)} (root)`;
+  const telemetryStringFret = telemetryNote
+    ? `${stringLabel(telemetryNote.stringIndex, stringsMidi)} · ${telemetryNote.fret}`
+    : `${stringLabel(Math.max(0, numStrings - 1), stringsMidi)} · ${viewStart}`;
+  const telemetryTechnique = telemetryNote ? techniqueLabel(telemetryNote) : 'Sustain';
+  const telemetryChord =
+    chordLabel ??
+    activeNote?.chord ??
+    phraseNotes.find((n) => n.chord)?.chord ??
+    noteName(mod12(rootPc), flats);
+
   /* --------------------------- Mini-map geometry -------------------------- */
   const mmW = 1120;
   const mmH = 74;
@@ -579,27 +596,25 @@ export const FocusFretboard: React.FC<FocusFretboardProps> = ({
         <div className="px-4 py-2.5 border-r border-b md:border-b-0 border-white/[0.07]">
           <div className="text-[9px] font-semibold tracking-[0.16em] text-[#64748b]">STRING · FRET</div>
           <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#f4f4f6] truncate">
-            {activeNote
-              ? `${stringLabel(activeNote.stringIndex, stringsMidi)} · ${activeNote.fret}`
-              : '—'}
+            {telemetryStringFret}
           </div>
         </div>
         <div className="px-4 py-2.5 border-r border-b md:border-b-0 border-white/[0.07]">
           <div className="text-[9px] font-semibold tracking-[0.16em] text-[#64748b]">NOTE / TARGET</div>
           <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#f5b942] truncate">
-            {targetDesc ? targetDesc.label : '—'}
+            {telemetryTarget}
           </div>
         </div>
         <div className="px-4 py-2.5 border-r border-white/[0.07]">
           <div className="text-[9px] font-semibold tracking-[0.16em] text-[#64748b]">TECHNIQUE</div>
           <div className="mt-0.5 font-mono text-sm font-semibold text-[#f4f4f6] truncate">
-            {activeNote ? techniqueLabel(activeNote) : '—'}
+            {telemetryTechnique}
           </div>
         </div>
         <div className="px-4 py-2.5">
           <div className="text-[9px] font-semibold tracking-[0.16em] text-[#64748b]">CHORD</div>
           <div className="mt-0.5 font-mono text-sm font-bold text-[#10b981] truncate">
-            {chordLabel ?? activeNote?.chord ?? '—'}
+            {telemetryChord}
           </div>
         </div>
       </div>

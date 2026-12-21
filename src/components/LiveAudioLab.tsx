@@ -33,13 +33,16 @@ import { audioEngine } from '../engine/audioEngine';
 import { requestAudioInput } from '../engine/media';
 import {
   ChordStabilityVoter,
+  MIC_DSP,
   computeCalibratedGate,
   computeSpectralFlatness,
+  createGuitarMicAnalyser,
   isTonalGuitarFrame,
   median,
   PitchStabilizer,
   ThreeFrameNoteLock,
 } from '../engine/audioDsp';
+import { MicGateMeter } from './MicGateMeter';
 import { analyzeChromagram, detectPitchNsdf, estimateBpmFromTaps } from '../engine/audioDetection';
 import type { ChordMatchResult } from '../engine/audioDetection';
 
@@ -114,9 +117,10 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const [rawInstrumentAudio, setRawInstrumentAudio] = useState(true);
   const [detectMode, setDetectMode] = useState<DetectMode>('auto');
-  const [noiseGate, setNoiseGate] = useState(0.028);
+  const [noiseGate, setNoiseGate] = useState<number>(MIC_DSP.minGate);
   const [calibratingNoiseGate, setCalibratingNoiseGate] = useState(false);
   const [inputLevelPct, setInputLevelPct] = useState(0);
+  const [inputRms, setInputRms] = useState(0);
 
   // Live Pitch & Chord state
   const [liveNote, setLiveNote] = useState<{
@@ -192,6 +196,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
   const levelBarRef = useRef<HTMLDivElement | null>(null);
   const levelRef = useRef<number>(0);
   const lastLevelClassRef = useRef<string>('');
+  const lastRmsUiRef = useRef<number>(0);
 
   const stableChordCandidateRef = useRef<{ sym: string; since: number }>({ sym: '', since: 0 });
   const lastCommittedChordRef = useRef<string>('');
@@ -336,25 +341,11 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
 
       const src = ctx.createMediaStreamSource(stream);
       audioSourceRef.current = src;
-      // Hardware-grade band-pass chain: strip <80 Hz rumble/kick and >1350 Hz hiss/cymbals
-      const hpFilter = ctx.createBiquadFilter();
-      hpFilter.type = 'highpass';
-      hpFilter.frequency.value = 80;
-      hpFilter.Q.value = 0.707;
-      const lpFilter = ctx.createBiquadFilter();
-      lpFilter.type = 'lowpass';
-      lpFilter.frequency.value = 1350;
-      lpFilter.Q.value = 0.707;
-
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 8192;
-      analyser.smoothingTimeConstant = 0.25;
-      src.connect(hpFilter);
-      hpFilter.connect(lpFilter);
-      lpFilter.connect(analyser);
+      // Shared guitar-mic band-pass: highpass 82 Hz (Q 1.0) -> lowpass 1350 Hz (Q 0.8)
+      const { analyser } = createGuitarMicAnalyser(ctx, src, 8192, 0.25);
       analyserRef.current = analyser;
 
-      // Auto-calibrate ambient noise floor over the first 350ms on mic start
+      // Auto-calibrate ambient noise floor over the first 400 ms on mic start
       calibrationRef.current = { active: true, started: performance.now(), samples: [] };
       setCalibratingNoiseGate(true);
 
@@ -374,7 +365,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
         const calibration = calibrationRef.current;
         if (calibration.active) {
           calibration.samples.push(rms);
-          if (now - calibration.started >= 350) {
+          if (now - calibration.started >= MIC_DSP.calibrationMs) {
             const ambient = median(calibration.samples);
             const calibrated = computeCalibratedGate(ambient);
             gateRef.current = calibrated;
@@ -382,6 +373,10 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
             calibration.active = false;
             setCalibratingNoiseGate(false);
           }
+        }
+        if (now - lastRmsUiRef.current > 60) {
+          lastRmsUiRef.current = now;
+          setInputRms(rms);
         }
         const lvl = Math.min(100, Math.round((rms / 0.18) * 100));
         levelRef.current = lvl;
@@ -459,7 +454,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
           const bandStart = Math.max(1, Math.floor(80 / binHz));
           const bandEnd = Math.min(freqBins.length, Math.ceil(1600 / binHz));
           const spectralFlatness = computeSpectralFlatness(freqBins, bandStart, bandEnd);
-          const tonalSignal = spectralFlatness <= 0.28;
+          const tonalSignal = spectralFlatness <= MIC_DSP.maxSpectralFlatness;
 
           // 3) Polyphonic Chromagram + Chord Detection (only on tonal guitar frames)
           if (tonalSignal) {
@@ -525,7 +520,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
             const name = midiToNoteName(midi, flatsRef.current);
             setLiveNote({ midi, name, freq: smoothedFrequency, cents, clarity: pitch.clarity });
 
-            const lockedMidi = threeFrameLockRef.current.push(floatMidi, cents);
+            const lockedMidi = threeFrameLockRef.current.push(floatMidi, cents, now);
             const prevNote = stableNoteCandidateRef.current;
             if (lockedMidi !== null) {
               if (prevNote.midi === lockedMidi) {
@@ -759,20 +754,15 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                </div>
              </div>
 
+            <MicGateMeter
+              level={inputRms}
+              gate={noiseGate}
+              onChangeGate={(next) => setNoiseGate(next)}
+              maxLevel={0.2}
+              calibrating={calibratingNoiseGate}
+              className="w-44"
+            />
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-mono text-zinc-500">GATE</span>
-              <input
-                type="range"
-                min={0.004}
-                max={0.05}
-                step={0.002}
-                value={noiseGate}
-                onChange={(e) => setNoiseGate(Number(e.target.value))}
-                className="w-24 accent-amber-400"
-              />
-              <span className="font-mono text-[10px] text-zinc-400 w-10">
-                {Math.round(noiseGate * 1000)}m
-              </span>
               <button
                 type="button"
                 disabled={!micActive || calibratingNoiseGate}

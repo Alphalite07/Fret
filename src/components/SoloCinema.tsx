@@ -31,14 +31,18 @@ import {
   shouldUseFlats,
 } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
+import { soundfontEngine } from '../engine/soundfont';
 import { detectPitchNsdf, analyzeChromagram } from '../engine/audioDetection';
 import {
+  MIC_DSP,
   computeCalibratedGate,
   computeSpectralFlatness,
+  createGuitarMicAnalyser,
   isTonalGuitarFrame,
   median,
   ThreeFrameNoteLock,
 } from '../engine/audioDsp';
+import { MicGateMeter } from './MicGateMeter';
 import type { ChordSegment } from '../engine/trackAnalyzer';
 import {
   decodeAudioBufferToTab,
@@ -53,7 +57,7 @@ import {
   shortTuningLabel,
 } from '../engine/coaching';
 import { parseAsciiTab, parseGuitarProFile, type GpParsedFile } from '../engine/tabImporter';
-import { getStudyEtude } from '../engine/studyEtudes';
+import { buildEtudePlaybackPlan, getStudyEtude } from '../engine/studyEtudes';
 import type { StudyCallout, StudyDocument, StudyNote } from '../engine/studyTypes';
 import { CoachingCard } from './CoachingCard';
 import { FocusFretboard } from './FocusFretboard';
@@ -91,7 +95,6 @@ interface YtNamespace {
   loaded?: number;
 }
 
-const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25];
 const ACCEPT_LOCAL = '.mp4,.webm,.mov,.mp3,.wav,.ogg,.m4a,video/*,audio/*';
 
 export interface SoloCinemaProps {
@@ -134,7 +137,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   /* --------------------------- Core study state --------------------------- */
   const [doc, setDoc] = useState<StudyDocument | null>(() => getStudyEtude('etude-comfortably-numb'));
   const [activeEtudeId, setActiveEtudeId] = useState<string | null>('etude-comfortably-numb');
-  const [sourceTab, setSourceTab] = useState<'demo' | 'youtube' | 'upload' | 'import'>('demo');
+  const [mainTab, setMainTab] = useState<'player' | 'video' | 'import' | 'coach'>('player');
   const [mode, setMode] = useState<'local' | 'youtube'>('local');
   const [decodeMode, setDecodeMode] = useState<'isolated-guitar' | 'full-band-mix'>('isolated-guitar');
   const [currentTime, setCurrentTime] = useState(0);
@@ -193,6 +196,8 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   const [liveNote, setLiveNote] = useState<StudyNote | null>(null);
   const [liveNoteName, setLiveNoteName] = useState<string | null>(null);
   const [liveError, setLiveError] = useState('');
+  const [liveGate, setLiveGate] = useState<number>(MIC_DSP.minGate);
+  const [liveRms, setLiveRms] = useState(0);
   const [capturedNotes, setCapturedNotes] = useState<StudyNote[]>([]);
 
   // View toggles & callouts
@@ -201,11 +206,11 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   const [showFingers, setShowFingers] = useState(true);
   const [showHud, setShowHud] = useState(true);
   const [showToolsRow, setShowToolsRow] = useState(false);
+  const [toneLoading, setToneLoading] = useState(false);
   const [annotateMode, setAnnotateMode] = useState(false);
   const [selectedCalloutId, setSelectedCalloutId] = useState<string | null>(null);
   const [importError, setImportError] = useState('');
-  // Coach & Audit workspace tab + Phase-5 Lesson HUD
-  const [workTab, setWorkTab] = useState<'cinema' | 'coach'>('cinema');
+  // Coach & Audit tab (kept mounted after first visit) + Phase-5 Lesson HUD
   const [coachVisited, setCoachVisited] = useState(false);
   const [lastAudit, setLastAudit] = useState<TechniqueAudit | null>(null);
   const [showLessonHud, setShowLessonHud] = useState(false);
@@ -221,8 +226,11 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   const decodeAbortRef = useRef<AbortController | null>(null);
   const etudeRafRef = useRef<number | null>(null);
   const etudeSourcesRef = useRef<{ stop: () => void }[]>([]);
-  const etudeCtxStartRef = useRef(0);
-  const etudeOffsetRef = useRef(0);
+  const etudeAnchorRef = useRef<{ ctxTime: number; pos: number; rate: number } | null>(null);
+  const etudeGenRef = useRef(0);
+  const lastSpeedRef = useRef(speed);
+  const liveGateRef = useRef<number>(MIC_DSP.minGate);
+  const liveRmsUiRef = useRef(0);
 
   const liveRafRef = useRef<number | null>(null);
   const liveStreamRef = useRef<MediaStream | null>(null);
@@ -397,6 +405,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   }, [mediaPlaying]);
 
   const stopEtude = useCallback((updatePlaying = true) => {
+    etudeGenRef.current += 1;
     if (etudeRafRef.current !== null) {
       cancelAnimationFrame(etudeRafRef.current);
       etudeRafRef.current = null;
@@ -409,79 +418,118 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
       }
     }
     etudeSourcesRef.current = [];
+    etudeAnchorRef.current = null;
+    setToneLoading(false);
     if (updatePlaying) setEtudePlaying(false);
   }, []);
 
+  /**
+   * Plays the study from `offset` seconds. Lead, backing chords, bass and drums
+   * all come from ONE beat-locked plan and ONE AudioContext clock:
+   *   beat time = (elapsedSec * speed) * (bpm / 60).
+   */
   const playEtudeFrom = useCallback((offset: number) => {
-    const startPlayback = (fromOffset: number) => {
+    const startPlayback = async (fromOffset: number) => {
       const current = docRef.current;
       if (!current || current.notes.length === 0) return;
       stopEtude(false);
+      const generation = etudeGenRef.current;
       const ctx = audioEngine.ensureContext();
       void ctx.resume?.();
+      // Preload recorded guitar tone before the first note; show a subtle pill.
+      if (!soundfontEngine.isBandReady()) {
+        setToneLoading(true);
+        await Promise.race([
+          audioEngine.warmupBandSamples(ctx),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
+        ]);
+        if (generation !== etudeGenRef.current) return;
+        setToneLoading(false);
+      }
       const startAt = ctx.currentTime + 0.06;
       const startOffset = Math.max(0, Math.min(current.durationSec, fromOffset));
       const spd = Math.max(0.25, speedRef.current);
-      etudeCtxStartRef.current = startAt;
-      etudeOffsetRef.current = startOffset;
+      const plan = buildEtudePlaybackPlan(current);
       const sources: { stop: () => void }[] = [];
-      for (const n of current.notes) {
-        if (n.endSec <= startOffset + 0.005) continue;
-        const when = startAt + Math.max(0, n.startSec - startOffset) / spd;
-        const dur = Math.max(0.1, Math.min(4.0, (n.endSec - Math.max(n.startSec, startOffset)) / spd));
-        const handle = audioEngine.playLeadGuitarNote(n.baseMidi, dur, n.muted ? 0.14 : 0.28, when, {
-          bendSemitones: n.bend > 0 ? n.bend : undefined,
-          bendRelease: n.bendRelease,
-          vibrato: n.vibrato,
-          slideFromRatio: n.slide === '/' ? Math.pow(2, -2 / 12) : undefined,
-          muted: n.muted,
+      const whenOf = (sec: number) => startAt + Math.max(0, sec - startOffset) / spd;
+
+      for (const ev of plan.lead) {
+        if (ev.endSec <= startOffset + 0.005) continue;
+        const note = ev.note;
+        const when = whenOf(ev.startSec);
+        const dur = Math.max(0.1, Math.min(4.0, (ev.endSec - Math.max(ev.startSec, startOffset)) / spd));
+        const handle = audioEngine.playLeadGuitarNote(note.baseMidi, dur, note.muted ? 0.14 : 0.28, when, {
+          bendSemitones: note.bend > 0 ? note.bend : undefined,
+          bendRelease: note.bendRelease,
+          vibrato: note.vibrato,
+          slideFromRatio: note.slide === '/' ? Math.pow(2, -2 / 12) : undefined,
+          muted: note.muted,
           delayTimeSec: 0.355 / spd,
         });
         sources.push(handle);
       }
-      // Warm backing chord bed + deep bass + steady rock ballad pulse
-      for (const seg of current.chords) {
-        if (seg.endSec <= startOffset + 0.02) continue;
-        const segStart = Math.max(seg.startSec, startOffset);
-        const when = startAt + Math.max(0, segStart - startOffset) / spd;
-        const dur = Math.max(0.35, (seg.endSec - segStart) / spd);
-        audioEngine.playChordComp(seg.chord, dur, 0.11, 'pad', when);
-        const parsed = parseChordSymbol(seg.chord);
-        if (parsed) {
-          const bassPc = parsed.bassPc ?? parsed.rootPc;
-          const bassMidi = 36 + mod12(bassPc) + (mod12(bassPc) < 4 ? 12 : 0);
-          audioEngine.playBassNote(bassMidi, Math.min(dur, 2.2), 0.2, when);
-        }
-        // Subtle 4-beat ballad drum groove within each chord bar
-        const beatDur = dur / 4;
-        for (let beat = 0; beat < 4; beat++) {
-          const bt = when + beat * beatDur;
-          audioEngine.playDrumHit('hat', 0.12, 0.18, bt);
-          if (beat === 0 || beat === 2) audioEngine.playDrumHit('kick', 0.38, 0.22, bt);
-          if (beat === 1 || beat === 3) audioEngine.playDrumHit('snare', 0.26, 0.18, bt);
-        }
+      // Backing band: sampled clean/acoustic strums, finger bass, rock kick/snare/hat.
+      for (const ch of plan.chords) {
+        if (ch.endSec <= startOffset + 0.02) continue;
+        const segStart = Math.max(ch.startSec, startOffset);
+        const when = whenOf(segStart);
+        const dur = Math.max(0.35, (ch.endSec - segStart) / spd);
+        audioEngine.playChordComp(ch.chord, dur, 0.13, 'strum', when);
+      }
+      for (const b of plan.bass) {
+        if (b.endSec <= startOffset + 0.01) continue;
+        const when = whenOf(b.startSec);
+        const dur = Math.max(0.12, (b.endSec - Math.max(b.startSec, startOffset)) / spd);
+        audioEngine.playBassNote(b.midi, dur, 0.24, when);
+      }
+      for (const d of plan.drums) {
+        if (d.startSec < startOffset - 0.005) continue;
+        audioEngine.playDrumHit(d.type, d.velocity, 0.2, whenOf(d.startSec));
       }
       etudeSourcesRef.current = sources;
+      etudeAnchorRef.current = { ctxTime: startAt, pos: startOffset, rate: spd };
       setEtudePlaying(true);
       const tick = () => {
-        const t = startOffset + (ctx.currentTime - startAt) * spd;
+        const anchor = etudeAnchorRef.current;
+        if (!anchor) return;
+        const t = anchor.pos + Math.max(0, ctx.currentTime - anchor.ctxTime) * anchor.rate;
         const { loopOn: on, loopA: a, loopB: b } = loopRef.current;
         if (on && a !== null && b !== null && b > a && t >= b) {
-          startPlayback(a);
+          void startPlayback(a);
           return;
         }
-        if (t >= current.durationSec) {
-          setCurrentTime(current.durationSec);
+        if (t >= current.durationSec - 1e-4) {
+          // End of solo: stop and rewind to 0:00 so the next Play starts cleanly.
           stopEtude(true);
+          currentTimeRef.current = 0;
+          setCurrentTime(0);
           return;
         }
+        currentTimeRef.current = Math.max(0, t);
         setCurrentTime(Math.max(0, t));
         etudeRafRef.current = requestAnimationFrame(tick);
       };
       etudeRafRef.current = requestAnimationFrame(tick);
     };
-    startPlayback(offset);
+    void startPlayback(offset);
   }, [stopEtude]);
+
+  // Speed changes rescale the master clock from the current audio position (zero drift).
+  useEffect(() => {
+    if (speed === lastSpeedRef.current) return;
+    lastSpeedRef.current = speed;
+    speedRef.current = speed;
+    if (!etudePlaying) return;
+    const current = docRef.current;
+    const anchor = etudeAnchorRef.current;
+    if (!current || current.notes.length === 0 || !anchor) return;
+    const ctx = audioEngine.ensureContext();
+    const pos = Math.max(
+      0,
+      Math.min(current.durationSec, anchor.pos + (ctx.currentTime - anchor.ctxTime) * anchor.rate),
+    );
+    playEtudeFrom(pos);
+  }, [speed, etudePlaying, playEtudeFrom]);
 
   const seekTo = useCallback((t: number) => {
     const dur = Math.max(0, transportDuration);
@@ -522,6 +570,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
         stopEtude(true);
       } else {
         const start = currentTimeRef.current >= docRef.current.durationSec - 0.08 ? 0 : currentTimeRef.current;
+        setCurrentTime(start);
         playEtudeFrom(start);
       }
       return;
@@ -708,7 +757,6 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
     stopEtude(true);
     const media = mediaRef.current;
     if (media) media.pause();
-    setSourceTab('youtube');
     setMode('youtube');
     setYtVideoId(id);
     setYtError('');
@@ -1035,22 +1083,8 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
     const ctx = audioEngine.ensureContext();
     void ctx.resume?.();
     const source = ctx.createMediaStreamSource(stream);
-    // Hardware-grade band-pass chain: strip <80 Hz rumble/kick and >1350 Hz hiss/cymbals
-    const hpFilter = ctx.createBiquadFilter();
-    hpFilter.type = 'highpass';
-    hpFilter.frequency.value = 80;
-    hpFilter.Q.value = 0.707;
-    const lpFilter = ctx.createBiquadFilter();
-    lpFilter.type = 'lowpass';
-    lpFilter.frequency.value = 1350;
-    lpFilter.Q.value = 0.707;
-
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 8192;
-    analyser.smoothingTimeConstant = 0;
-    source.connect(hpFilter);
-    hpFilter.connect(lpFilter);
-    lpFilter.connect(analyser);
+    // Shared guitar-mic band-pass: highpass 82 Hz (Q 1.0) -> lowpass 1350 Hz (Q 0.8)
+    const { analyser } = createGuitarMicAnalyser(ctx, source, 8192, 0);
     liveStreamRef.current = stream;
     liveSourceRef.current = source;
     liveAnalyserRef.current = analyser;
@@ -1070,7 +1104,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
     const timeData = new Float32Array(2048);
     const freqBins = new Uint8Array(analyser.frequencyBinCount);
     const calSamples: number[] = [];
-    let calibratedGate = 0.028;
+    let calibratedGate: number = MIC_DSP.minGate;
     let calibrated = false;
     const noteLock = new ThreeFrameNoteLock();
 
@@ -1086,11 +1120,18 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
       for (let i = 0; i < timeData.length; i++) sumSq += timeData[i] * timeData[i];
       const rms = Math.sqrt(sumSq / timeData.length);
 
-      // Auto-calibrate ambient noise floor over the first 350ms
+      if (now - liveRmsUiRef.current > 60) {
+        liveRmsUiRef.current = now;
+        setLiveRms(rms);
+      }
+
+      // Auto-calibrate ambient noise floor over the first 400 ms
       if (!calibrated) {
         calSamples.push(rms);
-        if (rel >= 0.35) {
+        if (rel >= MIC_DSP.calibrationMs / 1000) {
           calibratedGate = computeCalibratedGate(median(calSamples));
+          liveGateRef.current = calibratedGate;
+          setLiveGate(calibratedGate);
           calibrated = true;
         }
         setCurrentTime(rel);
@@ -1105,7 +1146,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
       const pitch = detectPitchNsdf(timeData, ctx.sampleRate, calibratedGate);
 
       const preferFlats = shouldUseFlats(rootPc, scale.isMinorFeel);
-      if (rms >= calibratedGate && spectralFlatness <= 0.28) {
+      if (rms >= liveGateRef.current && spectralFlatness <= MIC_DSP.maxSpectralFlatness) {
         const chroma = analyzeChromagram(freqBins, ctx.sampleRate, 8192, liveSmoothedRef.current, preferFlats);
         liveSmoothedRef.current = chroma.nextChroma;
         if (chroma.match && chroma.match.confidence >= 52) {
@@ -1134,7 +1175,8 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
 
       const midiFloat = passesTonalGate && pitch ? 69 + 12 * Math.log2(pitch.freq / 440) : null;
       const cents = midiFloat !== null ? Math.round((midiFloat - Math.round(midiFloat)) * 100) : 999;
-      const lockedMidi = passesTonalGate ? noteLock.push(midiFloat, cents) : noteLock.push(null, 999);
+      const lockedMidi = passesTonalGate ? noteLock.push(midiFloat, cents, now) : noteLock.push(null, 999, now);
+      const minDurSec = MIC_DSP.minNoteDurationMs / 1000;
 
       if (lockedMidi !== null) {
         const open = liveOpenRef.current;
@@ -1143,10 +1185,33 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
           liveOpenRef.current = { midi: lockedMidi, start: rel, lastSeen: rel, ...pos };
         } else if (lockedMidi !== open.midi) {
           const prev = open;
+          // Minimum note duration: short blips are never logged.
+          if (rel - prev.start >= minDurSec) {
+            const committed: StudyNote = {
+              id: `live-${liveCounterRef.current++}`,
+              startSec: prev.start,
+              endSec: Math.max(prev.start + minDurSec, rel),
+              midi: prev.midi,
+              baseMidi: prev.midi,
+              stringIndex: prev.stringIndex,
+              fret: prev.fret,
+              bend: 0,
+            };
+            liveCapturedRef.current = [...liveCapturedRef.current, committed];
+            changed = true;
+          }
+          const pos = optimizeFretPath([lockedMidi], liveStrings, liveCapo, 24)[0] ?? { stringIndex: 0, fret: 0 };
+          liveOpenRef.current = { midi: lockedMidi, start: rel, lastSeen: rel, ...pos };
+        } else {
+          open.lastSeen = rel;
+        }
+      } else if (liveOpenRef.current && rel - liveOpenRef.current.lastSeen > 0.35) {
+        const prev = liveOpenRef.current;
+        if (prev.lastSeen - prev.start >= minDurSec) {
           const committed: StudyNote = {
             id: `live-${liveCounterRef.current++}`,
-            startSec: Math.max(0, prev.start - 0.05),
-            endSec: Math.max(prev.start + 0.08, rel - 0.03),
+            startSec: prev.start,
+            endSec: prev.lastSeen + 0.04,
             midi: prev.midi,
             baseMidi: prev.midi,
             stringIndex: prev.stringIndex,
@@ -1155,26 +1220,8 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
           };
           liveCapturedRef.current = [...liveCapturedRef.current, committed];
           changed = true;
-          const pos = optimizeFretPath([lockedMidi], liveStrings, liveCapo, 24)[0] ?? { stringIndex: 0, fret: 0 };
-          liveOpenRef.current = { midi: lockedMidi, start: rel, lastSeen: rel, ...pos };
-        } else {
-          open.lastSeen = rel;
         }
-      } else if (liveOpenRef.current && rel - liveOpenRef.current.lastSeen > 0.35) {
-        const prev = liveOpenRef.current;
-        const committed: StudyNote = {
-          id: `live-${liveCounterRef.current++}`,
-          startSec: Math.max(0, prev.start - 0.05),
-          endSec: Math.max(prev.start + 0.08, prev.lastSeen + 0.04),
-          midi: prev.midi,
-          baseMidi: prev.midi,
-          stringIndex: prev.stringIndex,
-          fret: prev.fret,
-          bend: 0,
-        };
-        liveCapturedRef.current = [...liveCapturedRef.current, committed];
         liveOpenRef.current = null;
-        changed = true;
       }
 
       if (changed) setCapturedNotes(liveCapturedRef.current);
@@ -1183,7 +1230,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
         const octave = Math.floor(openNow.midi / 12) - 1;
         setLiveNote({
           id: 'live-open',
-          startSec: Math.max(0, openNow.start - 0.05),
+          startSec: openNow.start,
           endSec: rel,
           midi: openNow.midi,
           baseMidi: openNow.midi,
@@ -1380,7 +1427,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
     [seekTo],
   );
 
-  /* -------------------------------- Render ------------------------------- */
+    /* -------------------------------- Render ------------------------------- */
   const hasLoadedVideoOrYoutube =
     (mode === 'youtube' && (!!ytVideoId || !!ytError)) ||
     (mode !== 'youtube' && !isEtudeDoc && !!localUrl);
@@ -1397,652 +1444,782 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
 
   const hudNextChord = nextChordLabel;
   const hudChord = liveChord ?? activePhrase?.chord ?? activeNote?.chord ?? doc?.chords[0]?.chord ?? '—';
+  const hudChordBeat = doc ? currentTime / (60 / Math.max(1, doc.bpm)) : 0;
 
   const liveButton = (
     <button
       type="button"
       onClick={() => (liveListening ? stopLiveListen(true) : void startLiveListen())}
-      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition ${
+      className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer transition ${
         liveListening
           ? 'border border-rose-400/60 bg-rose-500/20 text-rose-200'
           : 'border border-white/[0.07] bg-[#171a23] text-[#f4f4f6] hover:bg-[#1e222e]'
       }`}
-      title="Capture your own guitar cleanly via filtered microphone (80–1350 Hz + drum/noise rejector)"
+      title="Clean Mic is strictly for a solo guitar played into the microphone (82–1350 Hz band-pass + 400 ms room calibration + 4-frame note lock)"
     >
       {liveListening ? <Pause className="h-3.5 w-3.5 text-rose-300" /> : <Radio className="h-3.5 w-3.5 text-[#10b981]" />}
-      {liveListening ? 'Stop Mic Capture' : 'Clean Mic Note Capture'}
+      {liveListening ? 'Stop Mic' : 'Clean Mic'}
     </button>
   );
 
+  const MAIN_TABS: { id: 'player' | 'video' | 'import' | 'coach'; label: string }[] = [
+    { id: 'player', label: 'Study Player' },
+    { id: 'video', label: 'YouTube / Video' },
+    { id: 'import', label: 'Import TAB / .gp5' },
+    { id: 'coach', label: 'Coach & Audit' },
+  ];
+
   return (
-    <section className="space-y-4">
-      {/* ===================== Clean Single-Row Header ====================== */}
-      <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3 min-w-0">
-          <h2 className="font-editorial text-2xl text-[#f4f4f6] leading-none truncate">
+    <section className="space-y-3">
+      {/* ===================== ZONE 1: Slim Header (<= 52px) ===================== */}
+      <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] px-3 sm:px-4 h-12 max-h-[52px] flex items-center justify-between gap-3 overflow-x-auto">
+        <div className="flex items-baseline gap-2.5 min-w-0">
+          <h2 className="font-editorial italic text-lg sm:text-xl text-[#f4f4f6] leading-none whitespace-nowrap truncate max-w-[42vw] sm:max-w-none">
             {doc?.title ?? 'Solo Cinema'}
           </h2>
           {doc && (
-            <span className="font-mono text-xs text-[#9ca3af] tabular-nums hidden sm:inline">
+            <span className="font-mono text-[11px] text-[#9ca3af] tabular-nums whitespace-nowrap">
               {doc.keyName} · {doc.bpm} BPM
             </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-lg border border-white/[0.07] bg-[#08090c] p-0.5 text-xs">
+        <div className="flex items-center rounded-lg border border-white/[0.07] bg-[#08090c] p-0.5 text-[11px] sm:text-xs shrink-0">
+          {MAIN_TABS.map((t) => (
             <button
-              type="button"
-              onClick={() => setWorkTab('cinema')}
-              className={`rounded-md px-2.5 py-1 font-medium cursor-pointer transition ${
-                workTab === 'cinema'
-                  ? 'bg-[#171a23] text-[#f4f4f6] font-semibold'
-                  : 'text-[#9ca3af] hover:text-[#f4f4f6]'
-              }`}
-            >
-              Solo Cinema
-            </button>
-            <button
+              key={t.id}
               type="button"
               onClick={() => {
-                setWorkTab('coach');
-                setCoachVisited(true);
+                setMainTab(t.id);
+                if (t.id === 'coach') setCoachVisited(true);
               }}
-              className={`rounded-md px-2.5 py-1 font-medium cursor-pointer transition ${
-                workTab === 'coach'
-                  ? 'bg-[#facc15] text-[#08090c] font-semibold'
-                  : 'text-[#9ca3af] hover:text-[#facc15]'
-              }`}
-            >
-              Coach &amp; Audit
-            </button>
-          </div>
-          {workTab === 'cinema' && (
-            <>
-          <div className="flex flex-wrap items-center rounded-lg border border-white/[0.07] bg-[#08090c] p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setSourceTab('demo');
-                loadEtude('etude-comfortably-numb');
-              }}
-              className={`rounded-md px-2.5 py-1 font-medium cursor-pointer transition ${
-                sourceTab === 'demo' && activeEtudeId === 'etude-comfortably-numb'
-                  ? 'bg-[#f5b942] text-[#08090c] font-semibold'
+              className={`rounded-md px-2 sm:px-2.5 py-1 font-medium whitespace-nowrap cursor-pointer transition ${
+                mainTab === t.id
+                  ? t.id === 'coach'
+                    ? 'bg-[#f5b942] text-[#08090c] font-semibold'
+                    : 'bg-[#171a23] text-[#f4f4f6] font-semibold'
                   : 'text-[#9ca3af] hover:text-[#f4f4f6]'
               }`}
             >
-              Demo: Comfortably Numb
+              {t.label}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSourceTab('youtube');
-                setMode('youtube');
-              }}
-              className={`rounded-md px-2.5 py-1 font-medium cursor-pointer transition ${
-                sourceTab === 'youtube'
-                  ? 'bg-[#171a23] text-[#f4f4f6] font-semibold'
-                  : 'text-[#9ca3af] hover:text-[#f4f4f6]'
-              }`}
-            >
-              YouTube URL
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSourceTab('upload');
-                setMode('local');
-              }}
-              className={`rounded-md px-2.5 py-1 font-medium cursor-pointer transition ${
-                sourceTab === 'upload'
-                  ? 'bg-[#171a23] text-[#f4f4f6] font-semibold'
-                  : 'text-[#9ca3af] hover:text-[#f4f4f6]'
-              }`}
-            >
-              Upload Video / MP3
-            </button>
-            <button
-              type="button"
-              onClick={() => setSourceTab('import')}
-              className={`rounded-md px-2.5 py-1 font-medium cursor-pointer transition ${
-                sourceTab === 'import'
-                  ? 'bg-[#171a23] text-[#f5b942] font-semibold'
-                  : 'text-[#9ca3af] hover:text-[#f4f4f6]'
-              }`}
-            >
-              Import TAB / .gp5
-            </button>
-            {onOpenSlowdowner && (
-              <button
-                type="button"
-                onClick={onOpenSlowdowner}
-                className="rounded-md px-2.5 py-1 font-medium text-[#9ca3af] hover:text-[#f5b942] cursor-pointer transition"
-              >
-                Slowdowner
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowToolsRow((v) => !v)}
-            title="View toggles, Annotations & .fretstudy.json Pack"
-            className={`flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs cursor-pointer transition ${
-              showToolsRow || annotateMode
-                ? 'border-[#f5b942]/50 bg-[#f5b942]/10 text-[#f5b942]'
-                : 'border-white/[0.07] bg-[#171a23] text-[#9ca3af] hover:text-[#f4f4f6]'
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Studio Tools</span>
-          </button>
-            </>
-          )}
+          ))}
         </div>
       </div>
 
-      <div className={workTab === 'cinema' ? 'space-y-4' : 'hidden'}>
-      {/* Collapsible Secondary Tools Row */}
-      {showToolsRow && (
-        <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] px-4 py-2.5 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowRibbon((v) => !v)}
-            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] cursor-pointer ${
-              showRibbon ? 'border-[#f5b942]/45 bg-[#f5b942]/10 text-[#f5b942]' : 'border-white/[0.07] text-[#9ca3af]'
-            }`}
-          >
-            <Captions className="h-3.5 w-3.5" /> TAB Ribbon
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowFocus((v) => !v)}
-            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] cursor-pointer ${
-              showFocus ? 'border-[#10b981]/45 bg-[#10b981]/10 text-[#10b981]' : 'border-white/[0.07] text-[#9ca3af]'
-            }`}
-          >
-            <CircleDot className="h-3.5 w-3.5" /> Focus Box
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowFingers((v) => !v)}
-            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] cursor-pointer ${
-              showFingers ? 'border-[#f5b942]/45 bg-[#f5b942]/10 text-[#f5b942]' : 'border-white/[0.07] text-[#9ca3af]'
-            }`}
-          >
-            Fingerings
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowHud((v) => !v)}
-            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] cursor-pointer ${
-              showHud ? 'border-[#f5b942]/45 bg-[#f5b942]/10 text-[#f5b942]' : 'border-white/[0.07] text-[#9ca3af]'
-            }`}
-          >
-            {showHud ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />} Corner HUD
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAnnotateMode((v) => {
-                if (v) setSelectedCalloutId(null);
-                return !v;
-              });
-            }}
-            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] cursor-pointer ${
-              annotateMode ? 'border-rose-400/50 bg-rose-500/10 text-rose-300' : 'border-white/[0.07] text-[#9ca3af]'
-            }`}
-          >
-            <MapPin className="h-3.5 w-3.5" /> Annotate Video
-          </button>
-          <span className="h-4 w-px bg-white/[0.07] mx-1 hidden sm:block" />
-          <button
-            type="button"
-            onClick={exportPack}
-            disabled={!doc}
-            className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-1 text-[11px] text-[#f4f4f6] hover:bg-[#1e222e] disabled:opacity-40 cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" /> Export .fretstudy.json
-          </button>
+      {mainTab !== 'coach' && (
+        <div className="space-y-3">
+          {/* Demo / source strip on the Study Player tab */}
+          {mainTab === 'player' && (
+            <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="rounded-md border border-[#f5b942]/35 bg-[#f5b942]/10 px-2 py-0.5 font-mono font-semibold uppercase tracking-wider text-[#f5b942]">
+                  Study Player
+                </span>
+                <span className="text-[#9ca3af]">
+                  Demo study: <strong className="text-[#f4f4f6]">Comfortably Numb</strong> · B minor · 127 BPM
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {activeEtudeId !== 'etude-comfortably-numb' && (
+                  <button
+                    type="button"
+                    onClick={() => loadEtude('etude-comfortably-numb')}
+                    className="rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-1 text-[11px] font-medium text-[#f4f4f6] hover:bg-[#1e222e] cursor-pointer"
+                  >
+                    Load demo study
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMainTab('video')}
+                  className="rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-1 text-[11px] font-medium text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                >
+                  YouTube / Video
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMainTab('import')}
+                  className="rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-1 text-[11px] font-medium text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                >
+                  Import TAB / .gp5
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ===================== ZONE 2A: Hero Focus Fretboard ===================== */}
+          {showFocus && (doc || liveListening) && (
+            <FocusFretboard
+              stringsMidi={focusStrings}
+              rootPc={focusRootPc}
+              scaleIntervals={focusScaleIntervals}
+              preferFlats={doc ? shouldUseFlats(doc.keyRootPc, doc.keyIsMinor) : undefined}
+              notes={sortedNotes}
+              activeNote={activeNote}
+              boxMin={boxRange.min}
+              boxMax={boxRange.max}
+              boxNumber={activePhrase?.box}
+              boxLabel={activePhrase?.boxLabel}
+              phraseLabel={activePhrase?.label}
+              phraseContour={activePhrase?.contour}
+              contourPoints={activePhrase?.contourPoints}
+              chordLabel={
+                liveListening
+                  ? liveChord ?? activeNote?.chord ?? doc?.chords[0]?.chord
+                  : activePhrase?.chord ?? activeNote?.chord ?? doc?.chords[0]?.chord
+              }
+              showFingers={showFingers}
+              isPlaying={isPlaying || liveListening}
+            />
+          )}
+
+          {/* ===================== TAB: YouTube / Video ===================== */}
+          {mainTab === 'video' && (
+            <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={ytInput}
+                  onChange={(e) => setYtInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') loadYouTube();
+                  }}
+                  placeholder="Paste any YouTube URL (watch?v=…, youtu.be/…, shorts/…)"
+                  aria-label="YouTube URL"
+                  className="flex-1 min-w-[200px] rounded-lg border border-white/[0.07] bg-[#08090c] px-3 py-1.5 text-xs text-[#f4f4f6] placeholder:text-[#64748b] focus:border-[#f5b942]/50 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={loadYouTube}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#171a23] px-3 py-1.5 text-xs font-semibold text-[#f4f4f6] hover:bg-[#1e222e] cursor-pointer"
+                >
+                  <Link2 className="h-3.5 w-3.5 text-[#f5b942]" /> Embed Video
+                </button>
+                {desktopYtDlp && (
+                  <button
+                    type="button"
+                    disabled={ytFetchingDesktop || decoding}
+                    onClick={() => void fetchAndDecodeDesktopYoutube()}
+                    className="flex items-center gap-1.5 rounded-lg border border-[#10b981]/45 bg-[#10b981]/15 px-3 py-1.5 text-xs font-semibold text-[#10b981] hover:bg-[#10b981]/25 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {ytFetchingDesktop ? 'Fetching Audio…' : 'Fetch Track Decode (Desktop)'}
+                  </button>
+                )}
+              </div>
+
+              <div
+                className={`rounded-lg border border-dashed px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 transition ${
+                  dragOver ? 'border-[#f5b942] bg-[#f5b942]/5' : 'border-white/[0.12] bg-[#0c0e13]'
+                }`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) void loadLocalFile(file);
+                }}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {localKind === 'video' ? (
+                    <Film className="h-4 w-4 text-[#f5b942] shrink-0" />
+                  ) : (
+                    <FileAudio className="h-4 w-4 text-[#10b981] shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#f4f4f6] truncate">
+                      {localFileName || 'Drop a local video or audio file (.mp4, .webm, .mp3, .wav, .m4a)'}
+                    </div>
+                    <div className="text-[11px] text-[#64748b] tabular-nums">
+                      {localFileName
+                        ? `${localKind === 'video' ? 'Video' : 'Audio'} · ${formatClock(localDuration)}${localDecoded ? ' · decoded' : ''}`
+                        : 'Runs on-device. Decode isolated guitar, or extract chords & key from a full mix.'}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center rounded-lg border border-white/[0.07] bg-[#08090c] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setDecodeMode('isolated-guitar')}
+                      className={`rounded-md px-2 py-1 font-medium cursor-pointer ${
+                        decodeMode === 'isolated-guitar'
+                          ? 'bg-[#171a23] text-[#f5b942] font-semibold'
+                          : 'text-[#9ca3af] hover:text-[#f4f4f6]'
+                      }`}
+                    >
+                      Isolated Guitar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDecodeMode('full-band-mix')}
+                      className={`rounded-md px-2 py-1 font-medium cursor-pointer ${
+                        decodeMode === 'full-band-mix'
+                          ? 'bg-[#171a23] text-[#10b981] font-semibold'
+                          : 'text-[#9ca3af] hover:text-[#f4f4f6]'
+                      }`}
+                    >
+                      Full Band (Chords &amp; Key)
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => localInputRef.current?.click()}
+                    className="flex items-center gap-1.5 rounded-lg bg-[#f5b942] px-3 py-1.5 text-xs font-semibold text-[#08090c] hover:bg-amber-300 cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5" /> Choose File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runDecode()}
+                    disabled={!localDecoded || decoding}
+                    className="flex items-center gap-1.5 rounded-lg border border-[#10b981]/45 bg-[#10b981]/15 px-3 py-1.5 text-xs font-semibold text-[#10b981] hover:bg-[#10b981]/25 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {decodeMode === 'full-band-mix' ? 'Extract Chords & Key' : 'Decode Solo to TAB'}
+                  </button>
+                </div>
+              </div>
+
+              {decoding && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between font-mono text-xs text-[#f5b942] tabular-nums">
+                    <span>Analyzing pitch contour, bends &amp; harmony…</span>
+                    <span>{Math.round(decodeProgress * 100)}%</span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#08090c]">
+                    <div
+                      className="h-full rounded-full bg-[#f5b942] transition-[width]"
+                      style={{ width: `${Math.max(2, decodeProgress * 100)}%` }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={cancelDecode}
+                    className="rounded-md border border-white/[0.07] px-2 py-1 text-[11px] text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                  >
+                    Cancel decode
+                  </button>
+                </div>
+              )}
+              {decodeError && (
+                <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  {decodeError}
+                </div>
+              )}
+              {offline && (
+                <div className="rounded-lg border border-[#f5b942]/30 bg-[#f5b942]/10 px-3 py-2 text-xs text-[#f5b942]">
+                  You are offline. YouTube needs internet — use a local file or the Study Player demo.
+                </div>
+              )}
+              {ytError && (
+                <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  {ytError}
+                </div>
+              )}
+              <p className="text-[11px] text-[#9ca3af] leading-relaxed">
+                <strong className="text-[#f4f4f6]">Full-band &amp; YouTube tracks:</strong> decode extracts Key, BPM
+                &amp; chords. For exact solo notes,{' '}
+                <button
+                  type="button"
+                  onClick={() => setMainTab('import')}
+                  className="underline text-[#f5b942] hover:text-amber-300 cursor-pointer"
+                >
+                  paste ASCII TAB or drop a .gp3/.gp4/.gp5
+                </button>{' '}
+                and align it to the video with Sync Offset &amp; BPM. Clean Mic &amp; Coach Audit are strictly for a
+                solo guitar on the microphone.
+              </p>
+            </div>
+          )}
+
+          {/* ===================== TAB: Import TAB / .gp5 ===================== */}
+          {mainTab === 'import' && (
+            <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-[#f4f4f6]">
+                    Import TAB or Guitar Pro (.gp3 / .gp4 / .gp5)
+                  </h3>
+                  <p className="text-[11px] text-[#64748b]">
+                    Exact notes, bends &amp; boxes synced to any loaded YouTube or local video with Sync Offset &amp; BPM.
+                  </p>
+                </div>
+                <input
+                  ref={gpInputRef}
+                  type="file"
+                  accept=".gp3,.gp4,.gp5"
+                  className="hidden"
+                  aria-label="Choose Guitar Pro file"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleLoadGpFile(file);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => gpInputRef.current?.click()}
+                  className="flex items-center gap-1.5 rounded-lg bg-[#f5b942] px-3 py-1.5 text-xs font-semibold text-[#08090c] hover:bg-amber-300 cursor-pointer"
+                >
+                  <FileUp className="h-3.5 w-3.5" /> Load .gp3 / .gp4 / .gp5
+                </button>
+              </div>
+
+              {gpParsed && (
+                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#10b981]/35 bg-[#10b981]/10 px-3 py-2 text-xs">
+                  <span className="font-semibold text-[#10b981]">
+                    {gpParsed.title} ({gpParsed.version} · {gpParsed.tempo} BPM)
+                  </span>
+                  <label className="flex items-center gap-1.5 text-[#f4f4f6]">
+                    Track:
+                    <select
+                      value={gpTrackIdx}
+                      onChange={(e) => {
+                        const idx = Number(e.target.value);
+                        setGpTrackIdx(idx);
+                        stopEtude(true);
+                        setDoc(gpParsed.buildDocument(idx));
+                        setActiveEtudeId(null);
+                        setCurrentTime(0);
+                      }}
+                      className="rounded-md border border-white/[0.07] bg-[#08090c] px-2 py-1 text-xs text-[#f4f4f6] cursor-pointer"
+                    >
+                      {gpParsed.tracks.map((tr) => (
+                        <option key={tr.index} value={tr.index}>
+                          {tr.index + 1}. {tr.name} {tr.isPercussion ? '(Drums)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
+
+              <textarea
+                value={asciiTabInput}
+                onChange={(e) => setAsciiTabInput(e.target.value)}
+                rows={6}
+                placeholder={`Paste any 6-string ASCII TAB here:\nBm              A               G               Em\ne|--------------19--21b22~--19--|\nB|------19--22------------------|\nG|--9b11~-----------------------|\nD|------------------------------|\nA|------------------------------|\nE|------------------------------|`}
+                aria-label="Paste ASCII guitar TAB"
+                className="w-full rounded-lg border border-white/[0.07] bg-[#08090c] p-3 font-mono text-xs text-[#f4f4f6] placeholder:text-[#64748b] focus:border-[#f5b942]/50 focus:outline-none"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    value={importTitle}
+                    onChange={(e) => setImportTitle(e.target.value)}
+                    placeholder="Song Title (optional)"
+                    className="w-40 rounded-lg border border-white/[0.07] bg-[#08090c] px-2.5 py-1.5 text-xs text-[#f4f4f6] placeholder:text-[#64748b] focus:outline-none"
+                  />
+                  <label className="flex items-center gap-1.5 text-xs text-[#9ca3af]">
+                    BPM
+                    <input
+                      type="number"
+                      min={40}
+                      max={240}
+                      value={importBpm}
+                      onChange={(e) => setImportBpm(Math.max(40, Math.min(240, Number(e.target.value) || 120)))}
+                      className="w-16 rounded-lg border border-white/[0.07] bg-[#08090c] px-2 py-1.5 font-mono text-xs text-[#f4f4f6] tabular-nums focus:outline-none"
+                    />
+                  </label>
+                  <div className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-[#08090c] px-2 py-1 text-xs">
+                    <span className="text-[#9ca3af]">Sync Offset</span>
+                    <button
+                      type="button"
+                      onClick={() => setTabSyncOffsetSec((v) => Math.round((v - 0.25) * 100) / 100)}
+                      className="rounded px-1.5 py-0.5 font-mono text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                    >
+                      −0.25s
+                    </button>
+                    <span className="font-mono font-semibold text-[#f5b942] tabular-nums w-14 text-center">
+                      {tabSyncOffsetSec >= 0 ? `+${tabSyncOffsetSec.toFixed(2)}s` : `${tabSyncOffsetSec.toFixed(2)}s`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTabSyncOffsetSec((v) => Math.round((v + 0.25) * 100) / 100)}
+                      className="rounded px-1.5 py-0.5 font-mono text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                    >
+                      +0.25s
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleImportAsciiTab}
+                  disabled={!asciiTabInput.trim()}
+                  className="rounded-lg bg-[#10b981] px-4 py-1.5 text-xs font-semibold text-[#08090c] hover:bg-emerald-400 disabled:opacity-40 cursor-pointer"
+                >
+                  Parse ASCII TAB to Solo Cinema
+                </button>
+              </div>
+              {importError && (
+                <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  {importError}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Hidden shared local file input */}
           <input
-            ref={studyInputRef}
+            ref={localInputRef}
             type="file"
-            accept=".json,.fretstudy.json,application/json"
+            accept={ACCEPT_LOCAL}
             className="hidden"
-            aria-label="Import study pack"
+            aria-label="Choose local video or audio file"
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) void importPack(file);
+              if (file) void loadLocalFile(file);
               e.target.value = '';
             }}
           />
-          <button
-            type="button"
-            onClick={() => studyInputRef.current?.click()}
-            className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-1 text-[11px] text-[#f4f4f6] hover:bg-[#1e222e] cursor-pointer"
-          >
-            <FileUp className="h-3.5 w-3.5" /> Import Pack
-          </button>
-          {importError && <span className="text-[11px] text-rose-300">{importError}</span>}
-        </div>
-      )}
 
-      {/* Conditional Source Bar: YouTube URL */}
-      {sourceTab === 'youtube' && (
-        <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] p-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              value={ytInput}
-              onChange={(e) => setYtInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') loadYouTube();
-              }}
-              placeholder="Paste any YouTube URL (watch?v=..., youtu.be/..., shorts/...)…"
-              aria-label="YouTube URL"
-              className="flex-1 min-w-[240px] rounded-lg border border-white/[0.07] bg-[#08090c] px-3 py-2 text-xs text-[#f4f4f6] placeholder:text-[#64748b] focus:border-[#f5b942]/50 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={loadYouTube}
-              className="flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#171a23] px-3 py-2 text-xs font-semibold text-[#f4f4f6] hover:bg-[#1e222e] cursor-pointer"
-            >
-              <Link2 className="h-3.5 w-3.5 text-[#f5b942]" /> Embed Video
-            </button>
-            <button
-              type="button"
-              onClick={() => setSourceTab('import')}
-              className="flex items-center gap-1.5 rounded-lg bg-[#f5b942] px-3 py-2 text-xs font-semibold text-[#08090c] hover:bg-amber-300 cursor-pointer"
-            >
-              <Sparkles className="h-3.5 w-3.5" /> Paste ASCII TAB / .gp5
-            </button>
-            {liveButton}
-            {desktopYtDlp && (
+          {/* Collapsible Tools Row (view toggles, annotations, study pack) */}
+          {showToolsRow && (
+            <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] px-3.5 py-2.5 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={ytFetchingDesktop || decoding}
-                onClick={() => void fetchAndDecodeDesktopYoutube()}
-                className="flex items-center gap-1.5 rounded-lg border border-[#10b981]/45 bg-[#10b981]/15 px-3 py-2 text-xs font-semibold text-[#10b981] hover:bg-[#10b981]/25 disabled:opacity-40 cursor-pointer"
+                onClick={() => setShowRibbon((v) => !v)}
+                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] cursor-pointer ${
+                  showRibbon ? 'border-[#f5b942]/45 bg-[#f5b942]/10 text-[#f5b942]' : 'border-white/[0.07] text-[#9ca3af]'
+                }`}
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                {ytFetchingDesktop ? 'Fetching Audio…' : '1-Click Full Track Decode (Desktop)'}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setSourceTab('upload');
-                setMode('local');
-                localInputRef.current?.click();
-              }}
-              className="flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#171a23] px-3 py-2 text-xs text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
-            >
-              <Upload className="h-3.5 w-3.5" /> Drop .mp4 / .mp3 for Instant Decode
-            </button>
-          </div>
-
-          {offline && (
-            <div className="rounded-lg border border-[#f5b942]/30 bg-[#f5b942]/10 px-3 py-2 text-xs text-[#f5b942]">
-              You are offline. YouTube streaming requires internet access — use Upload Video / MP3 or Demo: Comfortably Numb.
-            </div>
-          )}
-          {ytError && (
-            <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-              {ytError}
-            </div>
-          )}
-          {ytVideoId && !ytError && (
-            <div className="text-xs text-[#9ca3af] space-y-1">
-              <div>
-                Video loaded (<span className="font-mono text-[#10b981]">{ytVideoId}</span>).{' '}
-                <strong className="text-[#f5b942]">For any song / full mix:</strong> pair this video with{' '}
-                <button
-                  type="button"
-                  onClick={() => setSourceTab('import')}
-                  className="underline text-[#f5b942] hover:text-amber-300 cursor-pointer"
-                >
-                  Paste ASCII TAB or Drop .gp3/.gp4/.gp5
-                </button>{' '}
-                for 100% exact notes, bends &amp; boxes synced to the real YouTube audio.
-              </div>
-              <div className="text-[#64748b]">
-                Playing your own guitar? Use <strong className="text-[#f4f4f6]">Clean Mic Note Capture</strong> (80–1350 Hz band-pass + drum/noise rejector + 3-frame lock).
-              </div>
-            </div>
-          )}
-          {liveError && (
-            <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-              {liveError}
-            </div>
-          )}
-          {liveListening && (
-            <div className="flex flex-wrap items-center gap-4 rounded-lg border border-[#10b981]/35 bg-[#10b981]/10 px-3 py-2 text-xs text-[#10b981]">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <span className="h-2 w-2 rounded-full bg-[#10b981] animate-pulse" /> Listening Live
-              </span>
-              <span className="font-mono tabular-nums">Note: {liveNoteName ?? '—'}</span>
-              <span className="font-mono tabular-nums">Chord: {liveChord ?? '—'}</span>
-              <span className="font-mono tabular-nums">Captured: {capturedNotes.length}</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Conditional Source Bar: Upload Local Video / MP3 */}
-      {sourceTab === 'upload' && (
-        <div
-          className={`rounded-[14px] border border-dashed p-4 transition ${
-            dragOver ? 'border-[#f5b942] bg-[#f5b942]/5' : 'border-white/[0.12] bg-[#101218]'
-          }`}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragOver(true);
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragOver(false);
-            const file = e.dataTransfer.files?.[0];
-            if (file) void loadLocalFile(file);
-          }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              {localKind === 'video' ? (
-                <Film className="h-5 w-5 text-[#f5b942] shrink-0" />
-              ) : (
-                <FileAudio className="h-5 w-5 text-[#10b981] shrink-0" />
-              )}
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-[#f4f4f6] truncate">
-                  {localFileName || 'Drop any guitar tutorial video or audio track (.mp4, .mp3, .wav, .m4a)'}
-                </div>
-                <div className="text-xs text-[#64748b] tabular-nums">
-                  {localFileName
-                    ? `${localKind === 'video' ? 'Video' : 'Audio'} · ${formatClock(localDuration)}${localDecoded ? ' · audio decoded' : ''}`
-                    : 'Runs 100% on-device — decodes notes, bends, vibrato, chords & coaching.'}
-                </div>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center rounded-lg border border-white/[0.07] bg-[#08090c] p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setDecodeMode('isolated-guitar')}
-                  className={`rounded-md px-2 py-1 font-medium cursor-pointer ${
-                    decodeMode === 'isolated-guitar'
-                      ? 'bg-[#171a23] text-[#f5b942] font-semibold'
-                      : 'text-[#9ca3af] hover:text-[#f4f4f6]'
-                  }`}
-                >
-                  Isolated Guitar / Tutorial
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDecodeMode('full-band-mix')}
-                  className={`rounded-md px-2 py-1 font-medium cursor-pointer ${
-                    decodeMode === 'full-band-mix'
-                      ? 'bg-[#171a23] text-[#10b981] font-semibold'
-                      : 'text-[#9ca3af] hover:text-[#f4f4f6]'
-                  }`}
-                >
-                  Full Band Mix (Chords &amp; Key)
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => localInputRef.current?.click()}
-                className="flex items-center gap-1.5 rounded-lg bg-[#f5b942] px-3 py-1.5 text-xs font-semibold text-[#08090c] hover:bg-amber-300 cursor-pointer"
-              >
-                <Upload className="h-3.5 w-3.5" /> Choose File
+                <Captions className="h-3.5 w-3.5" /> TAB Ribbon
               </button>
               <button
                 type="button"
-                onClick={() => void runDecode()}
-                disabled={!localDecoded || decoding}
-                className="flex items-center gap-1.5 rounded-lg border border-[#10b981]/45 bg-[#10b981]/15 px-3 py-1.5 text-xs font-semibold text-[#10b981] hover:bg-[#10b981]/25 disabled:opacity-40 cursor-pointer"
+                onClick={() => setShowFocus((v) => !v)}
+                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] cursor-pointer ${
+                  showFocus ? 'border-[#10b981]/45 bg-[#10b981]/10 text-[#10b981]' : 'border-white/[0.07] text-[#9ca3af]'
+                }`}
               >
-                <Sparkles className="h-3.5 w-3.5" />{' '}
-                {decodeMode === 'full-band-mix' ? 'Extract Chords & Key' : 'Decode Solo to TAB'}
+                <CircleDot className="h-3.5 w-3.5" /> Focus Box
               </button>
-            </div>
-          </div>
-
-          {decodeMode === 'full-band-mix' && (
-            <p className="mt-2 text-[11px] text-[#9ca3af]">
-              Full Band Mix extracts accurate Key, BPM &amp; Chord changes cleanly. Pair with{' '}
               <button
                 type="button"
-                onClick={() => setSourceTab('import')}
-                className="text-[#f5b942] underline cursor-pointer"
+                onClick={() => setShowFingers((v) => !v)}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] cursor-pointer ${
+                  showFingers ? 'border-[#f5b942]/45 bg-[#f5b942]/10 text-[#f5b942]' : 'border-white/[0.07] text-[#9ca3af]'
+                }`}
               >
-                Import TAB / .gp5
-              </button>{' '}
-              for 100% exact solo frets synced to the mix.
-            </p>
-          )}
-
-          {decoding && (
-            <div className="mt-3 space-y-1.5">
-              <div className="flex items-center justify-between font-mono text-xs text-[#f5b942] tabular-nums">
-                <span>Analyzing pitch contour, bends &amp; harmony…</span>
-                <span>{Math.round(decodeProgress * 100)}%</span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#08090c]">
-                <div
-                  className="h-full rounded-full bg-[#f5b942] transition-[width]"
-                  style={{ width: `${Math.max(2, decodeProgress * 100)}%` }}
-                />
-              </div>
+                Fingerings
+              </button>
               <button
                 type="button"
-                onClick={cancelDecode}
-                className="rounded-md border border-white/[0.07] px-2 py-1 text-[11px] text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                onClick={() => setShowHud((v) => !v)}
+                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] cursor-pointer ${
+                  showHud ? 'border-[#f5b942]/45 bg-[#f5b942]/10 text-[#f5b942]' : 'border-white/[0.07] text-[#9ca3af]'
+                }`}
               >
-                Cancel decode
+                {showHud ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />} Corner HUD
               </button>
-            </div>
-          )}
-          {decodeError && (
-            <div className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-              {decodeError}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Conditional Source Bar: Import ASCII TAB or Guitar Pro (.gp3/.gp4/.gp5) */}
-      {sourceTab === 'import' && (
-        <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-display text-sm font-bold text-[#f4f4f6]">
-                Import ASCII TAB or Guitar Pro (.gp3 / .gp4 / .gp5)
-              </h3>
-              <p className="text-xs text-[#64748b]">
-                Paste any text TAB or load a Guitar Pro file. Optionally pair it with any loaded YouTube URL or local MP4/MP3 using Sync Offset.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAnnotateMode((v) => {
+                    if (v) setSelectedCalloutId(null);
+                    return !v;
+                  });
+                }}
+                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] cursor-pointer ${
+                  annotateMode ? 'border-rose-400/50 bg-rose-500/10 text-rose-300' : 'border-white/[0.07] text-[#9ca3af]'
+                }`}
+              >
+                <MapPin className="h-3.5 w-3.5" /> Annotate Video
+              </button>
+              <span className="h-4 w-px bg-white/[0.07] mx-1 hidden sm:block" />
+              <button
+                type="button"
+                onClick={exportPack}
+                disabled={!doc}
+                className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-1 text-[11px] text-[#f4f4f6] hover:bg-[#1e222e] disabled:opacity-40 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" /> Export .fretstudy.json
+              </button>
               <input
-                ref={gpInputRef}
+                ref={studyInputRef}
                 type="file"
-                accept=".gp3,.gp4,.gp5"
+                accept=".json,.fretstudy.json,application/json"
                 className="hidden"
-                aria-label="Choose Guitar Pro file"
+                aria-label="Import study pack"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) void handleLoadGpFile(file);
+                  if (file) void importPack(file);
                   e.target.value = '';
                 }}
               />
               <button
                 type="button"
-                onClick={() => gpInputRef.current?.click()}
-                className="flex items-center gap-1.5 rounded-lg bg-[#f5b942] px-3 py-1.5 text-xs font-semibold text-[#08090c] hover:bg-amber-300 cursor-pointer"
+                onClick={() => studyInputRef.current?.click()}
+                className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-1 text-[11px] text-[#f4f4f6] hover:bg-[#1e222e] cursor-pointer"
               >
-                <FileUp className="h-3.5 w-3.5" /> Load .gp3 / .gp4 / .gp5
+                <FileUp className="h-3.5 w-3.5" /> Import Pack
               </button>
-            </div>
-          </div>
-
-          {gpParsed && (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#10b981]/35 bg-[#10b981]/10 px-3 py-2 text-xs">
-              <span className="font-semibold text-[#10b981]">
-                {gpParsed.title} ({gpParsed.version} · {gpParsed.tempo} BPM)
-              </span>
-              <label className="flex items-center gap-1.5 text-[#f4f4f6]">
-                Track:
-                <select
-                  value={gpTrackIdx}
-                  onChange={(e) => {
-                    const idx = Number(e.target.value);
-                    setGpTrackIdx(idx);
-                    stopEtude(true);
-                    setDoc(gpParsed.buildDocument(idx));
-                    setActiveEtudeId(null);
-                    setCurrentTime(0);
-                  }}
-                  className="rounded-md border border-white/[0.07] bg-[#08090c] px-2 py-1 text-xs text-[#f4f4f6] cursor-pointer"
-                >
-                  {gpParsed.tracks.map((tr) => (
-                    <option key={tr.index} value={tr.index}>
-                      {tr.index + 1}. {tr.name} {tr.isPercussion ? '(Drums)' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {importError && <span className="text-[11px] text-rose-300">{importError}</span>}
             </div>
           )}
 
-          <textarea
-            value={asciiTabInput}
-            onChange={(e) => setAsciiTabInput(e.target.value)}
-            rows={6}
-            placeholder={`Paste any 6-string ASCII TAB here:\nBm              A               G               Em\ne|--------------19--21b22~--19--|\nB|------19--22------------------|\nG|--9b11~-----------------------|\nD|------------------------------|\nA|------------------------------|\nE|------------------------------|`}
-            aria-label="Paste ASCII guitar TAB"
-            className="w-full rounded-lg border border-white/[0.07] bg-[#08090c] p-3 font-mono text-xs text-[#f4f4f6] placeholder:text-[#64748b] focus:border-[#f5b942]/50 focus:outline-none"
-          />
+          {/* ===================== ZONE 2B: 65 / 35 Hero Split ===================== */}
+          {(doc || liveListening || hasLoadedVideoOrYoutube) && (
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
+              {/* Left (65% -> 8 cols): Video stage, TAB ribbon, one transport */}
+              <div className="xl:col-span-8 space-y-3 min-w-0">
+                {/* Video stage */}
+                <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] overflow-hidden">
+                  <div className="relative w-full bg-black overflow-hidden" style={{ aspectRatio: '16 / 9', maxHeight: 400 }}>
+                    {mode === 'youtube' && ytVideoId && !offline && (
+                      <div className="absolute inset-0 [&>iframe]:h-full [&>iframe]:w-full [&>iframe]:border-0">
+                        <div ref={ytMountRef} className="absolute inset-0" />
+                        {!ytReady && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/70 text-xs text-[#9ca3af] pointer-events-none">
+                            Loading YouTube player…
+                          </div>
+                        )}
+                      </div>
+                    )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                value={importTitle}
-                onChange={(e) => setImportTitle(e.target.value)}
-                placeholder="Song Title (optional)"
-                className="w-44 rounded-lg border border-white/[0.07] bg-[#08090c] px-2.5 py-1.5 text-xs text-[#f4f4f6] placeholder:text-[#64748b] focus:outline-none"
-              />
-              <label className="flex items-center gap-1.5 text-xs text-[#9ca3af]">
-                BPM
-                <input
-                  type="number"
-                  min={40}
-                  max={240}
-                  value={importBpm}
-                  onChange={(e) => setImportBpm(Math.max(40, Math.min(240, Number(e.target.value) || 120)))}
-                  className="w-16 rounded-lg border border-white/[0.07] bg-[#08090c] px-2 py-1.5 font-mono text-xs text-[#f4f4f6] tabular-nums focus:outline-none"
-                />
-              </label>
-              <div className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-[#08090c] px-2 py-1 text-xs">
-                <span className="text-[#9ca3af]">Sync Offset</span>
-                <button
-                  type="button"
-                  onClick={() => setTabSyncOffsetSec((v) => Math.round((v - 0.25) * 100) / 100)}
-                  className="rounded px-1.5 py-0.5 font-mono text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
-                >
-                  −0.25s
-                </button>
-                <span className="font-mono font-semibold text-[#f5b942] tabular-nums w-14 text-center">
-                  {tabSyncOffsetSec >= 0 ? `+${tabSyncOffsetSec.toFixed(2)}s` : `${tabSyncOffsetSec.toFixed(2)}s`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setTabSyncOffsetSec((v) => Math.round((v + 0.25) * 100) / 100)}
-                  className="rounded px-1.5 py-0.5 font-mono text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
-                >
-                  +0.25s
-                </button>
-              </div>
-            </div>
+                    {mode === 'youtube' && !ytVideoId && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0c0e13] px-6 text-center">
+                        <Link2 className="h-7 w-7 text-[#f5b942]" />
+                        <div className="font-editorial text-lg text-[#f4f4f6]">Open the YouTube / Video tab</div>
+                        <div className="text-xs text-[#9ca3af]">Paste a YouTube link or drop a local video.
 
-            <button
-              type="button"
-              onClick={handleImportAsciiTab}
-              disabled={!asciiTabInput.trim()}
-              className="rounded-lg bg-[#10b981] px-4 py-1.5 text-xs font-semibold text-[#08090c] hover:bg-emerald-400 disabled:opacity-40 cursor-pointer"
-            >
-              Parse ASCII TAB to Solo Cinema
-            </button>
-          </div>
-          {importError && (
-            <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-              {importError}
-            </div>
-          )}
-        </div>
-      )}
+</div>
+                        <button
+                          type="button"
+                          onClick={() => setMainTab('video')}
+                          className="mt-1 rounded-lg bg-[#f5b942] px-3 py-1.5 text-xs font-semibold text-[#08090c] hover:bg-amber-300 cursor-pointer"
+                        >
+                          Choose source
+                        </button>
+                      </div>
+                    )}
 
-      {/* Hidden shared local file input */}
-      <input
-        ref={localInputRef}
-        type="file"
-        accept={ACCEPT_LOCAL}
-        className="hidden"
-        aria-label="Choose local video or audio file"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void loadLocalFile(file);
-          e.target.value = '';
-        }}
-      />
+                    {localUrl && (
+                      <video
+                        ref={mediaRef}
+                        src={localUrl}
+                        playsInline
+                        className={`absolute inset-0 h-full w-full bg-black object-contain ${
+                          mode !== 'youtube' && !isEtudeDoc && localKind === 'video' ? 'block' : 'hidden'
+                        }`}
+                        onLoadedMetadata={(e) => {
+                          const el = e.currentTarget;
+                          el.playbackRate = speedRef.current;
+                          const legacy = el as HTMLVideoElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean };
+                          legacy.preservesPitch = true;
+                          legacy.webkitPreservesPitch = true;
+                          if (Number.isFinite(el.duration)) setLocalDuration(el.duration);
+                          try {
+                            el.currentTime = Math.max(0, Math.min(currentTimeRef.current, el.duration || 0));
+                          } catch {
+                            // Ignore seek errors while loading.
+                          }
+                        }}
+                        onPlay={() => setMediaPlaying(true)}
+                        onPause={() => setMediaPlaying(false)}
+                        onEnded={(e) => {
+                          const { loopOn: on, loopA: a, loopB: b } = loopRef.current;
+                          if (on && a !== null && b !== null && b > a) {
+                            try {
+                              e.currentTarget.currentTime = a;
+                              void e.currentTarget.play();
+                            } catch {
+                              setMediaPlaying(false);
+                            }
+                          } else {
+                            setMediaPlaying(false);
+                          }
+                        }}
+                      />
+                    )}
 
-      {/* ================== HERO CENTERPIECE: FOCUS FRETBOARD ================== */}
-      {showFocus && (doc || liveListening) && (
-        <FocusFretboard
-          stringsMidi={focusStrings}
-          rootPc={focusRootPc}
-          scaleIntervals={focusScaleIntervals}
-          preferFlats={doc ? shouldUseFlats(doc.keyRootPc, doc.keyIsMinor) : undefined}
-          notes={sortedNotes}
-          activeNote={activeNote}
-          boxMin={boxRange.min}
-          boxMax={boxRange.max}
-          boxNumber={activePhrase?.box}
-          boxLabel={activePhrase?.boxLabel}
-          phraseLabel={activePhrase?.label}
-          phraseContour={activePhrase?.contour}
-          contourPoints={activePhrase?.contourPoints}
-          chordLabel={liveListening ? liveChord ?? activeNote?.chord : activePhrase?.chord ?? activeNote?.chord}
-          showFingers={showFingers}
-          isPlaying={isPlaying || liveListening}
-        />
-      )}
+                    {mode !== 'youtube' && !isEtudeDoc && localKind === 'audio' && localUrl && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0c0e13] px-6">
+                        <FileAudio className="h-8 w-8 text-[#10b981] mb-2" />
+                        <div className="font-editorial text-lg text-[#f4f4f6] text-center truncate max-w-full">{localFileName}</div>
+                        <div className="mt-1 font-mono text-xs text-[#64748b] tabular-nums">{formatClock(localDuration)}</div>
+                      </div>
+                    )}
 
-      {/* ================ 2-COLUMN BOTTOM STUDIO DECK (65% / 35%) ============== */}
-      {(doc || liveListening || hasLoadedVideoOrYoutube) && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-          {/* Left Column (65% -> 8 cols): Scrolling TAB Ribbon + Transport + Video Stage */}
-          <div className="xl:col-span-8 space-y-4">
-            {showRibbon && (sortedNotes.length > 0 || doc) && (
-              <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] overflow-hidden">
-                <ScrollingTabRibbon
-                  notes={sortedNotes}
-                  chords={liveListening ? [] : doc?.chords ?? []}
-                  stringsMidi={doc?.stringsMidi ?? stringsMidi}
-                  capo={doc?.capo ?? capo}
-                  currentTime={studyTime}
-                  durationSec={ribbonDuration}
-                  tuningLabel={doc?.tuningLabel ?? shortTuningLabel(selectedTuningId)}
-                  boxLabel={activePhrase?.boxLabel}
-                  title={liveListening ? 'Live Capture' : doc?.title}
-                  showFingers={showFingers}
-                  editable={!liveListening && !!doc && doc.notes.length > 0}
-                  onEditNote={handleEditNote}
-                  onSeek={(t) => seekTo(t + tabSyncOffsetSec)}
-                />
+                    {/* Demo / study stage when no video or audio is loaded */}
+                    {!hasLoadedVideoOrYoutube && (doc || liveListening) && (
+                      <div className="absolute inset-0 flex flex-col justify-between bg-gradient-to-br from-[#0c0e13] via-[#08090c] to-[#0e1016] px-4 sm:px-6 py-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="rounded-md border border-[#f5b942]/35 bg-[#f5b942]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#f5b942]">
+                            {liveListening ? 'Live mic capture' : activeEtudeId ? 'Study Player · Demo' : doc?.sourceKind === 'capture' ? 'Live capture' : 'Study Player'}
+                          </span>
+                          {doc && (
+                            <span className="font-mono text-[11px] text-[#9ca3af] tabular-nums">
+                              Bar {Math.min(doc.chords.length || 8, Math.floor(Math.max(0, hudChordBeat) / 4) + 1)} · {formatClock(currentTime)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-center">
+                          <div className="font-editorial italic text-2xl sm:text-3xl text-[#f4f4f6] truncate">
+                            {doc?.title ?? (liveListening ? 'Listening…' : 'Solo Cinema')}
+                          </div>
+                          <div className="mt-1 text-[11px] sm:text-xs text-[#9ca3af] truncate">{doc?.subtitle}</div>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                          {(doc?.chords ?? []).map((c, idx) => {
+                            const active = hudChord === c.chord && currentTime >= c.startSec - 0.05 && currentTime < c.endSec;
+                            return (
+                              <button
+                                key={`${c.chord}-${idx}-${c.startSec}`}
+                                type="button"
+                                onClick={() => seekTo(c.startSec + tabSyncOffsetSec)}
+                                className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold cursor-pointer transition ${
+                                  active
+                                    ? 'border-[#f5b942] bg-[#f5b942] text-[#08090c]'
+                                    : 'border-white/[0.07] bg-[#101218] text-[#9ca3af] hover:text-[#f4f4f6]'
+                                }`}
+                              >
+                                {c.chord}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
-                {/* Clean Studio Transport Bar */}
-                <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] bg-[#0c0e13] px-3.5 py-2.5">
+                    {/* Callout pins */}
+                    {callouts.length > 0 && (
+                      <div className="pointer-events-none absolute inset-0 z-30">
+                        {callouts.map((c) => {
+                          const inTime = currentTime >= c.startSec && currentTime <= c.endSec;
+                          if (!inTime && !annotateMode) return null;
+                          const selected = selectedCalloutId === c.id;
+                          return (
+                            <div
+                              key={c.id}
+                              className={`absolute ${annotateMode ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'}`}
+                              style={{ left: `${c.xPct}%`, top: `${c.yPct}%`, opacity: inTime ? 1 : 0.45 }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (annotateMode) setSelectedCalloutId(c.id);
+                              }}
+                            >
+                              <span className={`block h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f5b942] ${selected ? 'ring-2 ring-rose-400' : ''}`} />
+                              <div
+                                className={`mt-1 rounded-md border px-2 py-1 text-[11px] max-w-[200px] shadow-xl ${
+                                  selected
+                                    ? 'border-rose-400 bg-[#1a0c10]/95 text-rose-100'
+                                    : 'border-[#f5b942]/45 bg-[#08090c]/95 text-[#f4f4f6]'
+                                }`}
+                              >
+                                {c.text || 'Coaching note'}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {annotateMode && (
+                      <div
+                        className="absolute inset-0 z-20 cursor-crosshair bg-[#f5b942]/5"
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const xPct = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+                          const yPct = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100;
+                          addCalloutAt(xPct, yPct);
+                        }}
+                      />
+                    )}
+
+                    {showHud && (
+                      <div className="pointer-events-none absolute bottom-2 right-2 z-40 max-w-[65%] rounded-lg border border-white/[0.12] bg-[#08090c]/80 px-2.5 py-1.5 backdrop-blur-md">
+                        <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums">
+                          <span className="font-bold text-[#f5b942]">{hudChord}</span>
+                          {hudNextChord && hudNextChord !== hudChord && (
+                            <span className="text-[#9ca3af]">→ {hudNextChord}</span>
+                          )}
+                          <span className="text-[#64748b]">{formatClock(currentTime)}</span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-1 overflow-hidden">
+                          {hudNotes.map((n, idx) => (
+                            <span
+                              key={n.id}
+                              className={`rounded px-1 py-0.5 font-mono text-[10px] font-bold ${
+                                activeNote?.id === n.id
+                                  ? 'bg-[#f5b942] text-[#08090c]'
+                                  : 'bg-[#171a23] text-[#f4f4f6]'
+                              }`}
+                            >
+                              {formatTabToken(n, hudNotes[idx + 1] ?? null)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {showLessonHud && (
+                      <LessonOverlay
+                        getTime={overlayGetTime}
+                        durationSec={transportDuration}
+                        notes={sortedNotes}
+                        pitchTrace={lastAudit?.pitchTrace}
+                        stringsMidi={doc?.stringsMidi ?? stringsMidi}
+                        capo={doc?.capo ?? capo}
+                        preferFlats={doc ? shouldUseFlats(doc.keyRootPc, doc.keyIsMinor) : false}
+                        getVideoEl={overlayGetVideoEl}
+                        title={doc?.title}
+                        onClose={() => setShowLessonHud(false)}
+                      />
+                    )}
+                  </div>
+
+                  {selectedCalloutEditorOpen && activeCallout && (
+                    <div className="border-t border-white/[0.07] bg-[#0c0e13] px-3.5 py-2.5 flex flex-wrap items-end gap-2">
+                      <label className="flex-1 min-w-[160px] text-[11px] text-[#9ca3af]">
+                        Callout
+                        <input
+                          value={activeCallout.text}
+                          onChange={(e) => updateCallout(activeCallout.id, { text: e.target.value })}
+                          className="mt-1 w-full rounded-lg border border-white/[0.07] bg-[#08090c] px-2.5 py-1.5 text-xs text-[#f4f4f6] focus:outline-none"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => deleteCallout(activeCallout.id)}
+                        className="rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 cursor-pointer"
+                      >
+                        Delete pin
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* TAB ribbon */}
+                {showRibbon && (sortedNotes.length > 0 || doc) && (
+                  <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] overflow-hidden">
+                    <ScrollingTabRibbon
+                      notes={sortedNotes}
+                      chords={liveListening ? [] : doc?.chords ?? []}
+                      stringsMidi={doc?.stringsMidi ?? stringsMidi}
+                      capo={doc?.capo ?? capo}
+                      currentTime={studyTime}
+                      durationSec={ribbonDuration}
+                      tuningLabel={doc?.tuningLabel ?? shortTuningLabel(selectedTuningId)}
+                      boxLabel={activePhrase?.boxLabel}
+                      title={liveListening ? 'Live Capture' : doc?.title}
+                      showFingers={showFingers}
+                      editable={!liveListening && !!doc && doc.notes.length > 0}
+                      onEditNote={handleEditNote}
+                      onSeek={(t) => seekTo(t + tabSyncOffsetSec)}
+                    />
+                  </div>
+                )}
+
+                {/* One transport */}
+                <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] px-3 py-2.5 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={togglePlay}
@@ -2057,7 +2234,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                   </button>
 
                   <div className="flex items-center rounded-lg border border-white/[0.07] bg-[#171a23] p-0.5 font-mono text-[11px]">
-                    {SPEEDS.filter((s) => s !== 0.25).map((s) => (
+                    {([0.5, 0.75, 1] as const).map((s) => (
                       <button
                         key={s}
                         type="button"
@@ -2093,7 +2270,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                         loopOn ? 'bg-[#10b981]/20 text-[#10b981]' : 'text-[#9ca3af] hover:text-[#f4f4f6]'
                       }`}
                     >
-                      <Repeat className="h-3 w-3" /> Loop
+                      <Repeat className="h-3 w-3" /> A–B Loop
                     </button>
                     {(loopA !== null || loopB !== null) && (
                       <button
@@ -2109,6 +2286,29 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                         <X className="h-3 w-3" />
                       </button>
                     )}
+                  </div>
+
+                  <div className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-[#171a23] px-2 py-1 text-[11px]">
+                    <span className="text-[#9ca3af]">Sync</span>
+                    <button
+                      type="button"
+                      onClick={() => setTabSyncOffsetSec((v) => Math.round((v - 0.25) * 100) / 100)}
+                      className="rounded px-1.5 py-0.5 font-mono text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                      title="Sync Offset −0.25 s"
+                    >
+                      −
+                    </button>
+                    <span className="font-mono font-semibold text-[#f5b942] tabular-nums w-12 text-center">
+                      {tabSyncOffsetSec >= 0 ? `+${tabSyncOffsetSec.toFixed(2)}s` : `${tabSyncOffsetSec.toFixed(2)}s`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTabSyncOffsetSec((v) => Math.round((v + 0.25) * 100) / 100)}
+                      className="rounded px-1.5 py-0.5 font-mono text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                      title="Sync Offset +0.25 s"
+                    >
+                      +
+                    </button>
                   </div>
 
                   {hasLoadedVideoOrYoutube && doc && doc.notes.length > 0 && (
@@ -2127,7 +2327,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                           ? 'border-[#f5b942]/50 bg-[#f5b942]/15 text-[#f5b942]'
                           : 'border-white/[0.07] bg-[#171a23] text-[#9ca3af] hover:text-[#f4f4f6]'
                       }`}
-                      title="Internal synth is auto-muted while real video/MP3 audio plays. Toggle On to check TAB sync."
+                      title="Synth guide is Off by default while real media plays. Toggle On to check TAB sync."
                     >
                       Synth Guide: {synthGuideOn ? 'On' : 'Off'}
                     </button>
@@ -2139,14 +2339,40 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                       onClick={() => setShowLessonHud((v) => !v)}
                       className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer transition ${
                         showLessonHud
-                          ? 'border-[#facc15]/60 bg-[#facc15]/10 text-[#facc15]'
+                          ? 'border-white/60 bg-white/10 text-white'
                           : 'border-white/[0.07] bg-[#171a23] text-[#9ca3af] hover:text-[#f4f4f6]'
                       }`}
-                      title="Minimalist white & yellow visual lesson overlay: round fretboard lens, moving pitch line and bottom TAB strip"
+                      title="Lesson HUD: minimal white and single-yellow overlay with fretboard lens, pitch line and TAB strip"
                     >
                       Lesson HUD
                     </button>
                   )}
+
+                  {liveButton}
+
+                  {toneLoading && (
+                    <span
+                      role="status"
+                      className="flex items-center gap-1.5 rounded-full border border-[#f5b942]/35 bg-[#f5b942]/10 px-2.5 py-1 text-[11px] font-medium text-[#f5b942]"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#f5b942] animate-pulse" />
+                      Loading guitar tone…
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowToolsRow((v) => !v)}
+                    title="View toggles, Annotations & .fretstudy.json Pack"
+                    aria-label="Studio Tools"
+                    className={`flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] cursor-pointer transition ${
+                      showToolsRow || annotateMode
+                        ? 'border-[#f5b942]/50 bg-[#f5b942]/10 text-[#f5b942]'
+                        : 'border-white/[0.07] bg-[#171a23] text-[#9ca3af] hover:text-[#f4f4f6]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                  </button>
 
                   <div className="ml-auto flex items-center gap-2 font-mono text-[11px] tabular-nums">
                     <span className="text-[#f5b942] font-semibold">{formatClock(currentTime)}</span>
@@ -2167,242 +2393,120 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
                       step={0.01}
                       value={Math.min(currentTime, transportDuration || 0.1)}
                       onChange={(e) => seekTo(Number(e.target.value))}
-                      className="w-24 sm:w-32 accent-[#f5b942]"
+                      className="w-20 sm:w-28 accent-[#f5b942]"
                     />
                   </div>
                 </div>
-              </div>
-            )}
 
-            {/* Integrated Video Viewport (when YouTube or local media is loaded) */}
-            {hasLoadedVideoOrYoutube && (
-              <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] overflow-hidden">
-                <div className="relative w-full bg-black overflow-hidden" style={{ aspectRatio: '16 / 9', maxHeight: 460 }}>
-                  {mode === 'youtube' && ytVideoId && !offline && (
-                    <div className="absolute inset-0 [&>iframe]:h-full [&>iframe]:w-full [&>iframe]:border-0">
-                      <div ref={ytMountRef} className="absolute inset-0" />
-                      {!ytReady && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/70 text-xs text-[#9ca3af] pointer-events-none">
-                          Loading YouTube player…
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {localUrl && (
-                    <video
-                      ref={mediaRef}
-                      src={localUrl}
-                      playsInline
-                      className={`absolute inset-0 h-full w-full bg-black object-contain ${
-                        mode !== 'youtube' && !isEtudeDoc && localKind === 'video' ? 'block' : 'hidden'
-                      }`}
-                      onLoadedMetadata={(e) => {
-                        const el = e.currentTarget;
-                        el.playbackRate = speedRef.current;
-                        const legacy = el as HTMLVideoElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean };
-                        legacy.preservesPitch = true;
-                        legacy.webkitPreservesPitch = true;
-                        if (Number.isFinite(el.duration)) setLocalDuration(el.duration);
-                        try {
-                          el.currentTime = Math.max(0, Math.min(currentTimeRef.current, el.duration || 0));
-                        } catch {
-                          // Ignore seek errors while loading.
-                        }
-                      }}
-                      onPlay={() => setMediaPlaying(true)}
-                      onPause={() => setMediaPlaying(false)}
-                      onEnded={(e) => {
-                        const { loopOn: on, loopA: a, loopB: b } = loopRef.current;
-                        if (on && a !== null && b !== null && b > a) {
-                          try {
-                            e.currentTarget.currentTime = a;
-                            void e.currentTarget.play();
-                          } catch {
-                            setMediaPlaying(false);
-                          }
-                        } else {
-                          setMediaPlaying(false);
-                        }
-                      }}
-                    />
-                  )}
-
-                  {mode !== 'youtube' && !isEtudeDoc && localKind === 'audio' && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0c0e13] px-6">
-                      <FileAudio className="h-9 w-9 text-[#10b981] mb-2" />
-                      <div className="font-editorial text-xl text-[#f4f4f6] text-center truncate max-w-full">{localFileName}</div>
-                      <div className="mt-1 font-mono text-xs text-[#64748b] tabular-nums">{formatClock(localDuration)}</div>
-                    </div>
-                  )}
-
-                  {/* Callout pins */}
-                  {callouts.length > 0 && (
-                    <div className="pointer-events-none absolute inset-0 z-30">
-                      {callouts.map((c) => {
-                        const inTime = currentTime >= c.startSec && currentTime <= c.endSec;
-                        if (!inTime && !annotateMode) return null;
-                        const selected = selectedCalloutId === c.id;
-                        return (
-                          <div
-                            key={c.id}
-                            className={`absolute ${annotateMode ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'}`}
-                            style={{ left: `${c.xPct}%`, top: `${c.yPct}%`, opacity: inTime ? 1 : 0.45 }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (annotateMode) setSelectedCalloutId(c.id);
-                            }}
-                          >
-                            <span className={`block h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f5b942] ${selected ? 'ring-2 ring-rose-400' : ''}`} />
-                            <div
-                              className={`mt-1 rounded-md border px-2 py-1 text-[11px] max-w-[200px] shadow-xl ${
-                                selected
-                                  ? 'border-rose-400 bg-[#1a0c10]/95 text-rose-100'
-                                  : 'border-[#f5b942]/45 bg-[#08090c]/95 text-[#f4f4f6]'
-                              }`}
-                            >
-                              {c.text || 'Coaching note'}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {annotateMode && (
-                    <div
-                      className="absolute inset-0 z-20 cursor-crosshair bg-[#f5b942]/5"
-                      onClick={(e) => {
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        const xPct = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
-                        const yPct = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100;
-                        addCalloutAt(xPct, yPct);
-                      }}
-                    />
-                  )}
-
-                  {showHud && (
-                    <div className="pointer-events-none absolute bottom-2 right-2 z-40 max-w-[65%] rounded-lg border border-white/[0.12] bg-[#08090c]/80 px-2.5 py-1.5 backdrop-blur-md">
-                      <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums">
-                        <span className="font-bold text-[#f5b942]">{hudChord}</span>
-                        {hudNextChord && hudNextChord !== hudChord && (
-                          <span className="text-[#9ca3af]">→ {hudNextChord}</span>
-                        )}
-                        <span className="text-[#64748b]">{formatClock(currentTime)}</span>
-                      </div>
-                      <div className="mt-1 flex items-center gap-1 overflow-hidden">
-                        {hudNotes.map((n, idx) => (
-                          <span
-                            key={n.id}
-                            className={`rounded px-1 py-0.5 font-mono text-[10px] font-bold ${
-                              activeNote?.id === n.id
-                                ? 'bg-[#f5b942] text-[#08090c]'
-                                : 'bg-[#171a23] text-[#f4f4f6]'
-                            }`}
-                          >
-                            {formatTabToken(n, hudNotes[idx + 1] ?? null)}
+                {/* Live mic status + draggable gate threshold meter */}
+                {(liveListening || liveError) && (
+                  <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] px-3.5 py-2.5 space-y-2">
+                    {liveListening && (
+                      <>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#10b981]">
+                          <span className="flex items-center gap-1.5 font-semibold">
+                            <span className="h-2 w-2 rounded-full bg-[#10b981] animate-pulse" /> Listening (solo guitar on mic)
                           </span>
-                        ))}
+                          <span className="font-mono tabular-nums text-[#f4f4f6]">Note: {liveNoteName ?? '—'}</span>
+                          <span className="font-mono tabular-nums text-[#f4f4f6]">Chord: {liveChord ?? '—'}</span>
+                          <span className="font-mono tabular-nums text-[#9ca3af]">Logged: {capturedNotes.length}</span>
+                        </div>
+                        <MicGateMeter
+                          level={liveRms}
+                          gate={liveGate}
+                          onChangeGate={(next) => {
+                            liveGateRef.current = next;
+                            setLiveGate(next);
+                          }}
+                          maxLevel={0.2}
+                          minGate={0.02}
+                          maxGate={0.15}
+                          className="max-w-md"
+                        />
+                      </>
+                    )}
+                    {liveError && (
+                      <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                        {liveError}
                       </div>
-                    </div>
-                  )}
-
-                  {showLessonHud && (
-                    <LessonOverlay
-                      getTime={overlayGetTime}
-                      durationSec={transportDuration}
-                      notes={sortedNotes}
-                      pitchTrace={lastAudit?.pitchTrace}
-                      stringsMidi={doc?.stringsMidi ?? stringsMidi}
-                      capo={doc?.capo ?? capo}
-                      preferFlats={doc ? shouldUseFlats(doc.keyRootPc, doc.keyIsMinor) : false}
-                      getVideoEl={overlayGetVideoEl}
-                      title={doc?.title}
-                      onClose={() => setShowLessonHud(false)}
-                    />
-                  )}
-                </div>
-
-                {selectedCalloutEditorOpen && activeCallout && (
-                  <div className="border-t border-white/[0.07] bg-[#0c0e13] px-3.5 py-3 flex flex-wrap items-end gap-2">
-                    <label className="flex-1 min-w-[180px] text-[11px] text-[#9ca3af]">
-                      Callout
-                      <input
-                        value={activeCallout.text}
-                        onChange={(e) => updateCallout(activeCallout.id, { text: e.target.value })}
-                        className="mt-1 w-full rounded-lg border border-white/[0.07] bg-[#08090c] px-2.5 py-1.5 text-xs text-[#f4f4f6] focus:outline-none"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => deleteCallout(activeCallout.id)}
-                      className="rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 cursor-pointer"
-                    >
-                      Delete pin
-                    </button>
+                    )}
                   </div>
                 )}
+
+                <p className="text-[10px] text-[#64748b] leading-relaxed px-1">
+                  Clean Mic logs only a solo guitar on a microphone: 82–1350 Hz band-pass, 400 ms room calibration,
+                  4 stable frames (~80 ms) within ±30¢, notes held ≥120 ms. Claps, talk, breath, fans and drums are
+                  rejected. For full-band or YouTube tracks, import/paste TAB and align with Sync Offset &amp; BPM.
+                </p>
               </div>
-            )}
-          </div>
 
-          {/* Right Column (35% -> 4 cols): Editorial Coaching Card + Clean Studio Actions */}
-          <div className="xl:col-span-4 space-y-3">
-            {doc && (
-              <CoachingCard
-                doc={doc}
-                currentTime={studyTime}
-                activePhrase={activePhrase}
-                activeNote={activeNote}
-                nextChord={nextChordLabel}
-                onEditCoaching={handleEditCoaching}
-                defaultWarm={false}
-              />
-            )}
+              {/* Right (35% -> 4 cols): Editorial Coaching Card + actions */}
+              <div className="xl:col-span-4 space-y-3 min-w-0">
+                {doc && (
+                  <CoachingCard
+                    doc={doc}
+                    currentTime={studyTime}
+                    activePhrase={activePhrase}
+                    activeNote={activeNote}
+                    nextChord={nextChordLabel}
+                    onEditCoaching={handleEditCoaching}
+                    defaultWarm={false}
+                  />
+                )}
 
-            <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] p-3 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={sendTabToStudio}
-                disabled={!doc || doc.notes.length === 0}
-                className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-2 text-xs font-medium text-[#f4f4f6] hover:bg-[#1e222e] disabled:opacity-40 cursor-pointer"
-              >
-                <Send className="h-3.5 w-3.5 text-[#f5b942]" /> Send to TAB
-              </button>
-              <button
-                type="button"
-                onClick={sendChordsToJam}
-                disabled={!doc || doc.chords.length === 0}
-                className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-2 text-xs font-medium text-[#f4f4f6] hover:bg-[#1e222e] disabled:opacity-40 cursor-pointer"
-              >
-                <Send className="h-3.5 w-3.5 text-[#10b981]" /> Send to Jam
-              </button>
-              {onSendToSong && (
-                <button
-                  type="button"
-                  onClick={sendToSongMaker}
-                  disabled={!doc || doc.chords.length === 0}
-                  className="flex items-center justify-center gap-1 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-2 text-xs font-medium text-[#9ca3af] hover:text-[#f4f4f6] disabled:opacity-40 cursor-pointer"
-                >
-                  Song
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={exportPack}
-                disabled={!doc}
-                className="flex items-center justify-center gap-1 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-2 text-xs font-medium text-[#9ca3af] hover:text-[#f4f4f6] disabled:opacity-40 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" /> Export
-              </button>
+                <div className="rounded-[14px] border border-white/[0.07] bg-[#101218] p-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={sendTabToStudio}
+                    disabled={!doc || doc.notes.length === 0}
+                    className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-2 text-xs font-medium text-[#f4f4f6] hover:bg-[#1e222e] disabled:opacity-40 cursor-pointer"
+                  >
+                    <Send className="h-3.5 w-3.5 text-[#f5b942]" /> Send to TAB
+                  </button>
+                  <button
+                    type="button"
+                    onClick={sendChordsToJam}
+                    disabled={!doc || doc.chords.length === 0}
+                    className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-2 text-xs font-medium text-[#f4f4f6] hover:bg-[#1e222e] disabled:opacity-40 cursor-pointer"
+                  >
+                    <Send className="h-3.5 w-3.5 text-[#10b981]" /> Send to Jam
+                  </button>
+                  {onSendToSong && (
+                    <button
+                      type="button"
+                      onClick={sendToSongMaker}
+                      disabled={!doc || doc.chords.length === 0}
+                      className="flex items-center justify-center gap-1 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-2 text-xs font-medium text-[#9ca3af] hover:text-[#f4f4f6] disabled:opacity-40 cursor-pointer"
+                    >
+                      Song
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={exportPack}
+                    disabled={!doc}
+                    className="flex items-center justify-center gap-1 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-2 text-xs font-medium text-[#9ca3af] hover:text-[#f4f4f6] disabled:opacity-40 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Export
+                  </button>
+                  {onOpenSlowdowner && (
+                    <button
+                      type="button"
+                      onClick={onOpenSlowdowner}
+                      className="flex items-center justify-center gap-1 rounded-lg border border-white/[0.07] bg-[#171a23] px-2.5 py-2 text-xs font-medium text-[#9ca3af] hover:text-[#f5b942] cursor-pointer"
+                    >
+                      Slowdowner
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
-      </div>
 
       {coachVisited && (
-        <div className={workTab === 'coach' ? '' : 'hidden'}>
+        <div className={mainTab === 'coach' ? '' : 'hidden'}>
           <GuitarCoach
             stringsMidi={stringsMidi}
             capo={capo}

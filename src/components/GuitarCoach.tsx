@@ -13,7 +13,8 @@ import {
   Square,
 } from 'lucide-react';
 import { audioEngine } from '../engine/audioEngine';
-import { computeCalibratedGate } from '../engine/audioDsp';
+import { MIC_DSP, computeCalibratedGate, createGuitarMicAnalyser } from '../engine/audioDsp';
+import { MicGateMeter } from './MicGateMeter';
 import { shortTuningLabel } from '../engine/coaching';
 import type { StudyDocument, StudyNote } from '../engine/studyTypes';
 import {
@@ -188,10 +189,8 @@ export const GuitarCoach: React.FC<GuitarCoachProps> = ({
       const ctx = audioEngine.ensureContext();
       void ctx.resume?.();
       const source = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 2048;
-      analyser.smoothingTimeConstant = 0.2;
-      source.connect(analyser);
+      // Shared guitar-mic band-pass: highpass 82 Hz (Q 1.0) -> lowpass 1350 Hz (Q 0.8)
+      const { analyser } = createGuitarMicAnalyser(ctx, source, 2048, 0.2);
       micStreamRef.current = stream;
       micCtxRef.current = ctx;
       micCalRef.current = [];
@@ -202,6 +201,7 @@ export const GuitarCoach: React.FC<GuitarCoachProps> = ({
       setMicGate(null);
 
       const data = new Float32Array(analyser.fftSize);
+      let calibrated = false;
       const tick = () => {
         micRafRef.current = requestAnimationFrame(tick);
         analyser.getFloatTimeDomainData(data);
@@ -216,9 +216,10 @@ export const GuitarCoach: React.FC<GuitarCoachProps> = ({
         setMicLevel(Math.min(1, rms / 0.35));
         setMicClip(peak > 0.98);
         const since = (performance.now() - micStartRef.current) / 1000;
-        if (since < 0.35) {
+        if (since < MIC_DSP.calibrationMs / 1000) {
           micCalRef.current.push(rms);
-        } else if (since < 0.6) {
+        } else if (!calibrated) {
+          calibrated = true;
           const sorted = [...micCalRef.current].sort((a, b) => a - b);
           const floor = sorted[Math.floor(sorted.length / 2)] ?? 0;
           setMicFloor(floor);
@@ -683,15 +684,16 @@ export const GuitarCoach: React.FC<GuitarCoachProps> = ({
                   {micChecking ? 'Stop Mic Check' : 'Start Mic Check'}
                 </button>
               </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#171a23]">
-                <div
-                  className="h-full rounded-full transition-[width] duration-75"
-                  style={{
-                    width: `${Math.round(micLevel * 100)}%`,
-                    background: micClip ? '#f43f5e' : YELLOW,
-                  }}
-                />
-              </div>
+              <MicGateMeter
+                level={micLevel * 0.35}
+                gate={micGate ?? MIC_DSP.minGate}
+                onChangeGate={(next) => setMicGate(next)}
+                maxLevel={0.35}
+                minGate={0.02}
+                maxGate={0.2}
+                calibrating={micCalibrating}
+                disabled={!micChecking}
+              />
               <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#9ca3af] tabular-nums">
                 <span>
                   Noise floor:{' '}

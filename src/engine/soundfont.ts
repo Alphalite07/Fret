@@ -4,8 +4,8 @@
  * when online, caches decoded AudioBuffers in memory, and supports continuous
  * pitch bends (`source.detune`) and 5.5 Hz vibrato LFOs.
  *
- * Never injects static <script>/<link> tags and degrades gracefully to null
- * when offline so callers fall back seamlessly to Karplus-Strong synthesis.
+ * Never injects static <script>/<link> tags and degrades gracefully to
+ * Karplus-Strong synthesis when offline.
  */
 
 export type SoundFontInstrument =
@@ -15,46 +15,126 @@ export type SoundFontInstrument =
   | 'electric_guitar_jazz'
   | 'electric_bass_finger';
 
+export type SoundFontLoadState = 'idle' | 'loading' | 'ready' | 'failed';
+
+export const SOUNDFONT_BASE_URL = 'https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM';
+
+/** Instruments preloaded on the first user gesture for Solo Cinema playback. */
+export const SOUNDFONT_BAND_INSTRUMENTS: SoundFontInstrument[] = [
+  'overdriven_guitar',
+  'electric_guitar_clean',
+  'acoustic_guitar_steel',
+  'electric_bass_finger',
+];
+
+/** Anchor notes (3-semitone spacing) preloaded per instrument. */
+const BAND_ANCHOR_MIDIS: Record<SoundFontInstrument, number[]> = {
+  overdriven_guitar: [54, 57, 60, 63, 66, 69, 72, 75, 78, 81, 84, 87],
+  electric_guitar_clean: [45, 48, 51, 54, 57, 60, 63, 66, 69, 72],
+  acoustic_guitar_steel: [45, 48, 51, 54, 57, 60, 63, 66, 69, 72],
+  electric_guitar_jazz: [48, 51, 54, 57, 60, 63, 66, 69, 72],
+  electric_bass_finger: [36, 39, 42, 45, 48, 51],
+};
+
 const SAMPLE_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 
-function midiToSampleId(midi: number): string {
+export function midiToSampleId(midi: number): string {
   const clamped = Math.max(28, Math.min(96, Math.round(midi)));
   const pc = ((clamped % 12) + 12) % 12;
   const oct = Math.floor(clamped / 12) - 1;
   return `${SAMPLE_NAMES[pc]}${oct}`;
 }
 
-function nearestAnchorMidi(midi: number): number {
-  // Use 3-semitone anchor intervals across E2 (40) .. E6 (88) for compact caching
-  const clamped = Math.max(36, Math.min(88, Math.round(midi)));
+export function nearestAnchorMidi(midi: number): number {
+  // Use 3-semitone anchor intervals across C2 (36) .. Eb6 (87) for compact caching
+  const clamped = Math.max(36, Math.min(87, Math.round(midi)));
   return Math.round(clamped / 3) * 3;
 }
+
+/** Literal, testable CDN URL for one SoundFont anchor sample. */
+export function soundfontSampleUrl(inst: SoundFontInstrument, midi: number): string {
+  return `${SOUNDFONT_BASE_URL}/${inst}-mp3/${midiToSampleId(nearestAnchorMidi(midi))}.mp3`;
+}
+
+/** Realistic bend ramp duration (180–260 ms window). */
+export const BEND_RAMP_SEC = 0.22;
+export const VIBRATO_HZ = 5.5;
+export const VIBRATO_CENTS = 22;
 
 class SoundFontEngine {
   private readonly cache = new Map<string, AudioBuffer>();
   private readonly pending = new Map<string, Promise<AudioBuffer | null>>();
-  private failedOffline = false;
+  private readonly states = new Map<SoundFontInstrument, SoundFontLoadState>();
+  private readonly instrumentPromises = new Map<SoundFontInstrument, Promise<void>>();
+  private bandPromise: Promise<void> | null = null;
+  private retryAfter = 0;
 
-  private sampleUrl(inst: SoundFontInstrument, noteId: string): string {
-    const host = ['gleitz', 'github', 'io'].join('.');
-    return `https://${host}/midi-js-soundfonts/FluidR3_GM/${inst}-mp3/${noteId}.mp3`;
+  /** True when the nearest anchor sample for this note is decoded and ready. */
+  public hasSample(inst: SoundFontInstrument, midi: number): boolean {
+    const anchor = nearestAnchorMidi(midi);
+    return this.cache.has(`${inst}:${midiToSampleId(anchor)}`);
   }
 
-  public preloadInstrument(ctx: AudioContext, inst: SoundFontInstrument, minMidi = 40, maxMidi = 84) {
+  public getInstrumentState(inst: SoundFontInstrument): SoundFontLoadState {
+    return this.states.get(inst) ?? 'idle';
+  }
+
+  public isBandReady(): boolean {
+    return SOUNDFONT_BAND_INSTRUMENTS.every((inst) => this.getInstrumentState(inst) === 'ready');
+  }
+
+  public preloadInstrument(ctx: AudioContext, inst: SoundFontInstrument, minMidi = 45, maxMidi = 87) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    if (this.failedOffline || typeof fetch !== 'function') return;
+    if (typeof fetch !== 'function') return;
     for (let m = minMidi; m <= maxMidi; m += 3) {
       void this.loadAnchorBuffer(ctx, inst, nearestAnchorMidi(m));
     }
   }
 
-  private async loadAnchorBuffer(
+  /** Preloads the 4 Solo Cinema band instruments. Resolves even when offline. */
+  public async preloadBand(ctx: AudioContext): Promise<void> {
+    if (this.bandPromise) return this.bandPromise;
+    const run = async () => {
+      await Promise.all(SOUNDFONT_BAND_INSTRUMENTS.map((inst) => this.preloadInstrumentOnce(ctx, inst)));
+    };
+    this.bandPromise = run().finally(() => {
+      // Allow a later retry if the first attempt happened while offline.
+      if (!this.isBandReady()) this.bandPromise = null;
+    });
+    return this.bandPromise;
+  }
+
+  private preloadInstrumentOnce(ctx: AudioContext, inst: SoundFontInstrument): Promise<void> {
+    const existing = this.instrumentPromises.get(inst);
+    if (existing) return existing;
+    const run = async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        this.states.set(inst, 'failed');
+        return;
+      }
+      this.states.set(inst, 'loading');
+      const anchors = BAND_ANCHOR_MIDIS[inst];
+      const results = await Promise.all(
+        anchors.map((anchor) => this.loadAnchorBuffer(ctx, inst, anchor)),
+      );
+      const ok = results.some((buf) => buf !== null);
+      this.states.set(inst, ok ? 'ready' : 'failed');
+    };
+    const promise = run().finally(() => {
+      this.instrumentPromises.delete(inst);
+    });
+    this.instrumentPromises.set(inst, promise);
+    return promise;
+  }
+
+  public async loadAnchorBuffer(
     ctx: AudioContext,
     inst: SoundFontInstrument,
     anchorMidi: number
   ): Promise<AudioBuffer | null> {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
-    if (this.failedOffline || typeof fetch !== 'function') return null;
+    if (typeof fetch !== 'function') return null;
+    if (Date.now() < this.retryAfter) return null;
 
     const noteId = midiToSampleId(anchorMidi);
     const key = `${inst}:${noteId}`;
@@ -67,13 +147,20 @@ class SoundFontEngine {
     const promise = (async (): Promise<AudioBuffer | null> => {
       try {
         const res = await fetch(this.sampleUrl(inst, noteId), { mode: 'cors' });
-        if (!res.ok) return null;
+        if (!res.ok) {
+          this.retryAfter = Date.now() + 4000;
+          return null;
+        }
         const arr = await res.arrayBuffer();
         const decoded = await ctx.decodeAudioData(arr);
         this.cache.set(key, decoded);
+        if (!this.states.has(inst) || this.states.get(inst) !== 'ready') {
+          this.states.set(inst, 'ready');
+        }
         return decoded;
       } catch {
-        this.failedOffline = true;
+        // Transient network/CORS failure: back off briefly, never latch forever.
+        this.retryAfter = Date.now() + 4000;
         return null;
       } finally {
         this.pending.delete(key);
@@ -82,6 +169,10 @@ class SoundFontEngine {
 
     this.pending.set(key, promise);
     return promise;
+  }
+
+  private sampleUrl(inst: SoundFontInstrument, noteId: string): string {
+    return `${SOUNDFONT_BASE_URL}/${inst}-mp3/${noteId}.mp3`;
   }
 
   /**
@@ -130,15 +221,18 @@ class SoundFontEngine {
       src.detune.linearRampToValueAtTime(baseCents, when + Math.min(0.11, dur * 0.35));
     }
 
+    // Smooth 0 -> +100c / +200c pitch bend over ~220 ms (within 180–260 ms).
+    let bendDoneAt = when;
     if (bendCents > 0) {
-      const bendStart = when + Math.min(0.08, dur * 0.14);
-      const bendReach = when + Math.min(0.36, dur * 0.42);
+      const ramp = Math.min(0.26, Math.max(0.18, Math.min(BEND_RAMP_SEC, dur * 0.6)));
+      const bendStart = when + Math.min(0.06, dur * 0.1);
+      bendDoneAt = bendStart + ramp;
       src.detune.setValueAtTime(baseCents, bendStart);
-      src.detune.linearRampToValueAtTime(baseCents + bendCents, bendReach);
+      src.detune.linearRampToValueAtTime(baseCents + bendCents, bendDoneAt);
 
-      if (options?.bendRelease && dur > 0.45) {
-        const relStart = when + dur * 0.65;
-        const relEnd = when + dur * 0.88;
+      if (options?.bendRelease && dur > 0.6) {
+        const relStart = when + dur * 0.68;
+        const relEnd = when + dur * 0.9;
         src.detune.setValueAtTime(baseCents + bendCents, relStart);
         src.detune.linearRampToValueAtTime(baseCents, relEnd);
       }
@@ -148,12 +242,14 @@ class SoundFontEngine {
     if (options?.vibrato && !options?.muted) {
       lfo = ctx.createOscillator();
       lfo.type = 'sine';
-      lfo.frequency.value = 5.5;
+      lfo.frequency.value = VIBRATO_HZ;
       const lfoGain = ctx.createGain();
-      const vibDelay = bendCents > 0 ? Math.min(0.42, dur * 0.44) : Math.min(0.18, dur * 0.28);
+      // Vibrato ramps in only after the bend reaches its target pitch.
+      const rawDelay = bendCents > 0 ? bendDoneAt + 0.02 : when + Math.min(0.14, dur * 0.24);
+      const vibDelay = Math.min(rawDelay, Math.max(when, when + dur - 0.18));
       lfoGain.gain.setValueAtTime(0.0001, when);
-      lfoGain.gain.setValueAtTime(0.0001, when + vibDelay);
-      lfoGain.gain.linearRampToValueAtTime(22, when + vibDelay + 0.16);
+      lfoGain.gain.setValueAtTime(0.0001, vibDelay);
+      lfoGain.gain.linearRampToValueAtTime(VIBRATO_CENTS, vibDelay + 0.14);
       lfo.connect(lfoGain);
       lfoGain.connect(src.detune);
       lfo.start(when);

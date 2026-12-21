@@ -425,7 +425,23 @@ import {
   soundingRootForShape,
   stringLabel,
 } from '../src/engine/coaching.ts';
-import { STUDY_ETUDES, getStudyEtude } from '../src/engine/studyEtudes.ts';
+import { readFileSync } from 'node:fs';
+import {
+  beatToPlaybackSec,
+  buildEtudePlaybackPlan,
+  STUDY_ETUDES,
+  getStudyEtude,
+} from '../src/engine/studyEtudes.ts';
+import { MIC_DSP } from '../src/engine/audioDsp.ts';
+import {
+  BEND_RAMP_SEC,
+  SOUNDFONT_BAND_INSTRUMENTS,
+  SOUNDFONT_BASE_URL,
+  VIBRATO_CENTS,
+  VIBRATO_HZ,
+  soundfontEngine,
+  soundfontSampleUrl,
+} from '../src/engine/soundfont.ts';
 
 /** Synthesizes a guitar-like mono melody with cumulative-phase bends/vibrato. */
 function synthGuitarMelody() {
@@ -793,20 +809,48 @@ test('tightened videoTabDecoder rejects pure noise buffers cleanly', async () =>
   assert.equal(doc.notes.length, 0);
 });
 
-// --- 17. Spectral Flatness Drum/Noise Rejector, Calibrated Gate & 3-Frame Lock ---
+// --- 17. Strict Mic DSP: Calibrated Gate, Flatness, 4-Frame Lock & 120 ms Duration ---
 {
-  // Calibrated gate must be at least 0.028 or roomRms * 3.8
-  assert.equal(computeCalibratedGate(0.004), 0.028);
-  assert.ok(Math.abs(computeCalibratedGate(0.015) - 0.057) < 1e-6);
+  // Calibrated gate must be at least 0.035 or roomRms * 4.2
+  assert.equal(computeCalibratedGate(0.004), 0.035);
+  assert.equal(computeCalibratedGate(0), 0.035);
+  assert.ok(Math.abs(computeCalibratedGate(0.015) - 0.063) < 1e-6);
+  assert.ok(Math.abs(computeCalibratedGate(0.02) - 0.084) < 1e-6);
+  assert.equal(MIC_DSP.highpassHz, 82);
+  assert.equal(MIC_DSP.highpassQ, 1.0);
+  assert.equal(MIC_DSP.lowpassHz, 1350);
+  assert.equal(MIC_DSP.lowpassQ, 0.8);
+  assert.equal(MIC_DSP.calibrationMs, 400);
+  assert.equal(MIC_DSP.minGate, 0.035);
+  assert.equal(MIC_DSP.gateMultiplier, 4.2);
+  assert.equal(MIC_DSP.maxSpectralFlatness, 0.24);
+  assert.equal(MIC_DSP.minClarity, 0.91);
+  assert.equal(MIC_DSP.stableFrames, 4);
+  assert.equal(MIC_DSP.stableCents, 30);
+  assert.equal(MIC_DSP.minNoteDurationMs, 120);
 
-  // Broadband white noise / drum spectrum has high spectral flatness (> 0.28)
+  // Broadband white noise / drum / clap spectrum has high spectral flatness (> 0.24)
   const broadbandNoiseBins = new Uint8Array(64).fill(95);
   for (let i = 0; i < broadbandNoiseBins.length; i += 3) broadbandNoiseBins[i] = 110;
   const noiseFlatness = computeSpectralFlatness(broadbandNoiseBins, 0, broadbandNoiseBins.length);
-  assert.ok(noiseFlatness > 0.28, `expected broadband flatness > 0.28, got ${noiseFlatness}`);
+  assert.ok(noiseFlatness > 0.24, `expected broadband flatness > 0.24, got ${noiseFlatness}`);
   assert.equal(
-    isTonalGuitarFrame({ rms: 0.12, minRms: 0.028, clarity: 0.94, spectralFlatness: noiseFlatness }),
+    isTonalGuitarFrame({ rms: 0.12, minRms: 0.035, clarity: 0.96, spectralFlatness: noiseFlatness }),
     false
+  );
+  // Borderline flatness (0.24..0.28) is rejected by the strict gate.
+  assert.equal(
+    isTonalGuitarFrame({ rms: 0.12, minRms: 0.035, clarity: 0.96, spectralFlatness: 0.26 }),
+    false
+  );
+  // Clarity below 0.91 (talk, breath, fan hum) is rejected even when tonal.
+  assert.equal(
+    isTonalGuitarFrame({ rms: 0.12, minRms: 0.035, clarity: 0.9, spectralFlatness: 0.05 }),
+    false
+  );
+  assert.equal(
+    isTonalGuitarFrame({ rms: 0.12, minRms: 0.035, clarity: 0.911, spectralFlatness: 0.239 }),
+    true
   );
 
   // Low-level room hum below calibrated gate is rejected
@@ -815,31 +859,46 @@ test('tightened videoTabDecoder rejects pure noise buffers cleanly', async () =>
   tonalBins[20] = 150;
   tonalBins[30] = 90;
   const tonalFlatness = computeSpectralFlatness(tonalBins, 0, tonalBins.length);
-  assert.ok(tonalFlatness <= 0.28, `expected tonal flatness <= 0.28, got ${tonalFlatness}`);
+  assert.ok(tonalFlatness <= 0.24, `expected tonal flatness <= 0.24, got ${tonalFlatness}`);
   assert.equal(
-    isTonalGuitarFrame({ rms: 0.015, minRms: 0.028, clarity: 0.96, spectralFlatness: tonalFlatness }),
+    isTonalGuitarFrame({ rms: 0.02, minRms: 0.035, clarity: 0.96, spectralFlatness: tonalFlatness }),
     false
   );
-
-  // Tonal guitar signal with clarity >= 0.90 and rms >= gate passes
+  // Tonal guitar signal with clarity >= 0.91 and rms >= gate passes
   assert.equal(
-    isTonalGuitarFrame({ rms: 0.09, minRms: 0.028, clarity: 0.93, spectralFlatness: tonalFlatness }),
+    isTonalGuitarFrame({ rms: 0.09, minRms: 0.035, clarity: 0.93, spectralFlatness: tonalFlatness }),
     true
   );
 
-  // ThreeFrameNoteLock rejects stray drum/noise spikes and locks only after 3 frames within +/-35c
+  // Strict lock: 4 consecutive stable frames within +/-30 cents.
   const lock = new ThreeFrameNoteLock();
   assert.equal(lock.push(64.1, 10), null); // frame 1
   assert.equal(lock.push(67.0, 0), null);  // sudden jump resets
   assert.equal(lock.push(64.1, 10), null); // frame 1
   assert.equal(lock.push(64.2, 20), null); // frame 2
-  assert.equal(lock.push(64.1, 40), null); // >35c resets
+  assert.equal(lock.push(64.1, 40), null); // >30c resets
   assert.equal(lock.push(64.1, 10), null); // frame 1
   assert.equal(lock.push(64.1, 12), null); // frame 2
-  assert.equal(lock.push(64.05, 5), 64);   // frame 3 locks cleanly
+  assert.equal(lock.push(64.05, 5), null); // frame 3 — not yet locked
+  assert.equal(lock.push(64.1, 18), 64);   // frame 4 locks cleanly
+
+  // Minimum note duration: 120 ms held before a note may be logged.
+  const timed = new ThreeFrameNoteLock();
+  assert.equal(timed.push(64.1, 5, 0), null);
+  assert.equal(timed.push(64.1, 5, 25), null);
+  assert.equal(timed.push(64.1, 5, 50), null);
+  assert.equal(timed.push(64.1, 5, 75), null);  // 4 frames but only 75 ms held
+  assert.equal(timed.push(64.1, 5, 100), null); // still < 120 ms
+  assert.equal(timed.push(64.1, 5, 125), 64);   // >= 120 ms -> lock
+  // A clap/drum burst with unstable pitch never logs a note.
+  const clap = new ThreeFrameNoteLock();
+  assert.equal(clap.push(64.0, 80, 0), null);
+  assert.equal(clap.push(64.0, -75, 25), null);
+  assert.equal(clap.push(64.0, 85, 50), null);
+  assert.equal(clap.push(64.0, -90, 75), null);
 }
 
-// --- 18. Comfortably Numb Strict Beat-Grid Alignment ---
+// --- 18. Comfortably Numb Strict Beat-Grid Alignment & Beat-Locked Plan ---
 {
   const cn = getStudyEtude('etude-comfortably-numb');
   assert.equal(cn.bpm, 127);
@@ -859,10 +918,115 @@ test('tightened videoTabDecoder rejects pure noise buffers cleanly', async () =>
       `${n.id} endSec not on beat grid`
     );
   }
+  // 8 bars: Bm | Bm | A | A | G | Em | Bm | Bm
   assert.deepEqual(
     cn.chords.map((c) => c.chord),
-    ['Bm', 'A', 'G', 'Em', 'Bm']
+    ['Bm', 'Bm', 'A', 'A', 'G', 'Em', 'Bm', 'Bm']
   );
+  assert.equal(cn.chords.length, 8);
+  for (const c of cn.chords) {
+    assert.ok(Math.abs(c.endSec - c.startSec - 4 * beatSec) < 1e-6, `${c.chord} lasts exactly one bar`);
+  }
+
+  // Landmark bends and pull-offs: G 9b11, B 10b12, e 21b22, e 21b22~, 9p7, 10p7
+  assert.ok(cn.notes.some((n) => n.stringIndex === 3 && n.fret === 9 && n.bend === 2), 'G 9b11');
+  assert.ok(cn.notes.some((n) => n.stringIndex === 4 && n.fret === 10 && n.bend === 2), 'B 10b12');
+  assert.ok(cn.notes.some((n) => n.stringIndex === 5 && n.fret === 21 && n.bend === 1 && !n.vibrato), 'e 21b22');
+  assert.ok(cn.notes.some((n) => n.stringIndex === 5 && n.fret === 21 && n.bend === 1 && n.vibrato), 'e 21b22~');
+  assert.ok(cn.notes.some((n) => n.stringIndex === 3 && n.fret === 7 && n.legato === 'p'), '9p7 pull-off');
+  assert.ok(cn.notes.some((n) => n.stringIndex === 4 && n.fret === 7 && n.legato === 'p'), '10p7 pull-off');
+
+  const plan = buildEtudePlaybackPlan(cn);
+  assert.equal(plan.bpm, 127);
+  assert.equal(plan.totalBeats, 32);
+  assert.equal(plan.bars, 8);
+  assert.ok(Math.abs(plan.durationSec - 32 * beatSec) < 1e-6);
+  assert.equal(plan.chords.length, 8);
+  assert.equal(plan.lead.length, cn.notes.length);
+  // Every event sits on the sixteenth grid.
+  for (const ev of plan.lead) {
+    assert.ok(Math.abs(ev.startBeat * 4 - Math.round(ev.startBeat * 4)) < 1e-6, `lead off grid ${ev.noteId}`);
+    assert.ok(Math.abs(ev.endBeat * 4 - Math.round(ev.endBeat * 4)) < 1e-6, `lead end off grid ${ev.noteId}`);
+  }
+  for (const ev of [...plan.bass, ...plan.drums]) {
+    assert.ok(Math.abs(ev.beat * 4 - Math.round(ev.beat * 4)) < 1e-6, `off-grid beat ${ev.beat}`);
+  }
+  for (const ev of plan.chords) {
+    assert.ok(Math.abs(ev.startBeat * 4 - Math.round(ev.startBeat * 4)) < 1e-6, `chord off grid ${ev.chord}`);
+    assert.ok(Math.abs(ev.endBeat * 4 - Math.round(ev.endBeat * 4)) < 1e-6, `chord end off grid ${ev.chord}`);
+  }
+  // One chord per bar, rock kick/snare/hat and bass all on the same grid.
+  for (let bar = 0; bar < 8; bar++) {
+    assert.equal(plan.chords[bar].startBeat, bar * 4);
+    const barDrums = plan.drums.filter((d) => d.beat >= bar * 4 && d.beat < bar * 4 + 4);
+    assert.equal(barDrums.filter((d) => d.type === 'kick').length, 3, `bar ${bar + 1} kick`);
+    assert.equal(barDrums.filter((d) => d.type === 'snare').length, 2, `bar ${bar + 1} snare`);
+    assert.equal(barDrums.filter((d) => d.type === 'hat').length, 8, `bar ${bar + 1} hat`);
+    assert.equal(plan.bass.filter((b) => b.beat >= bar * 4 && b.beat < bar * 4 + 4).length, 2, `bar ${bar + 1} bass`);
+  }
+  // Snare backbeats land on beats 2 and 4 of each bar.
+  assert.ok(plan.drums.every((d) => d.type !== 'snare' || d.beat % 4 === 1 || d.beat % 4 === 3));
+  // Bar 1 downbeat: kick, bass and first chord start together.
+  assert.ok(plan.drums.some((d) => d.beat === 0 && d.type === 'kick'));
+  assert.ok(plan.bass.some((b) => b.beat === 0));
+  assert.equal(plan.chords[0].startBeat, 0);
+  // Event times equal beat * 60 / bpm (one master clock).
+  for (const d of plan.drums) assert.ok(Math.abs(d.startSec - d.beat * beatSec) < 1e-9);
+  for (const l of plan.lead) assert.ok(Math.abs(l.startSec - l.startBeat * beatSec) < 1e-9);
+  for (const b of plan.bass) assert.ok(Math.abs(b.startSec - b.beat * beatSec) < 1e-9);
+  // Speed rescales the whole clock with zero drift (0.5x = exactly 2x time).
+  assert.ok(Math.abs(beatToPlaybackSec(8, 127, 0.5) - 2 * beatToPlaybackSec(8, 127, 1)) < 1e-9);
+  assert.ok(Math.abs(beatToPlaybackSec(8, 127, 0.75) - beatToPlaybackSec(8, 127, 1) / 0.75) < 1e-9);
+  // Playhead formula from the spec: beat = (elapsedSec * speed) * (bpm / 60).
+  const elapsed = 3.2;
+  const speed = 0.75;
+  assert.ok(Math.abs(elapsed * speed * (127 / 60) - (elapsed * speed) / beatSec) < 1e-9);
+}
+
+// --- 18b. SoundFont URLs, Band Preload List & Clean Offline Fallback ---
+{
+  assert.equal(SOUNDFONT_BASE_URL, 'https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM');
+  assert.deepEqual(SOUNDFONT_BAND_INSTRUMENTS, [
+    'overdriven_guitar',
+    'electric_guitar_clean',
+    'acoustic_guitar_steel',
+    'electric_bass_finger',
+  ]);
+  // Anchors snap to 3-semitone steps (C, Eb, Gb, A) and use flat note names.
+  assert.equal(soundfontSampleUrl('overdriven_guitar', 64), 'https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/overdriven_guitar-mp3/Eb4.mp3');
+  assert.equal(soundfontSampleUrl('overdriven_guitar', 86), 'https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/overdriven_guitar-mp3/Eb6.mp3');
+  assert.equal(soundfontSampleUrl('electric_guitar_clean', 60), 'https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/electric_guitar_clean-mp3/C4.mp3');
+  assert.equal(soundfontSampleUrl('acoustic_guitar_steel', 45), 'https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/acoustic_guitar_steel-mp3/A2.mp3');
+  assert.equal(soundfontSampleUrl('electric_bass_finger', 36), 'https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/electric_bass_finger-mp3/C2.mp3');
+  // No sample is ready before loading; the engine never hard-latches offline.
+  assert.equal(soundfontEngine.hasSample('overdriven_guitar', 64), false);
+  assert.equal(soundfontEngine.isBandReady(), false);
+  assert.equal(soundfontEngine.getInstrumentState('overdriven_guitar'), 'idle');
+  // Realistic bend/vibrato constants from the spec.
+  assert.ok(BEND_RAMP_SEC >= 0.18 && BEND_RAMP_SEC <= 0.26);
+  assert.equal(VIBRATO_HZ, 5.5);
+  assert.equal(VIBRATO_CENTS, 22);
+
+  // audioEngine.ts uses zero harsh waveshaper distortion and zero sawtooth oscillators.
+  const engineSrc = readFileSync(new URL('../src/engine/audioEngine.ts', import.meta.url), 'utf8');
+  assert.equal(engineSrc.includes('createWaveShaper'), false, 'no WaveShaper in audioEngine.ts');
+  assert.equal(engineSrc.includes('WaveShaper'), false, 'no WaveShaper references');
+  assert.equal(engineSrc.includes('sawtooth'), false, 'no sawtooth oscillators in audioEngine.ts');
+  assert.ok(engineSrc.includes('warmupBandSamples'), 'awaitable band warmup exists');
+  // Solo Cinema wiring: one plan drives all instruments and shows the loading pill.
+  const cinemaSrc = readFileSync(new URL('../src/components/SoloCinema.tsx', import.meta.url), 'utf8');
+  assert.ok(cinemaSrc.includes('buildEtudePlaybackPlan(current)'), 'master-clock plan used for playback');
+  assert.ok(cinemaSrc.includes('Loading guitar tone…'), 'loading pill present');
+  assert.ok(cinemaSrc.includes('createGuitarMicAnalyser'), 'shared strict mic chain used');
+  assert.ok(cinemaSrc.includes('MIC_DSP.minNoteDurationMs'), 'min note duration enforced');
+  assert.equal(cinemaSrc.includes('workTab'), false, 'old cluttered workspace toggle removed');
+
+  // Every mic entry point uses the shared band-pass helper (82 Hz Q1.0 -> 1350 Hz Q0.8).
+  for (const file of ['LiveAudioLab.tsx', 'GuitarCoach.tsx']) {
+    const src = readFileSync(new URL(`../src/components/${file}`, import.meta.url), 'utf8');
+    assert.ok(src.includes('createGuitarMicAnalyser'), `${file} uses shared mic chain`);
+    assert.ok(src.includes('MicGateMeter'), `${file} shows draggable gate meter`);
+  }
 }
 // --- 19. Real DSP Technique Audit Engine (flat bend, rush, buzz, fixes, plan) ---
 import {

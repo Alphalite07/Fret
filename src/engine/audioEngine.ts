@@ -6,7 +6,7 @@ import {
   scheduleKarplusPluck,
   type KarplusToneId,
 } from './karplusStrong';
-import { soundfontEngine } from './soundfont';
+import { soundfontEngine, type SoundFontInstrument } from './soundfont';
 
 export interface DrumGroove {
   id: string;
@@ -142,7 +142,6 @@ class GuitarAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private guitarBus: GainNode | null = null;
-  private fxDriveNode: WaveShaperNode | null = null;
   private fxChorusWet: GainNode | null = null;
   private fxDelayNode: DelayNode | null = null;
   private fxDelayWet: GainNode | null = null;
@@ -169,6 +168,7 @@ class GuitarAudioEngine {
     reverbMix: 0.18,
   };
   private droneNodes: { oscs: OscillatorNode[]; gain: GainNode } | null = null;
+  private bandWarmup: Promise<void> | null = null;
 
   public ensureContext(): AudioContext {
     if (!this.ctx) {
@@ -189,10 +189,6 @@ class GuitarAudioEngine {
       // Build Guitar Pedalboard FX Bus
       this.guitarBus = this.ctx.createGain();
       this.guitarBus.gain.value = 1.0;
-
-      this.fxDriveNode = this.ctx.createWaveShaper();
-      this.fxDriveNode.curve = this.makeDriveCurve(0);
-      this.fxDriveNode.oversample = '2x';
 
       // Chorus LFO -> modulated delay
       const chorusDelay = this.ctx.createDelay();
@@ -223,20 +219,18 @@ class GuitarAudioEngine {
       this.fxReverbWet = this.ctx.createGain();
       this.fxReverbWet.gain.value = this.pedalFX.reverbMix * 0.55;
 
-      // Routing
-      this.guitarBus.connect(this.fxDriveNode);
-      // Dry path
-      this.fxDriveNode.connect(this.masterGain);
+      // Routing (clean dry path, no harsh waveshaper distortion)
+      this.guitarBus.connect(this.masterGain);
       // Chorus path
-      this.fxDriveNode.connect(chorusDelay);
+      this.guitarBus.connect(chorusDelay);
       chorusDelay.connect(this.fxChorusWet);
       this.fxChorusWet.connect(this.masterGain);
       // Delay path
-      this.fxDriveNode.connect(this.fxDelayNode);
+      this.guitarBus.connect(this.fxDelayNode);
       this.fxDelayNode.connect(this.fxDelayWet);
       this.fxDelayWet.connect(this.masterGain);
       // Reverb path
-      this.fxDriveNode.connect(convolver);
+      this.guitarBus.connect(convolver);
       convolver.connect(this.fxReverbWet);
       this.fxReverbWet.connect(this.masterGain);
     }
@@ -268,9 +262,6 @@ class GuitarAudioEngine {
     this.pedalFX = { ...this.pedalFX, ...next };
     const ctx = this.ensureContext();
     const t = ctx.currentTime;
-    if (this.fxDriveNode) {
-      this.fxDriveNode.curve = this.makeDriveCurve(this.pedalFX.drive * 48);
-    }
     if (this.fxChorusWet) {
       this.fxChorusWet.gain.setTargetAtTime(this.pedalFX.chorus * 0.45, t, 0.02);
     }
@@ -406,14 +397,16 @@ class GuitarAudioEngine {
     this.bassVoice = voice;
   }
 
-  private makeDriveCurve(amount: number): Float32Array<ArrayBuffer> {
-    const samples = 256;
-    const curve = new Float32Array(new ArrayBuffer(samples * 4));
-    for (let i = 0; i < samples; i++) {
-      const x = (i * 2) / samples - 1;
-      curve[i] = ((3 + amount) * x * 20 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
+  /**
+   * Preloads the 4 recorded SoundFont band instruments (lead, clean guitar,
+   * acoustic guitar, finger bass). Safe to call repeatedly; resolves even offline.
+   */
+  public warmupBandSamples(ctx?: AudioContext): Promise<void> {
+    const c = ctx ?? this.ensureContext();
+    if (!this.bandWarmup) {
+      this.bandWarmup = soundfontEngine.preloadBand(c).catch(() => undefined);
     }
-    return curve;
+    return this.bandWarmup;
   }
 
   public startDrone(rootPc: number) {
@@ -506,7 +499,7 @@ class GuitarAudioEngine {
    * - Plays real recorded SoundFont multisamples (`overdriven_guitar`) when online
    *   with continuous `source.detune` pitch bends, 5.5 Hz vibrato LFO, and delay send.
    * - Falls back seamlessly to warm, non-buzzing Karplus-Strong synthesis when offline
-   *   or while samples preload (no harsh sawtooth buzz).
+   *   or while samples preload (clean, warm plucked-string tone).
    */
   public playLeadGuitarNote(
     midi: number,
@@ -527,7 +520,6 @@ class GuitarAudioEngine {
     const dur = Math.max(0.08, durationSec);
     const dest = this.guitarBus ?? this.masterGain ?? ctx.destination;
 
-    soundfontEngine.preloadInstrument(ctx, 'overdriven_guitar', 40, 86);
     const sampled = soundfontEngine.scheduleSampledNote(
       ctx,
       dest,
@@ -548,7 +540,7 @@ class GuitarAudioEngine {
     );
     if (sampled) return sampled;
 
-    // Clean, warm Karplus-Strong fallback (zero sawtooth buzz)
+    // Clean, warm Karplus-Strong fallback (no harsh buzz)
     const src = scheduleKarplusPluck(ctx, dest, midiToFreq(midi), {
       at: t,
       durationSec: dur,
@@ -739,6 +731,29 @@ class GuitarAudioEngine {
       voicing = [rootMidi - 12, rootMidi - 5, rootMidi];
     }
 
+    // Prefer real recorded SoundFont multisamples for clean/acoustic backing chords.
+    const sampledInst: SoundFontInstrument =
+      this.chordVoice === 'acoustic-steel' ? 'acoustic_guitar_steel' : 'electric_guitar_clean';
+    if (
+      voicing.length > 0 &&
+      voicing.every((midi) => soundfontEngine.hasSample(sampledInst, midi))
+    ) {
+      const spread = style === 'pad' ? 0.016 : 0.012;
+      const holdSec = Math.max(0.25, Math.min(2.2, durationSec * 0.96));
+      voicing.forEach((midi, i) => {
+        soundfontEngine.scheduleSampledNote(
+          ctx,
+          this.masterGain!,
+          sampledInst,
+          midi,
+          holdSec,
+          volume * 0.58,
+          t + i * spread
+        );
+      });
+      return;
+    }
+
     if (style === 'pad' || this.chordVoice === 'rhodes-ep') {
       voicing.forEach((midi) => {
         const osc = ctx.createOscillator();
@@ -794,8 +809,20 @@ class GuitarAudioEngine {
     const t = Math.max(ctx.currentTime, when ?? ctx.currentTime);
     const freq = midiToFreq(midi);
 
+    // Prefer the recorded finger-bass SoundFont sample when it is loaded.
+    const sampledBass = soundfontEngine.scheduleSampledNote(
+      ctx,
+      this.masterGain,
+      'electric_bass_finger',
+      midi,
+      durationSec,
+      volume,
+      t
+    );
+    if (sampledBass) return;
+
     const osc = ctx.createOscillator();
-    osc.type = this.bassVoice === 'synth-sub' ? 'triangle' : 'sawtooth';
+    osc.type = 'triangle';
     osc.frequency.setValueAtTime(freq, t);
 
     const sub = ctx.createOscillator();

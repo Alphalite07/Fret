@@ -249,6 +249,24 @@ export function App() {
     audioEngine.setGuitarTone(guitarTone);
   }, [guitarTone]);
 
+  // Preload recorded SoundFont band samples on the first user gesture.
+  useEffect(() => {
+    let started = false;
+    const warm = () => {
+      if (started) return;
+      started = true;
+      void audioEngine.warmupBandSamples();
+      window.removeEventListener('pointerdown', warm);
+      window.removeEventListener('keydown', warm);
+    };
+    window.addEventListener('pointerdown', warm, { passive: true });
+    window.addEventListener('keydown', warm);
+    return () => {
+      window.removeEventListener('pointerdown', warm);
+      window.removeEventListener('keydown', warm);
+    };
+  }, []);
+
   // Practice Timer & Hardware MIDI / Share state
   const [practiceSeconds, setPracticeSeconds] = useState<number>(0);
   const [midiNoteLabel, setMidiNoteLabel] = useState<string | null>(null);
@@ -998,28 +1016,30 @@ export function App() {
                 writeStoredObject('fretlab_fretboard_finish', { finish: fretboardFinish, inlay });
               }}
               isPlaying={isPlaying}
+              backingSlot={
+                room === 'jam' ? (
+                  <BackingStudio
+                    bars={bars}
+                    onChangeBars={setBars}
+                    activeBarIndex={activeBarIndex}
+                    onChangeActiveBarIndex={setActiveBarIndex}
+                    isPlaying={isPlaying}
+                    onChangeIsPlaying={setIsPlaying}
+                    bpm={bpm}
+                    onChangeBpm={setBpm}
+                    onSelectScaleAndRoot={handleSelectScaleAndRoot}
+                    currentScale={currentScale}
+                    currentRootPc={rootPc}
+                    stringsMidi={stringsMidi}
+                    capo={capo}
+                    onAdvanceCagedIfEnabled={handleAdvanceCagedIfEnabled}
+                  />
+                ) : undefined
+              }
             />
           )}
 
           {/* Dedicated Studio Room Content */}
-          {room === 'jam' && (
-            <BackingStudio
-              bars={bars}
-              onChangeBars={setBars}
-              activeBarIndex={activeBarIndex}
-              onChangeActiveBarIndex={setActiveBarIndex}
-              isPlaying={isPlaying}
-              onChangeIsPlaying={setIsPlaying}
-              bpm={bpm}
-              onChangeBpm={setBpm}
-              onSelectScaleAndRoot={handleSelectScaleAndRoot}
-              currentScale={currentScale}
-              currentRootPc={rootPc}
-              stringsMidi={stringsMidi}
-              capo={capo}
-              onAdvanceCagedIfEnabled={handleAdvanceCagedIfEnabled}
-            />
-          )}
 
           {room === 'live' && (
             <LiveAudioLab

@@ -75,6 +75,8 @@ interface FretboardProps {
   onChangeFretInlay?: (inlay: FretboardInlayStyle) => void;
   /** Transport playing state (enables voice-leading arcs during playback). */
   isPlaying?: boolean;
+  /** Backing Band content rendered inside the bottom Studio Dock. */
+  backingSlot?: React.ReactNode;
 }
 
 const SINGLE_DOT_FRETS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
@@ -143,6 +145,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
   fretInlay: controlledInlay,
   onChangeFretInlay,
   isPlaying = false,
+  backingSlot,
 }) => {
   const [maxFrets, setMaxFrets] = useState<15 | 22 | 24>(22);
   const [labelMode, setLabelMode] = useState<NoteLabelMode>('notes');
@@ -164,6 +167,7 @@ export const Fretboard: React.FC<FretboardProps> = ({
   const [copiedTab, setCopiedTab] = useState(false);
   const [showPickAndFingers, setShowPickAndFingers] = useState(true);
   const [focusBoxMode, setFocusBoxMode] = useState(false);
+  const [dockTab, setDockTab] = useState<'backing' | 'lick' | 'map'>(() => (backingSlot ? 'backing' : 'lick'));
   const [showRibbon, setShowRibbon] = useState(true);
   const [ribbonTime, setRibbonTime] = useState(0);
   const seqStartAtRef = useRef(0);
@@ -864,7 +868,10 @@ export const Fretboard: React.FC<FretboardProps> = ({
           </button>
 
           <button
-            onClick={() => setShowLickBar((v) => !v)}
+            onClick={() => {
+              setDockTab('lick');
+              setShowLickBar((v) => !v);
+            }}
             className={`rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
               showLickBar
                 ? 'border-[#f5b942]/45 bg-[#f5b942]/10 text-[#f5b942]'
@@ -875,7 +882,10 @@ export const Fretboard: React.FC<FretboardProps> = ({
           </button>
 
           <button
-            onClick={() => setShowRibbon((v) => !v)}
+            onClick={() => {
+              setDockTab('lick');
+              setShowRibbon((v) => !v);
+            }}
             aria-pressed={showRibbon}
             className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium border transition cursor-pointer ${
               showRibbon
@@ -1476,6 +1486,74 @@ export const Fretboard: React.FC<FretboardProps> = ({
       </div>
       )}
 
+      {/* Tabbed bottom Studio Dock: Backing Band | Lick Generator & TAB Ribbon | CAGED & Scale Map */}
+      <div className="border-t border-white/[0.07] bg-[#0c0c10]">
+        <div className="flex flex-wrap items-center gap-1 px-4 pt-2.5 pb-1">
+          {(
+            [
+              { id: 'backing', label: 'Backing Band' },
+              { id: 'lick', label: 'Lick Generator & TAB Ribbon' },
+              { id: 'map', label: 'CAGED & Scale Map' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setDockTab(t.id)}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer transition ${
+                dockTab === t.id
+                  ? 'bg-[#171a23] text-[#f5b942] font-semibold'
+                  : 'text-[#9ca3af] hover:text-[#f4f4f6]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {dockTab === 'backing' && (
+          <div>
+            {backingSlot ?? (
+              <div className="px-4 py-6 text-xs text-[#9ca3af]">
+                Open the Fretboard &amp; Jam room to use the Backing Band.
+              </div>
+            )}
+          </div>
+        )}
+
+        {dockTab === 'map' && (
+          <div className="px-4 py-3 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-medium text-[#9ca3af]">
+                CAGED ({noteName(resolvedCaged.cagedRootPc, preferFlats)}{resolvedCaged.cagedIsMinor ? 'm' : ''}) · {scale.name} · Root {noteName(rootPc, preferFlats)}
+              </span>
+              {cagedWindows.map((win, idx) => (
+                <button
+                  key={`dock-${win.shape}-${win.minFret}`}
+                  type="button"
+                  onClick={() => {
+                    onChangeCagedAutoMode('off');
+                    onSelectCagedIndex(idx);
+                    if (viewMode === 'full') onChangeViewMode('caged');
+                  }}
+                  className="flex items-center gap-1.5 rounded-md border border-white/[0.07] bg-[#101218] px-2 py-0.5 text-xs text-[#9ca3af] hover:text-[#f4f4f6] cursor-pointer"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: win.color }} />
+                  {win.shape} <span className="font-mono text-[10px] opacity-70">{win.minFret}-{win.maxFret}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#9ca3af]">
+              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#f5b942]" /> Root</span>
+              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#10b981]" /> Chord Tone</span>
+              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#64748b]" /> Scale Tone</span>
+              <span className="text-[#64748b]">Switch neck views above: All Frets / CAGED / Bridge / 3NPS / Range.</span>
+            </div>
+          </div>
+        )}
+
+        {dockTab === 'lick' && (
+          <>
       {showRibbon && lickNotes.length > 0 && (
         <div className="px-4 pb-4 bg-[#0a0a0d]">
           <ScrollingTabRibbon
@@ -1669,6 +1747,9 @@ export const Fretboard: React.FC<FretboardProps> = ({
           </div>
         </div>
       )}
+          </>
+        )}
+      </div>
     </div>
   );
 };

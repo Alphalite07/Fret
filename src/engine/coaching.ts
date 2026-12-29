@@ -623,7 +623,6 @@ export function organizeStudy(
 
   const bpm = opts.bpm && opts.bpm > 0 ? opts.bpm : 100;
   const phrases: StudyPhrase[] = [];
-  let noteCursor = 0;
   for (let g = 0; g < groups.length; g++) {
     const group = groups[g];
     const frets = group.map((n) => n.fret);
@@ -648,14 +647,12 @@ export function organizeStudy(
       capo: opts.capo,
     });
     const phraseIndex = g;
-    group.forEach((n, idx) => {
+    group.forEach((n) => {
       n.phraseIndex = phraseIndex;
       n.box = box.box;
       n.boxLabel = box.boxLabel;
       n.shape = shapeInfo.shape;
-      noteCursor = idx; // keep cursor used for stable ordering
     });
-    void noteCursor;
     const bar = Math.floor((startSec * bpm) / 240) + 1;
     phrases.push({
       index: phraseIndex,

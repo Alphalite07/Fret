@@ -101,6 +101,11 @@ export async function wsolaTimeStretch(
   const window = hannWindow(windowSize);
 
   const outLen = Math.max(1, Math.round(inLen * stretchRatio));
+  // Short clips smaller than the WSOLA window fall back cleanly to resampling (zero NaNs).
+  if (inLen < windowSize) {
+    options.onProgress?.(1);
+    return channels.map((ch) => resamplePcm(ch, inLen / outLen));
+  }
   const outs = channels.map(() => new Float32Array(new ArrayBuffer(outLen * 4)));
   const envelope = new Float32Array(outLen);
 
@@ -145,7 +150,7 @@ export async function wsolaTimeStretch(
       const output = outs[c];
       for (let k = 0; k < windowSize; k++) {
         const w = window[k];
-        output[outPos + k] += input[analysisPos + k] * w;
+        output[outPos + k] += (input[analysisPos + k] ?? 0) * w;
       }
     }
     for (let k = 0; k < windowSize; k++) envelope[outPos + k] += window[k];

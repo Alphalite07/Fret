@@ -32,6 +32,7 @@ import {
 } from '../engine/theory';
 import { audioEngine } from '../engine/audioEngine';
 import { soundfontEngine } from '../engine/soundfont';
+import { startLookaheadScheduler } from '../engine/lookaheadScheduler';
 import { detectPitchNsdf, analyzeChromagram } from '../engine/audioDetection';
 import {
   MIC_DSP,
@@ -224,10 +225,11 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   const localUrlRef = useRef<string | null>(null);
   const localBufferRef = useRef<AudioBuffer | null>(null);
   const decodeAbortRef = useRef<AbortController | null>(null);
-  const etudeRafRef = useRef<number | null>(null);
+  const etudeStopSchedulerRef = useRef<(() => void) | null>(null);
   const etudeSourcesRef = useRef<{ stop: () => void }[]>([]);
   const etudeAnchorRef = useRef<{ ctxTime: number; pos: number; rate: number } | null>(null);
   const etudeGenRef = useRef(0);
+  const liveGenRef = useRef(0);
   const lastSpeedRef = useRef(speed);
   const liveGateRef = useRef<number>(MIC_DSP.minGate);
   const liveRmsUiRef = useRef(0);
@@ -406,9 +408,9 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
 
   const stopEtude = useCallback((updatePlaying = true) => {
     etudeGenRef.current += 1;
-    if (etudeRafRef.current !== null) {
-      cancelAnimationFrame(etudeRafRef.current);
-      etudeRafRef.current = null;
+    if (etudeStopSchedulerRef.current) {
+      etudeStopSchedulerRef.current();
+      etudeStopSchedulerRef.current = null;
     }
     for (const src of etudeSourcesRef.current) {
       try {
@@ -424,9 +426,9 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   }, []);
 
   /**
-   * Plays the study from `offset` seconds. Lead, backing chords, bass and drums
-   * all come from ONE beat-locked plan and ONE AudioContext clock:
-   *   beat time = (elapsedSec * speed) * (bpm / 60).
+   * Plays the study from `offset` seconds through a 100ms lookahead scheduler.
+   * Lead, backing chords, bass and drums all share ONE beat-locked plan and ONE
+   * AudioContext clock so pause, seek, loop, and speed changes never double-trigger.
    */
   const playEtudeFrom = useCallback((offset: number) => {
     const startPlayback = async (fromOffset: number) => {
@@ -446,70 +448,93 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
         if (generation !== etudeGenRef.current) return;
         setToneLoading(false);
       }
-      const startAt = ctx.currentTime + 0.06;
+      const startAt = ctx.currentTime + 0.05;
       const startOffset = Math.max(0, Math.min(current.durationSec, fromOffset));
       const spd = Math.max(0.25, speedRef.current);
       const plan = buildEtudePlaybackPlan(current);
       const sources: { stop: () => void }[] = [];
       const whenOf = (sec: number) => startAt + Math.max(0, sec - startOffset) / spd;
+      let leadIdx = plan.lead.findIndex((ev) => ev.endSec > startOffset + 0.005);
+      if (leadIdx < 0) leadIdx = plan.lead.length;
+      let chordIdx = plan.chords.findIndex((ch) => ch.endSec > startOffset + 0.02);
+      if (chordIdx < 0) chordIdx = plan.chords.length;
+      let bassIdx = plan.bass.findIndex((b) => b.endSec > startOffset + 0.01);
+      if (bassIdx < 0) bassIdx = plan.bass.length;
+      let drumIdx = plan.drums.findIndex((d) => d.startSec >= startOffset - 0.005);
+      if (drumIdx < 0) drumIdx = plan.drums.length;
 
-      for (const ev of plan.lead) {
-        if (ev.endSec <= startOffset + 0.005) continue;
-        const note = ev.note;
-        const when = whenOf(ev.startSec);
-        const dur = Math.max(0.1, Math.min(4.0, (ev.endSec - Math.max(ev.startSec, startOffset)) / spd));
-        const handle = audioEngine.playLeadGuitarNote(note.baseMidi, dur, note.muted ? 0.14 : 0.28, when, {
-          bendSemitones: note.bend > 0 ? note.bend : undefined,
-          bendRelease: note.bendRelease,
-          vibrato: note.vibrato,
-          slideFromRatio: note.slide === '/' ? Math.pow(2, -2 / 12) : undefined,
-          muted: note.muted,
-          delayTimeSec: 0.355 / spd,
-        });
-        sources.push(handle);
-      }
-      // Backing band: sampled clean/acoustic strums, finger bass, rock kick/snare/hat.
-      for (const ch of plan.chords) {
-        if (ch.endSec <= startOffset + 0.02) continue;
-        const segStart = Math.max(ch.startSec, startOffset);
-        const when = whenOf(segStart);
-        const dur = Math.max(0.35, (ch.endSec - segStart) / spd);
-        audioEngine.playChordComp(ch.chord, dur, 0.13, 'strum', when);
-      }
-      for (const b of plan.bass) {
-        if (b.endSec <= startOffset + 0.01) continue;
-        const when = whenOf(b.startSec);
-        const dur = Math.max(0.12, (b.endSec - Math.max(b.startSec, startOffset)) / spd);
-        audioEngine.playBassNote(b.midi, dur, 0.24, when);
-      }
-      for (const d of plan.drums) {
-        if (d.startSec < startOffset - 0.005) continue;
-        audioEngine.playDrumHit(d.type, d.velocity, 0.2, whenOf(d.startSec));
-      }
       etudeSourcesRef.current = sources;
       etudeAnchorRef.current = { ctxTime: startAt, pos: startOffset, rate: spd };
       setEtudePlaying(true);
-      const tick = () => {
-        const anchor = etudeAnchorRef.current;
-        if (!anchor) return;
-        const t = anchor.pos + Math.max(0, ctx.currentTime - anchor.ctxTime) * anchor.rate;
-        const { loopOn: on, loopA: a, loopB: b } = loopRef.current;
-        if (on && a !== null && b !== null && b > a && t >= b) {
-          void startPlayback(a);
-          return;
-        }
-        if (t >= current.durationSec - 1e-4) {
-          // End of solo: stop and rewind to 0:00 so the next Play starts cleanly.
-          stopEtude(true);
-          currentTimeRef.current = 0;
-          setCurrentTime(0);
-          return;
-        }
-        currentTimeRef.current = Math.max(0, t);
-        setCurrentTime(Math.max(0, t));
-        etudeRafRef.current = requestAnimationFrame(tick);
-      };
-      etudeRafRef.current = requestAnimationFrame(tick);
+
+      const stopSched = startLookaheadScheduler(
+        ctx,
+        (horizon) => {
+          if (generation !== etudeGenRef.current) return;
+          while (leadIdx < plan.lead.length) {
+            const ev = plan.lead[leadIdx];
+            const when = whenOf(ev.startSec);
+            if (when > horizon) break;
+            leadIdx += 1;
+            const note = ev.note;
+            const dur = Math.max(0.1, Math.min(4.0, (ev.endSec - Math.max(ev.startSec, startOffset)) / spd));
+            const handle = audioEngine.playLeadGuitarNote(note.baseMidi, dur, note.muted ? 0.14 : 0.28, when, {
+              bendSemitones: note.bend > 0 ? note.bend : undefined,
+              bendRelease: note.bendRelease,
+              vibrato: note.vibrato,
+              slideFromRatio: note.slide === '/' ? Math.pow(2, -2 / 12) : undefined,
+              muted: note.muted,
+              delayTimeSec: 0.355 / spd,
+            });
+            sources.push(handle);
+            if (sources.length > 48) sources.shift();
+          }
+          while (chordIdx < plan.chords.length) {
+            const ch = plan.chords[chordIdx];
+            const segStart = Math.max(ch.startSec, startOffset);
+            const when = whenOf(segStart);
+            if (when > horizon) break;
+            chordIdx += 1;
+            const dur = Math.max(0.35, (ch.endSec - segStart) / spd);
+            audioEngine.playChordComp(ch.chord, dur, 0.13, 'strum', when);
+          }
+          while (bassIdx < plan.bass.length) {
+            const b = plan.bass[bassIdx];
+            const when = whenOf(b.startSec);
+            if (when > horizon) break;
+            bassIdx += 1;
+            const dur = Math.max(0.12, (b.endSec - Math.max(b.startSec, startOffset)) / spd);
+            audioEngine.playBassNote(b.midi, dur, 0.24, when);
+          }
+          while (drumIdx < plan.drums.length) {
+            const d = plan.drums[drumIdx];
+            const when = whenOf(d.startSec);
+            if (when > horizon) break;
+            drumIdx += 1;
+            audioEngine.playDrumHit(d.type, d.velocity, 0.2, when);
+          }
+        },
+        (audioNow) => {
+          const anchor = etudeAnchorRef.current;
+          if (!anchor || generation !== etudeGenRef.current) return;
+          const t = anchor.pos + Math.max(0, audioNow - anchor.ctxTime) * anchor.rate;
+          const { loopOn: on, loopA: a, loopB: b } = loopRef.current;
+          if (on && a !== null && b !== null && b > a && t >= b) {
+            void startPlayback(a);
+            return;
+          }
+          if (t >= current.durationSec - 1e-4) {
+            // End of solo: stop and rewind to 0:00 so the next Play starts cleanly.
+            stopEtude(true);
+            currentTimeRef.current = 0;
+            setCurrentTime(0);
+            return;
+          }
+          currentTimeRef.current = Math.max(0, t);
+          setCurrentTime(Math.max(0, t));
+        },
+      );
+      etudeStopSchedulerRef.current = stopSched;
     };
     void startPlayback(offset);
   }, [stopEtude]);
@@ -994,7 +1019,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
     const captureDoc: StudyDocument = {
       id: `capture-${Date.now()}`,
       title: baseDoc && baseDoc.sourceKind === 'etude' ? 'Live Capture' : `${baseDoc?.title ?? 'YouTube'} · Live Capture`,
-      subtitle: 'Captured from live Tab Audio / Microphone with McLeod NSDF + 8192-pt FFT',
+      subtitle: 'Captured from clean microphone input (82–1350 Hz band-pass, drum/noise gate, McLeod NSDF + 8192-pt FFT)',
       sourceKind: 'capture',
       durationSec: elapsed,
       bpm,
@@ -1020,6 +1045,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   }, []);
 
   const stopLiveListen = useCallback((finalize: boolean) => {
+    liveGenRef.current += 1;
     if (liveRafRef.current !== null) {
       cancelAnimationFrame(liveRafRef.current);
       liveRafRef.current = null;
@@ -1064,6 +1090,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   const startLiveListen = useCallback(async () => {
     if (liveListeningRef.current) return;
     setLiveError('');
+    const generation = (liveGenRef.current += 1);
     let stream: MediaStream | null = null;
     try {
       const md = navigator.mediaDevices;
@@ -1075,7 +1102,12 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
       } catch {
         stream = await md.getUserMedia({ audio: true });
       }
+      if (generation !== liveGenRef.current) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
     } catch {
+      if (generation !== liveGenRef.current) return;
       setLiveError('Microphone permission was denied or unavailable. Allow microphone access to capture your guitar.');
       return;
     }
@@ -1404,6 +1436,7 @@ export const SoloCinema: React.FC<SoloCinemaProps> = ({
   /* ------------------------------- Cleanup ------------------------------- */
   useEffect(() => {
     return () => {
+      liveGenRef.current += 1;
       decodeAbortRef.current?.abort();
       stopEtude(false);
       const stream = liveStreamRef.current;

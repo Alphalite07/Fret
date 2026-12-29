@@ -136,6 +136,7 @@ export const GuitarCoach: React.FC<GuitarCoachProps> = ({
   const micStreamRef = useRef<MediaStream | null>(null);
   const micCtxRef = useRef<AudioContext | null>(null);
   const micRafRef = useRef<number | null>(null);
+  const micGenRef = useRef(0);
   const micCalRef = useRef<number[]>([]);
   const micStartRef = useRef(0);
 
@@ -162,6 +163,7 @@ export const GuitarCoach: React.FC<GuitarCoachProps> = ({
 
   /* --------------------------- Mic check meter --------------------------- */
   const stopMicCheck = useCallback(() => {
+    micGenRef.current += 1;
     if (micRafRef.current !== null) {
       cancelAnimationFrame(micRafRef.current);
       micRafRef.current = null;
@@ -182,11 +184,20 @@ export const GuitarCoach: React.FC<GuitarCoachProps> = ({
 
   const startMicCheck = useCallback(async () => {
     setError('');
+    stopMicCheck();
+    const generation = micGenRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
-      const ctx = audioEngine.ensureContext();
+      if (generation !== micGenRef.current) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
       void ctx.resume?.();
       const source = ctx.createMediaStreamSource(stream);
       // Shared guitar-mic band-pass: highpass 82 Hz (Q 1.0) -> lowpass 1350 Hz (Q 0.8)
@@ -231,7 +242,7 @@ export const GuitarCoach: React.FC<GuitarCoachProps> = ({
     } catch {
       setError('Microphone permission was denied or unavailable. Allow microphone access to run the live check.');
     }
-  }, []);
+  }, [stopMicCheck]);
 
   /* ----------------------------- Auditing -------------------------------- */
   const runAudit = useCallback(

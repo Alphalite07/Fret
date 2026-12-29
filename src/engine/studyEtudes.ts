@@ -335,9 +335,9 @@ export function buildEtudePlaybackPlan(doc: StudyDocument): EtudePlaybackPlan {
     const bassMidi = 36 + rootPc + (rootPc < 4 ? 12 : 0);
 
     // Bass: root on beat 1 and beat 3 of each bar.
-    for (const [offset, durBeats, vel] of [
-      [0, 1.5, 1],
-      [2, 1.5, 0.82],
+    for (const [offset, durBeats] of [
+      [0, 1.5],
+      [2, 1.5],
     ] as const) {
       const beat = barStart + offset;
       bass.push({
@@ -347,7 +347,6 @@ export function buildEtudePlaybackPlan(doc: StudyDocument): EtudePlaybackPlan {
         startSec: beat * secPerBeat,
         endSec: (beat + durBeats) * secPerBeat,
       });
-      void vel;
     }
 
     // Rock kit: hats on eighths, kick on 1, 2-and, 3; snare on 2 and 4.

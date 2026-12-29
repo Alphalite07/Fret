@@ -3,7 +3,7 @@
  * Pure TypeScript, zero external dependencies, 100% offline.
  */
 import { organizeStudy, shortTuningLabel } from './coaching';
-import { mod12, parseChordSymbol, shouldUseFlats } from './theory';
+import { mod12, noteName, parseChordSymbol, shouldUseFlats } from './theory';
 import type { ChordSegment } from './trackAnalyzer';
 import type { BendSemitones, StudyDocument, StudyNote } from './studyTypes';
 
@@ -291,10 +291,9 @@ export function parseAsciiTab(rawText: string, options: AsciiTabOptions = {}): S
       return { chord: c.chord, startSec, endSec, confidence: 90 };
     });
   } else {
-    const firstChord = parseChordSymbol(rawChords[0]?.chord ?? '')?.symbol;
     chords = [
       {
-        chord: firstChord ?? `${['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'][keyRootPc]}${keyIsMinor ? 'm' : ''}`,
+        chord: `${noteName(keyRootPc, preferFlats)}${keyIsMinor ? 'm' : ''}`,
         startSec: 0,
         endSec: totalDurationSec,
         confidence: 70,
@@ -314,7 +313,7 @@ export function parseAsciiTab(rawText: string, options: AsciiTabOptions = {}): S
     bpm,
   });
 
-  const rootName = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'][keyRootPc];
+  const rootName = noteName(keyRootPc, preferFlats);
   return {
     id: `ascii-tab-${Date.now()}`,
     title: options.title?.trim() || 'Imported ASCII TAB',
@@ -589,7 +588,7 @@ export function parseGuitarProFile(bytes: Uint8Array): GpParsedFile {
         for (let b = 0; b < beatCount && r.remaining > 2; b++) {
           const bFlags = r.readByte();
           const dotted = Boolean(bFlags & 0x01);
-          const durExp = r.readSignedByte(); // -2=whole .. 4=64th
+          const durExp = Math.max(-3, Math.min(6, r.readSignedByte())); // -2=whole .. 4=64th
           let beatsDur = Math.pow(2, -durExp); // 0->1 quarter
           if (dotted) beatsDur *= 1.5;
           if (bFlags & 0x20) {
@@ -767,7 +766,7 @@ export function parseGuitarProFile(bytes: Uint8Array): GpParsedFile {
         capo: 0,
         keyRootPc,
         keyIsMinor: true,
-        keyName: `${['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'][keyRootPc]} minor`,
+        keyName: `${noteName(keyRootPc, shouldUseFlats(keyRootPc, true))} minor`,
         scaleId: 'minor-pentatonic',
         chords,
         notes,

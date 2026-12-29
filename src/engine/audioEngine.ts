@@ -153,6 +153,7 @@ class GuitarAudioEngine {
   private liveAmpNodes: {
     stream: MediaStream;
     source: MediaStreamAudioSourceNode;
+    hp: BiquadFilterNode;
     bass: BiquadFilterNode;
     mid: BiquadFilterNode;
     treble: BiquadFilterNode;
@@ -167,11 +168,11 @@ class GuitarAudioEngine {
     delayTime: 0.32,
     reverbMix: 0.18,
   };
-  private droneNodes: { oscs: OscillatorNode[]; gain: GainNode } | null = null;
+  private droneNodes: { oscs: OscillatorNode[]; filter: BiquadFilterNode; gain: GainNode } | null = null;
   private bandWarmup: Promise<void> | null = null;
 
   public ensureContext(): AudioContext {
-    if (!this.ctx) {
+    if (!this.ctx || this.ctx.state === 'closed') {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
       const comp = this.ctx.createDynamicsCompressor();
@@ -333,7 +334,7 @@ class GuitarAudioEngine {
       cabLp.connect(gain);
       gain.connect(this.guitarBus);
 
-      this.liveAmpNodes = { stream, source, bass, mid, treble, cabLp, gain };
+      this.liveAmpNodes = { stream, source, hp, bass, mid, treble, cabLp, gain };
     } catch (error) {
       nodes.forEach((node) => node.disconnect());
       stream.getTracks().forEach((track) => track.stop());
@@ -436,12 +437,12 @@ class GuitarAudioEngine {
 
     filter.connect(gain);
     gain.connect(this.masterGain);
-    this.droneNodes = { oscs, gain };
+    this.droneNodes = { oscs, filter, gain };
   }
 
   public stopDrone() {
     if (!this.droneNodes || !this.ctx) return;
-    const { oscs, gain } = this.droneNodes;
+    const { oscs, filter, gain } = this.droneNodes;
     const t = this.ctx.currentTime;
     gain.gain.setTargetAtTime(0.0001, t, 0.08);
     window.setTimeout(() => {
@@ -451,7 +452,18 @@ class GuitarAudioEngine {
         } catch {
           // already stopped
         }
+        try {
+          o.disconnect();
+        } catch {
+          // already disconnected
+        }
       });
+      try {
+        filter.disconnect();
+        gain.disconnect();
+      } catch {
+        // already disconnected
+      }
     }, 300);
     this.droneNodes = null;
   }
@@ -694,6 +706,13 @@ class GuitarAudioEngine {
     oscHarm.start(t);
     osc.stop(t + duration + 0.05);
     oscHarm.stop(t + duration + 0.05);
+    osc.onended = () => {
+      osc.disconnect();
+      oscHarm.disconnect();
+      g1.disconnect();
+      g2.disconnect();
+      env.disconnect();
+    };
   }
 
   /** Strum or arpeggiate a sequence of MIDI notes */
@@ -786,6 +805,13 @@ class GuitarAudioEngine {
         tine.start(t);
         osc.stop(safeEnd + 0.04);
         tine.stop(t + 0.22);
+        osc.onended = () => {
+          osc.disconnect();
+          tine.disconnect();
+          tineGain.disconnect();
+          filter.disconnect();
+          gain.disconnect();
+        };
       });
     } else if (this.chordVoice === 'acoustic-steel') {
       voicing.forEach((midi, i) => {
@@ -858,6 +884,12 @@ class GuitarAudioEngine {
     sub.start(t);
     osc.stop(t + durationSec + 0.04);
     sub.stop(t + durationSec + 0.04);
+    osc.onended = () => {
+      osc.disconnect();
+      sub.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
   }
 
   public playDrumHit(type: 'kick' | 'snare' | 'hat' | 'openhat', velocity: number, volume: number, when?: number) {
@@ -966,6 +998,10 @@ class GuitarAudioEngine {
       bGain.connect(this.masterGain);
       body.start(t);
       body.stop(t + 0.13);
+      body.onended = () => {
+        body.disconnect();
+        bGain.disconnect();
+      };
     } else {
       // Metallic hat: shaped noise + square-wave partial cluster through a
       // shared fast envelope (808-style sizzle).

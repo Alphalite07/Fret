@@ -153,7 +153,7 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 **Solo Cinema** has a clean single-row source bar: **Demo: Comfortably Numb** | **YouTube URL** | **Upload Video / MP3** | **Slowdowner**.
 
 ### Flagship Solo Study — *Comfortably Numb*
-- Loads immediately with B minor pentatonic (`127 BPM`, `Bm → A → G → Em`) across **Box 1 (`7–10`)** (`9b11~`, `10-9-8-7` bluesy descent & rolling pull-offs) and high **Box 1 (`19–22`)** (`21b22` half-step bend & `21b22~` climax pulsing vibrato). Press **Play** to hear the **Singing Electric Lead** voice (tube overdrive, continuous pitch bends, `5.5 Hz` vibrato LFO, dotted-8th stereo delay & plate reverb) synced with warm backing chords, bass & drums.
+- Loads immediately with B minor pentatonic (`127 BPM`, 8 bars / 32 beats: `Bm | Bm | A | A | G | Em | Bm | Bm`) across **Box 1 (`7–10`)** (`G 9b11`, `B 10b12~`, `10-9-8-7` bluesy descent & rolling pull-offs) and high **Box 1 (`19–22`)** (`e 21b22` half-step bend & `e 21b22~` climax pulsing vibrato). Press **Play** to hear real sampled **FluidR3_GM SoundFont multisamples** (with continuous `source.detune` pitch bends, `5.5 Hz` vibrato LFO, shared delay bus & warm Karplus-Strong offline fallback) synced through one beat-locked lookahead scheduler with backing chords, bass & drums.
 
 ### Import ASCII TAB or Guitar Pro (`.gp3` / `.gp4` / `.gp5`) Synced to YouTube / MP3
 - Open **Import TAB / .gp5** to paste any text TAB (`21b22~`, `9p7`, `8/12`, chords above bars) or load a binary Guitar Pro `.gp3/.gp4/.gp5` file and pick the Lead Guitar track. Pair with any loaded YouTube URL or local MP4/MP3 and fine-tune **Sync Offset (`±0.25s`)** and **BPM** for 100% accurate playback.
@@ -164,7 +164,7 @@ Open the **`Tuner & Rig`** room (or use the global tuning dropdown in the top ba
 - **Send onward & study packs:** **Send to TAB**, **Send to Jam**, **Song**, and **Export / Import** (`.fretstudy.json`) via **Studio Tools**.
 
 ### YouTube URL → Solo Cinema (Web + Desktop)
-- **Embed & Live Listen (Web / Browser):** Paste any `youtube.com/watch?v=…`, `youtu.be/…` or `youtube.com/shorts/…` link, click **Embed Video**, press Play, and click **Live Listen & Build Solo Cinema**. FretLab captures tab audio via `getDisplayMedia` (with mic fallback), drives the Focus-Box & TAB live, and turns everything heard into an editable study.
+- **Embed & Pair with TAB (Web / Browser):** Paste any `youtube.com/watch?v=…`, `youtu.be/…` or `youtube.com/shorts/…` link, click **Embed Video**, and click **Paste ASCII TAB / .gp5** to sync exact notes, bends & boxes to the real YouTube audio (**Synth Guide** stays **Off** by default while real video/MP3 audio plays). To play your own guitar live into the neck, use **Clean Mic Note Capture** (`82–1350 Hz` band-pass, `400 ms` ambient calibration, spectral flatness `≤ 0.24`, NSDF clarity `≥ 0.91`, 4-frame / `120 ms` lock).
 - **1-Click Full Track Decode (Windows Desktop `.exe`):** When `yt-dlp` is installed on your PC, Solo Cinema shows **1-Click Full Track Decode (Desktop)** to securely fetch audio via `execFile` and run the full offline TAB decoder automatically.
 - **Annotate:** Toggle **Studio Tools → Annotate Video** to pin time-windowed coaching callouts directly onto the video frame.
 

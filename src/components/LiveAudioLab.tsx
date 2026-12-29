@@ -500,7 +500,7 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
             chordVoterRef.current.reset();
           }
 
-          // 4) Monophonic Pitch Detection (NSDF + Clarity >= 0.90 + Spectral Flatness <= 0.28 + 3-Frame Lock)
+          // 4) Monophonic Pitch Detection (MIC_DSP: 82–1350 Hz, Clarity >= 0.91, Flatness <= 0.24, 4-frame / 120ms lock)
           const pitch = detectPitchNsdf(timeBuf, ctx.sampleRate, gateRef.current);
           const passesGate =
             pitch !== null &&
@@ -527,13 +527,13 @@ export const LiveAudioLab: React.FC<LiveAudioLabProps> = ({
                 prevNote.count += 1;
               } else {
                 prevNote.midi = lockedMidi;
-                prevNote.count = 3;
+                prevNote.count = 1;
               }
 
               if (
                 subTabRef.current === 'riff' &&
                 riffArmedRef.current &&
-                prevNote.count === 3 &&
+                prevNote.count === 1 &&
                 now - prevNote.lastEmitAt > 240
               ) {
                 prevNote.lastEmitAt = now;

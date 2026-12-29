@@ -303,7 +303,7 @@ export function scheduleKarplusPluck(
     src.playbackRate.setValueAtTime(1, at);
     src.playbackRate.linearRampToValueAtTime(Math.pow(2, options.bendSemitones / 12), at + 0.11);
   }
-  if (options.vibrato) {
+  if (options.vibrato && durationSec > 0.12) {
     lfo = ctx.createOscillator();
     lfo.frequency.value = 5.5;
     lfoGain = ctx.createGain();

@@ -19,7 +19,6 @@
 import { mod12, noteName, parseChordSymbol, shouldUseFlats, TUNING_PRESETS } from './theory';
 import { analyzeTrackPcm, type ChordSegment, type TrackAnalysis } from './trackAnalyzer';
 import {
-  computeBoxInfo,
   organizeStudy,
   shapeForSoundingChord,
   shortTuningLabel,
@@ -310,7 +309,7 @@ function extractEvents(frames: PitchFrame[], hopSec: number): RawEvent[] {
 
     events.push({
       startSec: fr[0].t,
-      endSec: Math.min(fr[fr.length - 1].t + hopSec, fr[fr.length - 1].t + hopSec),
+      endSec: fr[fr.length - 1].t + hopSec,
       baseMidi,
       targetMidi,
       bend,
@@ -524,11 +523,14 @@ export async function decodeAudioBufferToTab(
   let rawNotes: StudyNote[] = [];
 
   if (decodeMode === 'isolated-guitar') {
-    // 1. Mix to mono.
+    // 1. Mix to mono (sanitizing any non-finite samples).
     const mono = new Float32Array(buffer.length);
     for (let c = 0; c < buffer.numberOfChannels; c++) {
       const ch = buffer.getChannelData(c);
-      for (let i = 0; i < buffer.length; i++) mono[i] += ch[i] / buffer.numberOfChannels;
+      for (let i = 0; i < buffer.length; i++) {
+        const sample = ch[i];
+        if (Number.isFinite(sample)) mono[i] += sample / buffer.numberOfChannels;
+      }
     }
     onProgress(0.02);
 
@@ -697,8 +699,6 @@ export async function decodeAudioBufferToTab(
     }
   }
 
-  // Extra hint: clamp box fallback for very short clips with no phrases.
-  void computeBoxInfo;
   onProgress(1);
 
   return {

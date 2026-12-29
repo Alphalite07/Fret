@@ -81,8 +81,10 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
   const humStreamRef = useRef<MediaStream | null>(null);
   const humCtxRef = useRef<AudioContext | null>(null);
   const humRafRef = useRef<number | null>(null);
+  const humGenRef = useRef(0);
 
   const stopHumMic = () => {
+    humGenRef.current += 1;
     if (humRafRef.current) cancelAnimationFrame(humRafRef.current);
     humRafRef.current = null;
     if (humStreamRef.current) {
@@ -102,8 +104,14 @@ export const ScaleFinderMachine: React.FC<ScaleFinderMachineProps> = ({
 
   const startHumMic = async () => {
     setHumError(null);
+    stopHumMic();
+    const generation = humGenRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (generation !== humGenRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       humStreamRef.current = stream;
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new AudioCtx();

@@ -17,7 +17,7 @@ import {
   generatePlateImpulsePcm,
   getKarplusPcm,
 } from '../src/engine/karplusStrong.ts';
-import { timeStretchPcmAsync } from '../src/engine/audioStretch.ts';
+import { timeStretchPcmAsync, wsolaTimeStretch } from '../src/engine/audioStretch.ts';
 import { analyzeTrackPcm } from '../src/engine/trackAnalyzer.ts';
 import { buildSongMidiBlob } from '../src/engine/midiExport.ts';
 import {
@@ -1255,4 +1255,15 @@ test('buildSevenDayPlan starts at 60% BPM with 3-clean-reps gate, persistence an
   assert.ok(delta.clarityGainPct > 0, `clarity gain ${delta.clarityGainPct}%`);
   assert.equal(delta.day1, day1.summary);
   assert.equal(delta.day7, day7.summary);
+});
+
+test('short WSOLA buffer smaller than windowSize returns finite PCM with zero NaNs', async () => {
+  const shortIn = new Float32Array(512);
+  for (let i = 0; i < shortIn.length; i++) shortIn[i] = Math.sin((2 * Math.PI * 440 * i) / 44100) * 0.5;
+  const stretched = await wsolaTimeStretch([shortIn], 1.5, { windowSize: 2048 });
+  assert.equal(stretched.length, 1);
+  assert.equal(stretched[0].length, 768);
+  for (let i = 0; i < stretched[0].length; i++) {
+    assert.ok(Number.isFinite(stretched[0][i]), `non-finite sample at ${i}`);
+  }
 });

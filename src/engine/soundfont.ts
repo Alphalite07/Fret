@@ -66,8 +66,41 @@ class SoundFontEngine {
   private readonly pending = new Map<string, Promise<AudioBuffer | null>>();
   private readonly states = new Map<SoundFontInstrument, SoundFontLoadState>();
   private readonly instrumentPromises = new Map<SoundFontInstrument, Promise<void>>();
-  private bandPromise: Promise<void> | null = null;
+  private readonly bandPromiseByCtx = new WeakMap<AudioContext, Promise<void>>();
+  private readonly delayBusByCtx = new WeakMap<
+    AudioContext,
+    { input: GainNode; delay: DelayNode; feedback: GainNode; wet: GainNode }
+  >();
   private retryAfter = 0;
+
+  private getOrCreateDelayBus(
+    ctx: AudioContext,
+    masterDest: AudioNode,
+    delayTimeSec: number
+  ): GainNode {
+    const safeTime = Math.max(0.02, Math.min(1.0, Number.isFinite(delayTimeSec) ? delayTimeSec : 0.355));
+    let bus = this.delayBusByCtx.get(ctx);
+    if (!bus) {
+      const input = ctx.createGain();
+      input.gain.value = 1;
+      const delay = ctx.createDelay(1.0);
+      delay.delayTime.value = safeTime;
+      const feedback = ctx.createGain();
+      feedback.gain.value = 0.22;
+      const wet = ctx.createGain();
+      wet.gain.value = 0.18;
+      input.connect(delay);
+      delay.connect(feedback);
+      feedback.connect(delay);
+      delay.connect(wet);
+      wet.connect(masterDest);
+      bus = { input, delay, feedback, wet };
+      this.delayBusByCtx.set(ctx, bus);
+    } else {
+      bus.delay.delayTime.setTargetAtTime(safeTime, ctx.currentTime, 0.025);
+    }
+    return bus.input;
+  }
 
   /** True when the nearest anchor sample for this note is decoded and ready. */
   public hasSample(inst: SoundFontInstrument, midi: number): boolean {
@@ -93,15 +126,17 @@ class SoundFontEngine {
 
   /** Preloads the 4 Solo Cinema band instruments. Resolves even when offline. */
   public async preloadBand(ctx: AudioContext): Promise<void> {
-    if (this.bandPromise) return this.bandPromise;
+    const existing = this.bandPromiseByCtx.get(ctx);
+    if (existing) return existing;
     const run = async () => {
       await Promise.all(SOUNDFONT_BAND_INSTRUMENTS.map((inst) => this.preloadInstrumentOnce(ctx, inst)));
     };
-    this.bandPromise = run().finally(() => {
+    const promise = run().finally(() => {
       // Allow a later retry if the first attempt happened while offline.
-      if (!this.isBandReady()) this.bandPromise = null;
+      if (!this.isBandReady()) this.bandPromiseByCtx.delete(ctx);
     });
-    return this.bandPromise;
+    this.bandPromiseByCtx.set(ctx, promise);
+    return promise;
   }
 
   private preloadInstrumentOnce(ctx: AudioContext, inst: SoundFontInstrument): Promise<void> {
@@ -239,11 +274,12 @@ class SoundFontEngine {
     }
 
     let lfo: OscillatorNode | null = null;
+    let lfoGain: GainNode | null = null;
     if (options?.vibrato && !options?.muted) {
       lfo = ctx.createOscillator();
       lfo.type = 'sine';
       lfo.frequency.value = VIBRATO_HZ;
-      const lfoGain = ctx.createGain();
+      lfoGain = ctx.createGain();
       // Vibrato ramps in only after the bend reaches its target pitch.
       const rawDelay = bendCents > 0 ? bendDoneAt + 0.02 : when + Math.min(0.14, dur * 0.24);
       const vibDelay = Math.min(rawDelay, Math.max(when, when + dur - 0.18));
@@ -267,20 +303,35 @@ class SoundFontEngine {
     src.connect(amp);
     amp.connect(dest);
 
-    let delayTap: DelayNode | null = null;
+    // Send into one shared per-context delay bus (zero lingering feedback node leaks).
     if (!options?.muted && options?.masterDelayDest) {
-      delayTap = ctx.createDelay(1.0);
-      delayTap.delayTime.value = options.delayTimeSec ?? 0.355;
-      const fb = ctx.createGain();
-      fb.gain.value = 0.22;
-      const wet = ctx.createGain();
-      wet.gain.value = 0.18;
-      amp.connect(delayTap);
-      delayTap.connect(fb);
-      fb.connect(delayTap);
-      delayTap.connect(wet);
-      wet.connect(options.masterDelayDest);
+      const delayInput = this.getOrCreateDelayBus(
+        ctx,
+        options.masterDelayDest,
+        options.delayTimeSec ?? 0.355
+      );
+      amp.connect(delayInput);
     }
+
+    const cleanup = () => {
+      try {
+        src.disconnect();
+      } catch {
+        // already disconnected
+      }
+      try {
+        amp.disconnect();
+      } catch {
+        // already disconnected
+      }
+      try {
+        lfo?.disconnect();
+        lfoGain?.disconnect();
+      } catch {
+        // already disconnected
+      }
+    };
+    src.onended = cleanup;
 
     src.start(when);
     src.stop(when + dur + 0.12);
@@ -297,12 +348,7 @@ class SoundFontEngine {
         } catch {
           // already ended
         }
-        try {
-          amp.disconnect();
-          delayTap?.disconnect();
-        } catch {
-          // already disconnected
-        }
+        cleanup();
       },
     };
   }
